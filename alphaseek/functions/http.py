@@ -33,7 +33,8 @@ def _validate_url(context: AgentSessionContext, url: str) -> str:
         raise ValueError(f"Invalid URL scheme. Only http:// and https:// are allowed: {url}")
 
     # Check against allowed domains if configured
-    if context.config.http_allowed_domains and context.config.http_allowed_domains != ["*"]:
+    config = context.get_config()
+    if config and config.http_allowed_domains and config.http_allowed_domains != ["*"]:
         from urllib.parse import urlparse
 
         parsed = urlparse(url)
@@ -41,7 +42,7 @@ def _validate_url(context: AgentSessionContext, url: str) -> str:
 
         # Check if domain matches any allowed pattern
         allowed = False
-        for allowed_pattern in context.config.http_allowed_domains:
+        for allowed_pattern in config.http_allowed_domains:
             if allowed_pattern == "*":
                 allowed = True
                 break
@@ -59,7 +60,7 @@ def _validate_url(context: AgentSessionContext, url: str) -> str:
 
         if not allowed:
             raise ValueError(
-                f"Domain '{domain}' is not in allowed domains: {context.config.http_allowed_domains}"
+                f"Domain '{domain}' is not in allowed domains: {config.http_allowed_domains}"
             )
 
     return url
@@ -98,7 +99,8 @@ def _make_request(
 
             token = resolve_token(context, token_name)
             if not token:
-                available = list(getattr(context.config, "_token_registry", {}).keys())
+                config = context.get_config()
+                available = list(getattr(config, "_token_registry", {}).keys()) if config else []
                 return {
                     "success": False,
                     "error": f"Token '{token_name}' not found. Available: {available}. "
@@ -109,7 +111,8 @@ def _make_request(
 
         # Use config timeout if not specified
         if timeout is None:
-            timeout = context.config.http_timeout
+            config = context.get_config()
+            timeout = config.http_timeout if config else 30
 
         logger.debug(f"[{method}] Making request to: {url}")
 

@@ -21,7 +21,7 @@ DAILY_REPORT_SLUG = "ai-industry-analysis"
 DAILY_REPORT_HOUR = 0
 DAILY_REPORT_MINUTE = 5
 DAILY_REPORT_AUTHOR = "AlphaSeek Research"
-DAILY_REPORT_NOTES = "仅供参考，不构成投资建议。"
+DAILY_REPORT_NOTES = "AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。"
 
 
 class CliBridge:
@@ -158,22 +158,28 @@ class CliBridge:
 
     def _build_prompt(self, now: datetime) -> str:
         report_date = now.date().isoformat()
-        return f"""你是 AlphaSeek，一家严肃的 AI 行业分析发布者。
+        return f"""You are AlphaSeek, a serious AI industry analysis publisher.
 
-请为 {report_date} 准备每日 AI 行业分析报告。
+Prepare the daily AI industry analysis report for {report_date}.
 
-要求：
-- 只返回 AlphaSeek 将写入 Markdown 文章正文的报告内容段落。
-- 报告正文使用中文撰写。
-- 不要包含标题、主标题、期号、作者/署名、发布日期、YAML front matter、文件路径、发布状态、备注、免责声明或脚注。
-- 不要总结报告，不要描述你的工作过程，也不要声称报告已经创建或发布。
-- 绝不要包含过程叙述，例如 "Now I have comprehensive data"、"Let me compile the report"，或类似的计划/状态文本。
-- 直接从第一个正文小节标题或第一段正文开始。
-- 仅使用 ## 或 ### 作为结构化小节标题。
-- 在相关时覆盖模型发布、AI 基础设施、智能体系统、企业采用、政策和市场信号。
-- 尽量使用公开来源和链接。不要编造精确数字、日期或引用。
-- 区分已观察到的事实和分析判断。
-- 语气保持专业、简洁，适合公开研究公告。
+CRITICAL: Your response must start DIRECTLY with the first section heading (e.g., "## 模型发布") or first content paragraph. Do NOT include ANY preamble, planning text, or meta-commentary.
+
+FORBIDDEN - Never output text like:
+- "Now I have comprehensive data"
+- "Let me compile the report"
+- "Based on the latest information"
+- "Here is the report"
+- Any sentence describing what you're about to do
+
+Requirements:
+- Return only the report content paragraphs that AlphaSeek will write into the Markdown article body.
+- Write the report body in Chinese.
+- Do not include title, main heading, edition number, author/byline, publication date, YAML front matter, file path, publication status, notes, disclaimers, or footnotes.
+- Start directly from the first body section heading (## or ###) or first paragraph.
+- Cover model releases, AI infrastructure, agent systems, enterprise adoption, policy, and market signals when relevant.
+- Use public sources and links whenever possible. Do not fabricate precise numbers, dates, or citations.
+- Distinguish between observed facts and analytical judgments.
+- Keep the tone professional and concise, suitable for public research announcements.
 """
 
     def _build_post_content(self, now: datetime, report_body: str) -> str:

@@ -164,21 +164,28 @@ class AgentSessionContext:
     Bundles session-related context needed for remote agent execution
     and function calls (e.g., assign_tasks).
 
+    For autoscaled services, large objects (config) are stored once in Flame cache
+    and only the ObjectRef is passed per invocation to avoid duplicate put_object calls.
+
     Attributes:
         session_id: Alphaseek session ID for tracking conversation
         messages_ref: Optional ObjectRef for loading messages from Flame cache
-        config: Optional Config instance for accessing settings
-        skill_manager: Optional SkillManager for skill operations
-        team_manager: Optional TeamManager for team operations
+        config_ref: Optional ObjectRef for loading config from Flame cache (preferred for remote)
+        config: Optional Config instance for local access (not serialized for remote)
+        skill_manager: Optional SkillManager instance (recreated on remote from config)
+        team_manager: Optional TeamManager instance (recreated on remote from config)
         model_config: Optional ModelConfig for specifying which model to use
     """
 
     session_id: str | None = None
     messages_ref: Any = None  # ObjectRef from Flame (optional import)
-    config: Any = None  # Config instance (optional, avoids circular import)
-    skill_manager: Any = None  # SkillManager instance (optional)
-    team_manager: Any = None  # TeamManager instance (optional)
+    config_ref: Any = None  # ObjectRef for config (preferred for remote execution)
+    config: Any = None  # Config instance for local use (not passed to remote)
+    skill_manager: Any = None  # SkillManager instance (recreated on remote)
+    team_manager: Any = None  # TeamManager instance (recreated on remote)
     model_config: Any = None  # ModelConfig for specifying the model (optional)
+
+    _cached_config: Any = field(default=None, repr=False, compare=False)
 
     def has_session(self) -> bool:
         """Check if session context is available."""
@@ -187,6 +194,41 @@ class AgentSessionContext:
     def has_messages_ref(self) -> bool:
         """Check if messages can be loaded from Flame cache."""
         return self.messages_ref is not None
+
+    def has_config_ref(self) -> bool:
+        """Check if config can be loaded from Flame cache."""
+        return self.config_ref is not None
+
+    def get_config(self) -> Any:
+        """Get config, loading from ObjectRef if needed.
+
+        Returns config from (in order of preference):
+        1. Local config instance (if set)
+        2. Cached config (if previously loaded from ref)
+        3. Config loaded from config_ref ObjectRef
+
+        Returns:
+            Config instance or None if not available
+        """
+        if self.config is not None:
+            return self.config
+
+        if self._cached_config is not None:
+            return self._cached_config
+
+        if self.config_ref is not None:
+            try:
+                from flamepy.core import get_object
+
+                from alphaseek.config import Config
+
+                config_data = get_object(self.config_ref)
+                self._cached_config = Config.from_dict(config_data)
+                return self._cached_config
+            except Exception:
+                pass
+
+        return None
 
 
 @dataclass

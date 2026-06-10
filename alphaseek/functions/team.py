@@ -18,6 +18,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _get_config_safe(context: Any) -> Any:
+    """Get config from context, supporting both AgentSessionContext and mock objects."""
+    if hasattr(context, "get_config") and callable(context.get_config):
+        return context.get_config()
+    return getattr(context, "config", None)
+
+
 def intro_member(
     context: AgentSessionContext,
     name: str,
@@ -60,13 +67,14 @@ def intro_member(
         if team_manager is None:
             from alphaseek.team import TeamManager
 
-            team_path = getattr(context.config, "team_path", None)
+            config = _get_config_safe(context)
+            team_path = getattr(config, "team_path", None) if config else None
             discovery_paths = [team_path] if team_path else None
             logger.info(
                 f"[INTRO_MEMBER] Creating TeamManager: team_path={team_path}, "
                 f"discovery_paths={discovery_paths}"
             )
-            team_manager = TeamManager(discovery_paths=discovery_paths, config=context.config)
+            team_manager = TeamManager(discovery_paths=discovery_paths, config=config)
 
             # Log discovered members for debugging
             members = team_manager.discover_members()
@@ -160,11 +168,12 @@ def assign_tasks(
         if team_manager is None:
             from alphaseek.team import TeamManager
 
-            team_path = getattr(context.config, "team_path", None)
+            config = _get_config_safe(context)
+            team_path = getattr(config, "team_path", None) if config else None
             discovery_paths = [team_path] if team_path else None
             team_manager = TeamManager(
                 discovery_paths=discovery_paths,
-                config=context.config,
+                config=config,
             )
 
         from alphaseek.team import TeamManagerError

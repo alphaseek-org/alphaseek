@@ -128,14 +128,15 @@ def run_cmd(
     logger.debug(f"[run_cmd] Running: {cmd_str}")
 
     # Get base path from config and resolve to absolute path
-    base_path = Path(context.config.filesystem_base_path).resolve()
+    config = context.get_config()
+    base_path = Path(config.filesystem_base_path).resolve() if config else Path.cwd()
 
     # Determine working directory
     work_dir = base_path / cwd if cwd else base_path
 
     # Check if working directory exists
     if not work_dir.exists():
-        error = f"Working directory not found: {cwd or context.config.filesystem_base_path}"
+        error = f"Working directory not found: {cwd or base_path}"
         logger.error(f"[run_cmd] {error}")
         return {
             "success": False,
@@ -146,7 +147,7 @@ def run_cmd(
     try:
         work_dir.resolve().relative_to(base_path)
     except ValueError:
-        error = f"Working directory must be under {context.config.filesystem_base_path}"
+        error = f"Working directory must be under {base_path}"
         logger.error(f"[run_cmd] {error}")
         return {
             "success": False,
@@ -166,7 +167,7 @@ def run_cmd(
 
             token = resolve_token(context, token_name)
             if not token:
-                available = list(getattr(context.config, "_token_registry", {}).keys())
+                available = list(getattr(config, "_token_registry", {}).keys()) if config else []
                 return {
                     "success": False,
                     "error": f"Token '{token_name}' not found. Available: {available}. "

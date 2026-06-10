@@ -708,6 +708,85 @@ class Config:
             },
         }
 
+    def to_serializable_dict(self) -> dict[str, Any]:
+        """Convert config to dictionary for Flame cache storage.
+
+        Unlike to_dict(), this preserves the full API key for remote execution.
+        Only use this for secure internal storage (Flame cache), never for logs/display.
+        """
+        return {
+            "provider": self.provider,
+            "api_key": self.api_key,
+            "base_url": self.base_url,
+            "model_configs": [m.to_dict() for m in self.model_configs],
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "data_dir": str(self.data_dir),
+            "session_format": self.session_format,
+            "max_sessions": self.max_sessions,
+            "auto_save": self.auto_save,
+            "retention_days": self.retention_days,
+            "skills_discovery_paths": [str(p) for p in self.skills_discovery_paths],
+            "skills_max_size_mb": self.skills_max_size_mb,
+            "skills_load_timeout": self.skills_load_timeout,
+            "team_path": str(self.team_path),
+            "team_assignment": self.team_assignment,
+            "filesystem_base_path": str(self.filesystem_base_path),
+            "filesystem_allowed_paths": [str(p) for p in self.filesystem_allowed_paths],
+            "filesystem_read_only": self.filesystem_read_only,
+            "http_allowed_domains": self.http_allowed_domains,
+            "http_timeout": self.http_timeout,
+            "runtime_name": self.runtime_name,
+            "bridge_configs": self._bridge_configs,
+            "token_registry": self._token_registry,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Config":
+        """Create Config from dictionary (loaded from Flame cache)."""
+        from alphaseek.models import ModelConfig
+
+        config = cls()
+        config.provider = data.get("provider", config.provider)
+        config.api_key = data.get("api_key", config.api_key)
+        config.base_url = data.get("base_url", config.base_url)
+        config.temperature = data.get("temperature", config.temperature)
+        config.max_tokens = data.get("max_tokens", config.max_tokens)
+
+        if "model_configs" in data:
+            config.model_configs = [ModelConfig.from_dict(m) for m in data["model_configs"]]
+
+        if "data_dir" in data:
+            config.data_dir = Path(data["data_dir"])
+        config.session_format = data.get("session_format", config.session_format)
+        config.max_sessions = data.get("max_sessions", config.max_sessions)
+        config.auto_save = data.get("auto_save", config.auto_save)
+        config.retention_days = data.get("retention_days", config.retention_days)
+
+        if "skills_discovery_paths" in data:
+            config.skills_discovery_paths = [Path(p) for p in data["skills_discovery_paths"]]
+        config.skills_max_size_mb = data.get("skills_max_size_mb", config.skills_max_size_mb)
+        config.skills_load_timeout = data.get("skills_load_timeout", config.skills_load_timeout)
+
+        if "team_path" in data:
+            config.team_path = Path(data["team_path"])
+        config.team_assignment = data.get("team_assignment", config.team_assignment)
+
+        if "filesystem_base_path" in data:
+            config.filesystem_base_path = Path(data["filesystem_base_path"])
+        if "filesystem_allowed_paths" in data:
+            config.filesystem_allowed_paths = [Path(p) for p in data["filesystem_allowed_paths"]]
+        config.filesystem_read_only = data.get("filesystem_read_only", config.filesystem_read_only)
+
+        config.http_allowed_domains = data.get("http_allowed_domains", config.http_allowed_domains)
+        config.http_timeout = data.get("http_timeout", config.http_timeout)
+
+        config.runtime_name = data.get("runtime_name", config.runtime_name)
+        config._bridge_configs = data.get("bridge_configs", [])
+        config._token_registry = data.get("token_registry", {})
+
+        return config
+
     def get_bridge_configs(self) -> list[dict]:
         """Get bridge configurations.
 

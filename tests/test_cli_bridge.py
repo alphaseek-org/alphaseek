@@ -21,11 +21,10 @@ class FakeExecutor:
         FakeExecutor.instances.append(self)
 
     def send_message(self, content: str, member: str | None = None):
-        assert "每日 AI 行业分析报告" in content
-        assert "报告正文使用中文撰写" in content
-        assert "绝不要包含过程叙述" in content
-        assert "Now I have comprehensive data" in content
-        assert "Let me compile the report" in content
+        assert "daily AI industry analysis report" in content
+        assert "Write the report body in Chinese" in content
+        assert "CRITICAL" in content
+        assert "FORBIDDEN" in content
         assert member is None
         yield (0, "---\ntitle: ignored\n---\n## Market Signals\n\nAI industry update.", False)
         yield (0, "", True)
@@ -80,11 +79,11 @@ def test_run_once_writes_daily_post(tmp_path: Path):
     assert 'title: "AI 行业分析日报 - 2026年6月10日"' in content
     assert 'author: "AlphaSeek Research"' in content
     assert 'edition: "Wednesday, June 10, 2026"' in content
-    assert 'notes: "仅供参考，不构成投资建议。"' in content
+    assert 'notes: "AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。"' in content
     assert "categories: [blog]" in content
     assert "title: ignored" not in content
     assert "# AI 行业分析日报 - 2026年6月10日" not in content
-    assert "**声明：** 仅供参考，不构成投资建议。" in content
+    assert "**声明：** AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。" in content
     assert "**Edition:**" not in content
     assert "**Author:**" not in content
     assert "## Market Signals" in content
@@ -105,20 +104,14 @@ def test_prompt_requests_content_only(tmp_path: Path):
 
     prompt = bridge._build_prompt(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
-    assert "只返回 AlphaSeek 将写入 Markdown 文章正文的报告内容段落" in prompt
-    assert "报告正文使用中文撰写" in prompt
-    assert "不要包含标题" in prompt
-    assert "期号" in prompt
-    assert "作者/署名" in prompt
-    assert "发布日期" in prompt
-    assert "备注" in prompt
-    assert "免责声明" in prompt
-    assert "不要总结报告" in prompt
-    assert "绝不要包含过程叙述" in prompt
+    assert "Return only the report content paragraphs" in prompt
+    assert "Write the report body in Chinese" in prompt
+    assert "CRITICAL" in prompt
+    assert "FORBIDDEN" in prompt
     assert "Now I have comprehensive data" in prompt
     assert "Let me compile the report" in prompt
-    assert "文件路径" in prompt
-    assert "创建或发布" in prompt
+    assert "Do not include title" in prompt
+    assert "edition number" in prompt
 
 
 def test_enable_debug_logging_sets_root_handlers(tmp_path: Path):

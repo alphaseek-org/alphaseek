@@ -115,7 +115,8 @@ class FunctionManager:
             implementation=read_dir,
         )
 
-        if not self._context.config.filesystem_read_only:
+        config = self._context.get_config()
+        if config and not config.filesystem_read_only:
             self.register(
                 name="write_file",
                 description=(

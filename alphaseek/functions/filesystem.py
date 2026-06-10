@@ -30,9 +30,10 @@ def _validate_path(context: AgentSessionContext, path: Path) -> Path:
     Raises:
         ValueError: If path is outside allowed paths or cannot be resolved
     """
-    # Use context.config directly (AgentSessionContext holds a Config in config)
-    base_path = context.config.filesystem_base_path
-    allowed_paths = context.config.filesystem_allowed_paths or [base_path]
+    # Use context.get_config() to support loading from ObjectRef on remote
+    config = context.get_config()
+    base_path = config.filesystem_base_path
+    allowed_paths = config.filesystem_allowed_paths or [base_path]
 
     # Convert to Path object if string
     if isinstance(path, str):

@@ -262,7 +262,7 @@ You have access to the following skills:
         try:
             from alphaseek.team import TeamManager
 
-            config = self._context.config
+            config = self._context.get_config()
             team_path = getattr(config, "team_path", None)
             discovery_paths = [team_path] if team_path else None
             team_manager = TeamManager(discovery_paths=discovery_paths, config=config)
@@ -343,7 +343,7 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
         Returns:
             Complete system prompt with function, skill, and member instructions
         """
-        config = self._context.config
+        config = self._context.get_config()
         prompt_parts: list[str] = []
 
         # 1. Base prompt from config
@@ -412,7 +412,7 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
 
         logger.debug(f"[REMOTE-AGENT] Creating components (member={member_name})")
 
-        config = self._context.config
+        config = self._context.get_config()
 
         # Ensure token registry is populated (may be empty after serialization)
         if not getattr(config, "_token_registry", None):
@@ -843,10 +843,24 @@ class AgentExecutor:
         except Exception as e:
             logger.warning(f"[AGENT-EXECUTOR] Failed to populate token registry: {e}")
 
-        # Create context with session_id and managers (model selected per-call in chat())
+        # Store config in Flame cache to avoid duplicate serialization per invocation
+        config_ref = None
+        try:
+            from flamepy.core import put_object
+
+            config_ref = put_object(
+                f"config:{session_id or 'default'}",
+                config.to_serializable_dict(),
+            )
+            logger.debug(f"[AGENT-EXECUTOR] Stored config in Flame cache: {config_ref.key}")
+        except Exception as e:
+            logger.warning(f"[AGENT-EXECUTOR] Failed to store config in Flame cache: {e}")
+
+        # Create context with config_ref for remote execution (avoids duplicate put_object)
         self._context = AgentSessionContext(
             session_id=session_id,
             messages_ref=messages_ref,
+            config_ref=config_ref,
             config=config,
             skill_manager=skill_manager,
             team_manager=team_manager,

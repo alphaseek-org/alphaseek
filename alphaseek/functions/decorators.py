@@ -18,7 +18,8 @@ def requires_write_access(func: Callable) -> Callable:
 
     @functools.wraps(func)
     def wrapper(context: AgentSessionContext, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        if context.config.filesystem_read_only:
+        config = context.get_config()
+        if config and config.filesystem_read_only:
             func_name = func.__name__
             logger.warning(f"[{func_name}] Filesystem is in read-only mode")
             return {"success": False, "error": "Filesystem is in read-only mode"}

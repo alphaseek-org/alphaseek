@@ -229,7 +229,8 @@ def resolve_token(context: AgentSessionContext, token_name: str | None) -> Token
     if not token_name:
         return None
 
-    token_registry: dict[str, TokenConfig] = getattr(context.config, "_token_registry", {})
+    config = context.get_config()
+    token_registry: dict[str, TokenConfig] = getattr(config, "_token_registry", {}) if config else {}
     return token_registry.get(token_name)
 
 
@@ -255,7 +256,8 @@ def list_tokens(context: AgentSessionContext) -> dict[str, Any]:
         gitea: Gitea API and git for owner/repo
         github: GitHub API and git for owner/repo
     """
-    token_registry: dict[str, TokenConfig] = getattr(context.config, "_token_registry", {})
+    config = context.get_config()
+    token_registry: dict[str, TokenConfig] = getattr(config, "_token_registry", {}) if config else {}
 
     tokens_list = [token.to_safe_dict() for token in token_registry.values()]
 
