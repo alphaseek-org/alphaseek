@@ -1,0 +1,3 @@
+[submodule "alphaseek-org.github.io"]
+	path = alphaseek-org.github.io
+	url = git@github.com:alphaseek-org/alphaseek-org.github.io.git

@@ -1,0 +1,17 @@
+# Flame Cluster Configuration
+# Used by flame-session-manager and flame-executor-manager
+---
+cluster:
+  name: flame
+  endpoint: "http://flame-session-manager:8080"
+  slot: "cpu=1,mem=1g"
+  policy: priority
+  storage: fs://data
+executors:
+  shim: host
+  limits:
+    max_executors: 10
+cache:
+  endpoint: "grpc://flame-object-cache:9090"
+  network_interface: "eth0"
+  storage: "/var/lib/flame/cache"

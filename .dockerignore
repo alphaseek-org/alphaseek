@@ -1,0 +1,61 @@
+# Git
+.git
+.gitignore
+
+# Python
+**/__pycache__
+**/*.py[cod]
+**/*$py.class
+**/*.so
+.Python
+*.egg-info
+.eggs
+dist
+build
+
+# Virtual environments
+**/.venv
+**/venv
+ENV
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Testing
+.pytest_cache
+.coverage
+htmlcov
+.tox
+.nox
+
+# Docs
+docs
+*.md
+!README.md
+
+# Development
+tests
+examples
+Makefile
+
+# Cache
+.cache
+.ruff_cache
+.mypy_cache
+
+# Local config
+*.local
+.env
+.env.*
+
+# Flame submodule
+flame
+
+# Gitea working directory
+/gitea
+
+# Work directory (agent working files)
+/work
