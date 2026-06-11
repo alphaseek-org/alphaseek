@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
+import re
 import signal
 import threading
 from datetime import datetime, timedelta
 from datetime import time as datetime_time
 from pathlib import Path
 from typing import Any
+
+from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from alphaseek.agent import AgentExecutor
 from alphaseek.config import Config
@@ -22,6 +26,16 @@ DAILY_REPORT_HOUR = 0
 DAILY_REPORT_MINUTE = 5
 DAILY_REPORT_AUTHOR = "AlphaSeek Research"
 DAILY_REPORT_NOTES = "AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。"
+DAILY_REPORT_PROMPT_TEMPLATE = "daily_stock_macro_report.md.j2"
+DAILY_REPORT_MIN_TOOL_TURNS = 40
+SOURCE_SECTION_RE = re.compile(r"(?im)^#{2,3}\s*(数据来源|资料来源|来源|data sources|sources)\b")
+SOURCE_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
+PROMPT_TEMPLATE_ENV = Environment(
+    loader=PackageLoader("alphaseek.bridges.cli", "prompts"),
+    autoescape=False,
+    keep_trailing_newline=True,
+    undefined=StrictUndefined,
+)
 
 
 class CliBridge:
@@ -33,11 +47,13 @@ class CliBridge:
         markdown_dir: Path | None = None,
         executor_cls: type[AgentExecutor] = AgentExecutor,
         session_manager_cls: type[SessionManager] = SessionManager,
+        debug_mode: bool = False,
     ):
-        self.config = config
+        self.config = self._config_for_daily_report(config)
         self.markdown_dir = markdown_dir or self._default_markdown_dir()
         self.executor_cls = executor_cls
         self.session_manager_cls = session_manager_cls
+        self.debug_mode = debug_mode
         self._shutdown = threading.Event()
 
     def run(self) -> int:
@@ -56,6 +72,8 @@ class CliBridge:
         self._install_signal_handlers()
         logger.info("CLI bridge daemon started")
         logger.info("Publishing daily AI industry analysis to %s", self.markdown_dir)
+        if self.debug_mode:
+            logger.info("CLI bridge debug mode enabled; existing daily reports will regenerate")
 
         try:
             while not self._shutdown.is_set():
@@ -82,20 +100,23 @@ class CliBridge:
         logger.debug("CLI bridge DEBUG logging enabled for investigation")
 
     def run_once(self, now: datetime | None = None) -> Path | None:
-        """Generate and publish today's report if it does not already exist.
+        """Generate and publish today's report.
 
         Args:
             now: Current local time. Defaults to system local time.
 
         Returns:
-            Path to the written post, or None when today's post already exists.
+            Path to the written post, or None when today's post already exists in normal mode.
         """
         current_time = now or self._now()
         post_path = self._post_path(current_time)
 
         if post_path.exists():
-            logger.info("Daily report already exists: %s", post_path)
-            return None
+            if self.debug_mode:
+                logger.info("Debug mode: regenerating existing daily report: %s", post_path)
+            else:
+                logger.info("Daily report already exists: %s", post_path)
+                return None
 
         logger.info("Generating daily AI industry analysis for %s", current_time.date())
         report_body = self._generate_report(current_time)
@@ -114,9 +135,7 @@ class CliBridge:
 
     def _generate_report(self, now: datetime) -> str:
         session_manager = self.session_manager_cls(self.config)
-        session = session_manager.create_session(
-            title=f"AI 行业分析日报 {now.date().isoformat()}"
-        )
+        session = session_manager.create_session(title=f"AI 行业分析日报 {now.date().isoformat()}")
 
         prompt = self._build_prompt(now)
         session.add_message(
@@ -129,7 +148,15 @@ class CliBridge:
             },
         )
 
-        executor = self.executor_cls(self.config, session_id=session.id)
+        session_manager.save_session(session)
+
+        messages_ref = None
+        storage = getattr(session_manager, "storage", None)
+        if storage and hasattr(storage, "get_messages_ref"):
+            messages_ref = storage.get_messages_ref(session.id)
+            logger.debug(f"Got messages_ref for session {session.id}: {messages_ref}")
+
+        executor = self.executor_cls(self.config, session_id=session.id, messages_ref=messages_ref)
         response_parts: list[str] = []
         try:
             for _choice_index, content_chunk, _is_complete in executor.send_message(prompt):
@@ -143,6 +170,8 @@ class CliBridge:
         report_body = "".join(response_parts).strip()
         if not report_body:
             raise RuntimeError("agent returned an empty report")
+
+        self._validate_report_sources(report_body)
 
         session.add_message(
             "assistant",
@@ -158,33 +187,13 @@ class CliBridge:
 
     def _build_prompt(self, now: datetime) -> str:
         report_date = now.date().isoformat()
-        return f"""You are AlphaSeek, a serious AI industry analysis publisher.
-
-Prepare the daily AI industry analysis report for {report_date}.
-
-CRITICAL: Your response must start DIRECTLY with the first section heading (e.g., "## 模型发布") or first content paragraph. Do NOT include ANY preamble, planning text, or meta-commentary.
-
-FORBIDDEN - Never output text like:
-- "Now I have comprehensive data"
-- "Let me compile the report"
-- "Based on the latest information"
-- "Here is the report"
-- Any sentence describing what you're about to do
-
-Requirements:
-- Return only the report content paragraphs that AlphaSeek will write into the Markdown article body.
-- Write the report body in Chinese.
-- Do not include title, main heading, edition number, author/byline, publication date, YAML front matter, file path, publication status, notes, disclaimers, or footnotes.
-- Start directly from the first body section heading (## or ###) or first paragraph.
-- Cover model releases, AI infrastructure, agent systems, enterprise adoption, policy, and market signals when relevant.
-- Use public sources and links whenever possible. Do not fabricate precise numbers, dates, or citations.
-- Distinguish between observed facts and analytical judgments.
-- Keep the tone professional and concise, suitable for public research announcements.
-"""
+        template = PROMPT_TEMPLATE_ENV.get_template(DAILY_REPORT_PROMPT_TEMPLATE)
+        return template.render(report_date=report_date)
 
     def _build_post_content(self, now: datetime, report_body: str) -> str:
         title = f"AI 行业分析日报 - {now.year}年{now.month}月{now.day}日"
         body = self._normalize_report_body(report_body, title)
+        self._validate_report_sources(body)
         edition = f"{now:%A, %B} {now.day}, {now.year}"
         front_matter = "\n".join(
             [
@@ -213,6 +222,19 @@ Requirements:
     def _normalize_report_body(self, report_body: str, title: str) -> str:
         body = self._strip_markdown_wrapper(self._strip_front_matter(report_body)).strip()
         return body
+
+    def _validate_report_sources(self, report_body: str) -> None:
+        body = self._normalize_report_body(report_body, "")
+        if not SOURCE_SECTION_RE.search(body):
+            raise RuntimeError("agent report is missing a data sources section")
+        if not SOURCE_URL_RE.search(body):
+            raise RuntimeError("agent report is missing public source URLs")
+
+    @staticmethod
+    def _config_for_daily_report(config: Config) -> Config:
+        report_config = copy.copy(config)
+        report_config.max_tool_turns = max(config.max_tool_turns, DAILY_REPORT_MIN_TOOL_TURNS)
+        return report_config
 
     def _write_post(self, post_path: Path, content: str) -> None:
         post_path.parent.mkdir(parents=True, exist_ok=True)
