@@ -51,6 +51,7 @@ class Config:
     base_url: str | None = None  # For custom providers
     temperature: float = 0.7
     max_tokens: int = 2000
+    max_tool_turns: int = 12
 
     # Skills settings
     skills_discovery_paths: list[Path] = field(
@@ -232,6 +233,17 @@ class Config:
                 self.temperature = agent["temperature"]
             if "max_tokens" in agent:
                 self.max_tokens = agent["max_tokens"]
+            if "max_tool_turns" in agent:
+                try:
+                    max_tool_turns = int(agent["max_tool_turns"])
+                    if max_tool_turns > 0:
+                        self.max_tool_turns = max_tool_turns
+                    else:
+                        logger.warning(
+                            f"Invalid agent.max_tool_turns value: {agent['max_tool_turns']}"
+                        )
+                except (TypeError, ValueError):
+                    logger.warning(f"Invalid agent.max_tool_turns value: {agent['max_tool_turns']}")
 
         # Skills settings
         if "skills" in data:
@@ -362,6 +374,16 @@ class Config:
             except ValueError:
                 logger.warning(f"Invalid ALPHASEEK_SESSION_RETENTION_DAYS value: {retention_days}")
 
+        if max_tool_turns := os.getenv("ALPHASEEK_MAX_TOOL_TURNS"):
+            try:
+                parsed_max_tool_turns = int(max_tool_turns)
+                if parsed_max_tool_turns > 0:
+                    self.max_tool_turns = parsed_max_tool_turns
+                else:
+                    logger.warning(f"Invalid ALPHASEEK_MAX_TOOL_TURNS value: {max_tool_turns}")
+            except ValueError:
+                logger.warning(f"Invalid ALPHASEEK_MAX_TOOL_TURNS value: {max_tool_turns}")
+
         # Skills environment variables (removed - config file only)
 
         # Team environment variables
@@ -463,6 +485,7 @@ class Config:
                 "models": [m.to_dict() for m in self.model_configs],
                 "temperature": self.temperature,
                 "max_tokens": self.max_tokens,
+                "max_tool_turns": self.max_tool_turns,
             },
             "skills": {
                 "discovery_paths": [str(p) for p in self.skills_discovery_paths],
@@ -656,6 +679,7 @@ class Config:
             "models": [m.to_dict() for m in self.model_configs],
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
+            "max_tool_turns": self.max_tool_turns,
         }
 
         if self.base_url:
@@ -721,6 +745,7 @@ class Config:
             "model_configs": [m.to_dict() for m in self.model_configs],
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
+            "max_tool_turns": self.max_tool_turns,
             "data_dir": str(self.data_dir),
             "session_format": self.session_format,
             "max_sessions": self.max_sessions,
@@ -742,7 +767,7 @@ class Config:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Config":
+    def from_dict(cls, data: dict[str, Any]) -> Config:
         """Create Config from dictionary (loaded from Flame cache)."""
         from alphaseek.models import ModelConfig
 
@@ -752,6 +777,7 @@ class Config:
         config.base_url = data.get("base_url", config.base_url)
         config.temperature = data.get("temperature", config.temperature)
         config.max_tokens = data.get("max_tokens", config.max_tokens)
+        config.max_tool_turns = data.get("max_tool_turns", config.max_tool_turns)
 
         if "model_configs" in data:
             config.model_configs = [ModelConfig.from_dict(m) for m in data["model_configs"]]
@@ -878,4 +904,5 @@ class Config:
             endpoint_url=model_config.endpoint,  # Use model's endpoint
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            extra_params={"max_tool_turns": self.max_tool_turns},
         )

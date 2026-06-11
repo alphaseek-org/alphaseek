@@ -1,5 +1,7 @@
 """Tests for FunctionManager."""
 
+import logging
+
 import pytest
 
 from alphaseek.config import Config
@@ -118,6 +120,36 @@ def test_execute_function():
 
     assert result["success"] is True
     assert result["echo"] == "hello"
+
+
+def test_execute_function_truncates_large_result_debug_log(caplog):
+    """Test that debug logs truncate large function results without changing returns."""
+    config = Config()
+    manager = FunctionManager(_create_context(config))
+    large_content = ("x" * 2500) + "SECRET_TAIL"
+
+    def test_func(config) -> dict:
+        return {
+            "success": True,
+            "content": large_content,
+        }
+
+    manager.register("large_result", "Large result", {}, test_func)
+
+    caplog.set_level(logging.DEBUG, logger="alphaseek.functions.manager")
+    result = manager.execute("large_result", {})
+
+    assert result["success"] is True
+    assert result["content"].endswith("SECRET_TAIL")
+
+    result_logs = [
+        record.getMessage()
+        for record in caplog.records
+        if "[FUNCTION-MANAGER] Result:" in record.getMessage()
+    ]
+    assert result_logs
+    assert "SECRET_TAIL" not in result_logs[-1]
+    assert "[truncated " in result_logs[-1]
 
 
 def test_execute_nonexistent_function():

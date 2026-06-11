@@ -4,7 +4,9 @@ import pytest
 
 from alphaseek.models import ProviderConfig
 from alphaseek.providers.agent_provider import (
+    DEFAULT_MAX_TOOL_TURNS,
     AgentProvider,
+    _resolve_max_tool_turns,
     _stringify_for_size,
     _truncate_tool_result,
 )
@@ -155,6 +157,25 @@ class TestGetProvider:
 
         assert isinstance(provider, AgentProvider)
         assert provider._is_responses_endpoint(config)
+
+    def test_provider_uses_configured_max_tool_turns(self):
+        """Test provider uses configured tool-turn budget."""
+        config = ProviderConfig(
+            provider="openai",
+            model="gpt-4",
+            api_key="test_key",
+            extra_params={"max_tool_turns": 40},
+        )
+        provider = get_provider(config)
+
+        assert isinstance(provider, AgentProvider)
+        assert provider.max_tool_turns == 40
+
+    def test_provider_max_tool_turns_invalid_value_uses_default(self):
+        """Test invalid tool-turn budget falls back to default."""
+        assert _resolve_max_tool_turns("invalid") == DEFAULT_MAX_TOOL_TURNS
+        assert _resolve_max_tool_turns(0) == DEFAULT_MAX_TOOL_TURNS
+        assert _resolve_max_tool_turns(-1) == DEFAULT_MAX_TOOL_TURNS
 
 
 class TestToolResultTruncation:

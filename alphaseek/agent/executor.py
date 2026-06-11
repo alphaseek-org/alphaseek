@@ -1,8 +1,7 @@
 """Agent execution for Alphaseek.
 
-This module provides the AgentExecutor which runs agents remotely
-using Flame's distributed runtime. All agent execution in Alphaseek
-goes through this module.
+This module provides the AgentExecutor which runs agents locally, and
+_RemoteAgentRunner for distributed execution via Flame.
 
 Public API:
     - AgentExecutor: High-level executor for bridges (CLI, GitHub, etc.)
@@ -35,8 +34,17 @@ from collections.abc import Iterator
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from flamepy import FlameError, FlameErrorCode
-from flamepy.runner import Runner
+# Optional Flame support for remote execution
+_FLAME_AVAILABLE = False
+try:
+    from flamepy import FlameError, FlameErrorCode
+    from flamepy.runner import Runner
+
+    _FLAME_AVAILABLE = True
+except ImportError:
+    FlameError = Exception  # type: ignore
+    FlameErrorCode = None  # type: ignore
+    Runner = None  # type: ignore
 
 if TYPE_CHECKING:
     from alphaseek.config import Config
@@ -464,6 +472,7 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
             endpoint_url=model_config.endpoint,
             temperature=config.temperature,
             max_tokens=config.max_tokens,
+            extra_params={"max_tool_turns": config.max_tool_turns},
         )
 
         logger.info(
@@ -552,6 +561,18 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
             "message_count": loaded_count,
             "has_messages_ref": self._context.has_messages_ref(),
         }
+
+
+class _LocalAgent:
+    """Local agent execution without Flame dependency."""
+
+    def __init__(self, context: AgentSessionContext):
+        self._agent = _RemoteAgent(context)
+        self._context = context
+
+    def chat(self, messages: list[Message], member: str | None = None) -> str:
+        messages_data = [m.to_dict() for m in messages]
+        return self._agent.chat(messages_data, member)
 
 
 def _remote_agent_chat(
@@ -777,14 +798,8 @@ class _RemoteAgentRunner:
 class AgentExecutor:
     """High-level agent executor for bridges.
 
-    Wraps _RemoteAgentRunner to provide a simpler interface for bridges
-    (CLI, GitHub, etc.) to execute agent requests.
-
-    This is the primary interface bridges should use for agent execution.
-
-    Execution Model:
-        Uses an autoscaled Flame Runner function service. Conversation history
-        is loaded on-demand from Flame cache via messages_ref.
+    Provides a simple interface for bridges (CLI, GitHub, etc.) to execute
+    agent requests locally.
     """
 
     def __init__(
@@ -843,43 +858,20 @@ class AgentExecutor:
         except Exception as e:
             logger.warning(f"[AGENT-EXECUTOR] Failed to populate token registry: {e}")
 
-        # Store config in Flame cache to avoid duplicate serialization per invocation
-        config_ref = None
-        try:
-            from flamepy.core import put_object
-
-            config_ref = put_object(
-                f"config:{session_id or 'default'}",
-                config.to_serializable_dict(),
-            )
-            logger.debug(f"[AGENT-EXECUTOR] Stored config in Flame cache: {config_ref.key}")
-        except Exception as e:
-            logger.warning(f"[AGENT-EXECUTOR] Failed to store config in Flame cache: {e}")
-
-        # Create context with config_ref for remote execution (avoids duplicate put_object)
+        # Create context for local execution
         self._context = AgentSessionContext(
             session_id=session_id,
             messages_ref=messages_ref,
-            config_ref=config_ref,
             config=config,
             skill_manager=skill_manager,
             team_manager=team_manager,
         )
 
-        # Use provided messages_ref directly (recommended for bridges)
-        # This avoids creating a new AgentStorageBackend instance with empty cache
-        if messages_ref:
-            logger.debug(f"[AGENT-EXECUTOR] Using provided messages_ref: {messages_ref.key}")
+        # Initialize local agent
+        self._agent = _LocalAgent(self._context)
 
-        # Initialize runner (reuses existing Flame app if present).
-        # Flame 0.6 treats object instances as fixed stateful services.
-        self._runner = _RemoteAgentRunner(config.runtime_name)
-        self._agent_service = self._runner.create_agent(self._context)
-
-        # Log messages_ref status
         logger.info(
-            f"[AGENT-EXECUTOR] Initialized with session={self._context.session_id or 'new'}, "
-            f"messages_ref={'set:' + messages_ref.key if messages_ref and hasattr(messages_ref, 'key') else 'None'}"
+            f"[AGENT-EXECUTOR] Initialized with session={self._context.session_id or 'new'}"
         )
 
     @property
@@ -892,14 +884,6 @@ class AgentExecutor:
     ) -> Iterator[tuple[int, str, bool]]:
         """Send a message and get response.
 
-        The remote agent loads existing conversation history from Flame cache
-        via messages_ref. This method only sends the new user message, which
-        gets merged with the cached history by the remote agent.
-
-        Note: Flame execution is not streaming - we get the full response
-        and yield it as a single chunk. The caller is responsible for
-        appending messages to the session.
-
         Args:
             content: User message content
             member: Optional member name to use role-specific model and context
@@ -909,15 +893,11 @@ class AgentExecutor:
         """
         from alphaseek.models import Message
 
-        # Create user message for sending to remote agent
         user_msg = Message(role="user", content=content, timestamp=datetime.now())
 
-        # Send only the new user message to remote agent
-        # The remote agent will load existing history from messages_ref
-        logger.debug(f"[AGENT-EXECUTOR] Sending message to remote agent (member={member})")
-        response = self._agent_service.chat([user_msg], member=member)
+        logger.debug(f"[AGENT-EXECUTOR] Sending message (member={member})")
+        response = self._agent.chat([user_msg], member=member)
 
-        # Yield response as single chunk (Flame doesn't support streaming yet)
         yield (0, response, False)
         yield (0, "", True)
 
@@ -931,16 +911,6 @@ class AgentExecutor:
         logger.debug(f"[AGENT-EXECUTOR] Updated session_id to {session_id}")
 
     def close(self) -> None:
-        """Release executor resources.
-
-        Note: This intentionally does NOT call runner.close() because that would
-        unregister the Flame application. The app should persist for reuse.
-        Use `alphaseek --clean-bridge-app` to explicitly remove the Flame app.
-        """
-        # Don't call self._runner.close() - that would unregister the Flame app
-        self._runner = None  # type: ignore
-        logger.debug("[AGENT-EXECUTOR] Released runner reference (app preserved)")
-
-    def __del__(self):
-        """Cleanup on deletion - releases reference without closing runner."""
-        pass
+        """Release executor resources."""
+        self._agent = None  # type: ignore
+        logger.debug("[AGENT-EXECUTOR] Closed")

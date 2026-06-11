@@ -230,7 +230,9 @@ def resolve_token(context: AgentSessionContext, token_name: str | None) -> Token
         return None
 
     config = context.get_config()
-    token_registry: dict[str, TokenConfig] = getattr(config, "_token_registry", {}) if config else {}
+    token_registry: dict[str, TokenConfig] = (
+        getattr(config, "_token_registry", {}) if config else {}
+    )
     return token_registry.get(token_name)
 
 
@@ -238,7 +240,7 @@ def list_tokens(context: AgentSessionContext) -> dict[str, Any]:
     """List available authentication tokens.
 
     Returns token names and descriptions only — secret values are never exposed.
-    Use the token name with http_get/http_post/http_put/http_delete or run_cmd.
+    Use the token name with http_get/http_post/http_put/http_delete.
 
     Args:
         context: AgentSessionContext with config (contains token registry)
@@ -257,7 +259,9 @@ def list_tokens(context: AgentSessionContext) -> dict[str, Any]:
         github: GitHub API and git for owner/repo
     """
     config = context.get_config()
-    token_registry: dict[str, TokenConfig] = getattr(config, "_token_registry", {}) if config else {}
+    token_registry: dict[str, TokenConfig] = (
+        getattr(config, "_token_registry", {}) if config else {}
+    )
 
     tokens_list = [token.to_safe_dict() for token in token_registry.values()]
 

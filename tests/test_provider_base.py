@@ -1,5 +1,8 @@
 """Tests for provider base class."""
 
+import logging
+from unittest.mock import MagicMock
+
 import pytest
 
 from alphaseek.models import ProviderConfig
@@ -43,8 +46,6 @@ class TestBaseProvider:
 
     def test_init_with_function_manager(self):
         """Test initialization with function manager."""
-        from unittest.mock import MagicMock
-
         config = ProviderConfig(
             provider="openai",
             model="gpt-4",
@@ -56,6 +57,37 @@ class TestBaseProvider:
         provider = ConcreteProvider(config, function_manager=mock_fm)
 
         assert provider.function_manager == mock_fm
+
+    def test_execute_function_call_truncates_large_result_debug_log(self, caplog):
+        """Test provider debug logs truncate large function results."""
+        config = ProviderConfig(
+            provider="openai",
+            model="gpt-4",
+            api_key="test_key",
+        )
+        large_content = ("x" * 2500) + "SECRET_TAIL"
+        mock_fm = MagicMock()
+        mock_fm.list_functions.return_value = ["large_result"]
+        mock_fm.execute.return_value = {
+            "success": True,
+            "content": large_content,
+        }
+        provider = ConcreteProvider(config, function_manager=mock_fm)
+
+        caplog.set_level(logging.DEBUG, logger="alphaseek.providers.base")
+        result = provider._execute_function_call("large_result", "{}")
+
+        assert result["success"] is True
+        assert result["content"].endswith("SECRET_TAIL")
+
+        result_logs = [
+            record.getMessage()
+            for record in caplog.records
+            if "[TEST] Function result:" in record.getMessage()
+        ]
+        assert result_logs
+        assert "SECRET_TAIL" not in result_logs[-1]
+        assert "[truncated " in result_logs[-1]
 
     def test_init_without_model_raises(self):
         """Test that missing model raises ValueError."""

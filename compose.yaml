@@ -75,6 +75,7 @@ services:
         window: 120s
     environment:
       - ALPHASEEK_LOG_LEVEL=${ALPHASEEK_LOG_LEVEL:-INFO}
+      - ALPHASEEK_DEBUG=${ALPHASEEK_DEBUG:-1}
       - ALPHASEEK_MARKDOWN_DIR=/app/alphaseek-org.github.io/_posts
       - PYTHONUNBUFFERED=1
     command:

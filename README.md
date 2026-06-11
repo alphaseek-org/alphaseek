@@ -21,7 +21,7 @@ All providers use the **OpenAI Agents SDK** for unified tool calling and streami
 Built-in functions that work with **all providers**:
 - **Filesystem Functions** - `read_file`, `read_dir`, `write_file`, `append_file`, `delete_file`, `rename_fs`, `delete_dirs`, `create_dirs`
 - **HTTP Functions** - `http_get`, `http_post`, `http_put`, `http_patch`, `http_delete`
-- **Shell Functions** - `get_env`, `run_cmd` for command execution
+- **Script Functions** - `get_env`, `run_script` for Flame-backed script execution
 - **Token Functions** - `list_tokens` for authentication token management
 - **Skills Functions** - `load_skill` for dynamic skill loading
 - **Team Functions** - `intro_member`, `assign_tasks` for team collaboration
@@ -36,7 +36,7 @@ Built-in functions that work with **all providers**:
 
 ### 🎭 Skills System
 - Extensible skills following [Agent Skills](https://agentskills.io/) specification
-- **10 built-in skills**: weather, git, github, gitea, makefile, backend_engineering, communication, project_management, system_design, system_test
+- **7 built-in skills**: weather, backend_engineering, comments_addressing, communication, project_management, system_design, system_test
 - Install from Git, local paths, or registries
 - Create custom skills for domain-specific workflows
 
@@ -107,7 +107,7 @@ This will:
 1. Prompt for your LLM provider (OpenAI, Anthropic, Kimi/Moonshot, Custom)
 2. Request your API key
 3. Select your preferred model
-4. Configure function calling (filesystem, HTTP, shell)
+4. Configure function calling (filesystem, HTTP, script execution)
 5. Offer to store settings securely
 6. Validate the configuration
 
@@ -242,9 +242,9 @@ You: What's my OPENAI_API_KEY environment variable?
 
 Alphaseek: [retrieves environment variable securely]
 
-You: Run git status in the current directory
+You: Run this Python snippet: print("hello from Flame")
 
-Alphaseek: [executes git status via run_cmd function]
+Alphaseek: [executes the script through Flame flmexec]
 ```
 
 #### Skills
@@ -349,12 +349,12 @@ export ALPHASEEK_LOG_LEVEL='DEBUG'
 | Function | Description | Parameters |
 | -------- | ----------- | ---------- |
 | `get_env` | Get environment variable | `name`, `default` |
-| `run_cmd` | Run shell command | `command`, `cwd`, `timeout`, `env`, `token_name` |
+| `run_script` | Run Python or shell script through Flame flmexec | `code`, `language`, `runtime`, `input`, `timeout` |
 
 **Security Features:**
 - Workspace-constrained execution
 - Configurable timeouts
-- Token-based git authentication
+- Token-based HTTP authentication
 - Safe environment variable retrieval
 
 #### Token Functions
@@ -421,7 +421,8 @@ alphaseek/
 │   │   ├── manager.py    # Function management
 │   │   ├── filesystem.py # File operations
 │   │   ├── http.py       # HTTP operations
-│   │   ├── shell.py      # Shell/environment operations
+│   │   ├── env.py        # Environment operations
+│   │   ├── script.py     # Flame-backed script execution
 │   │   ├── skills.py     # Skill loading
 │   │   ├── team.py       # Team operations
 │   │   └── tokens.py     # Token management
@@ -515,7 +516,7 @@ Start with the [Design Documentation Index](docs/design/INDEX.md) for a complete
 
 **Feature Documentation** (consolidated, authoritative):
 - **[Providers](docs/design/features/providers.md)** - Multi-provider system (OpenAI, Kimi, Custom)
-- **[Function Calling](docs/design/features/function-calling.md)** - Universal function calling (filesystem, HTTP, shell)
+- **[Function Calling](docs/design/features/function-calling.md)** - Universal function calling (filesystem, HTTP, script execution)
 - **[Skills](docs/design/features/skills.md)** - Agent Skills system and extensibility
 - **[Streaming](docs/design/features/streaming.md)** - Real-time response streaming
 - **[Logging](docs/design/features/logging.md)** - Logging system and configuration
@@ -665,7 +666,7 @@ alphaseek --show-logs
 ### Built-in Functions
 - **8** Filesystem functions (`read_file`, `read_dir`, `write_file`, `append_file`, `delete_file`, `rename_fs`, `delete_dirs`, `create_dirs`) — 2 always, 6 write-enabled
 - **5** HTTP functions (`http_get`, `http_post`, `http_put`, `http_patch`, `http_delete`)
-- **2** Shell functions (`get_env`, `run_cmd`)
+- **2** Environment/script functions (`get_env`, `run_script`)
 - **1** Token function (`list_tokens`)
 - **1** Skills function (`load_skill`)
 - **2** Team functions (`intro_member`, `assign_tasks`)
@@ -673,11 +674,8 @@ alphaseek --show-logs
 
 ### Skills
 - **Weather skill** - Real-time weather data via Open-Meteo API
-- **Git skill** - Git CLI operations via run_cmd
-- **GitHub skill** - GitHub operations via gh CLI
-- **Gitea skill** - Gitea operations
-- **Makefile skill** - Makefile patterns and best practices
 - **Backend Engineering skill** - Backend development practices
+- **Comments Addressing skill** - PR review comment workflow
 - **Communication skill** - Communication templates
 - **Project Management skill** - PM practices and templates
 - **System Design skill** - System design methodology
@@ -695,12 +693,12 @@ alphaseek --show-logs
 - [x] Unified AgentProvider using OpenAI Agents SDK
 - [x] Session persistence with JSON storage
 - [x] Daily AI industry analysis publishing daemon
-- [x] Universal function calling (20 functions)
+- [x] Universal function calling (19 functions)
 - [x] HTTP functions (GET/POST/PUT/PATCH/DELETE)
-- [x] Shell functions (environment access, command execution)
+- [x] Environment and Flame-backed script functions
 - [x] Token-based authentication
 - [x] Streaming responses (real-time)
-- [x] Skills system with Agent Skills spec (10 built-in skills)
+- [x] Skills system with Agent Skills spec (7 built-in skills)
 - [x] Team system with roles and members
 - [x] Bridge system (CLI daemon, Feishu)
 - [x] Full-screen setup wizard

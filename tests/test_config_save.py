@@ -181,6 +181,38 @@ def test_config_model_tags():
         assert o3.endpoint == "/v1/responses"
 
 
+def test_config_max_tool_turns_round_trip_and_provider_config(monkeypatch):
+    """Test max tool-turn budget is persisted and passed to provider config."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config_path = Path(tmpdir) / "config.toml"
+
+        config = Config()
+        config.provider = "openai"
+        config.model_configs = [
+            ModelConfig(
+                name="GPT-4",
+                model="gpt-4",
+                endpoint="/v1/chat/completions",
+                tags=[DEFAULT_MODEL_TAG],
+            )
+        ]
+        config.max_tool_turns = 33
+
+        assert config.save(config_path)
+
+        loaded_config = Config.load(config_path)
+        assert loaded_config.max_tool_turns == 33
+        assert loaded_config.get_provider_config().extra_params["max_tool_turns"] == 33
+
+        restored_config = Config.from_dict(config.to_serializable_dict())
+        assert restored_config.max_tool_turns == 33
+
+    monkeypatch.setenv("ALPHASEEK_MAX_TOOL_TURNS", "44")
+    env_config = Config()
+    env_config._apply_env_vars()
+    assert env_config.max_tool_turns == 44
+
+
 def test_config_get_models_by_tags():
     """Test filtering models by tags."""
     config = Config()

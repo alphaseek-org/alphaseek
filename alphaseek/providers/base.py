@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
+from alphaseek.functions.manager import format_function_result_for_debug
 from alphaseek.models import Message, ProviderConfig
 
 if TYPE_CHECKING:
@@ -155,6 +156,11 @@ class BaseProvider(ABC):
             return {"success": False, "error": "Function calling not supported"}
 
         result = self.function_manager.execute(function_name, function_args)
-        logger.debug(f"[{self.get_provider_name().upper()}] Function result: {result}")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "[%s] Function result: %s",
+                self.get_provider_name().upper(),
+                format_function_result_for_debug(result),
+            )
 
         return result

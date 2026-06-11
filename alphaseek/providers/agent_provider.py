@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_RESULT_CHARS = 50_000
-MAX_TOOL_TURNS = 12
+DEFAULT_MAX_TOOL_TURNS = 12
+MAX_TOOL_TURNS = DEFAULT_MAX_TOOL_TURNS
 
 
 def _stringify_for_size(value: Any) -> str:
@@ -102,6 +103,24 @@ def _truncate_tool_result(result: Any, max_chars: int = MAX_TOOL_RESULT_CHARS) -
         "preview": original[:preview_len],
         "error": "Tool result exceeded the safe context budget and was truncated.",
     }
+
+
+def _resolve_max_tool_turns(value: Any, default: int = DEFAULT_MAX_TOOL_TURNS) -> int:
+    """Resolve a configured tool-turn budget for Agents SDK runs."""
+    if value is None:
+        return default
+
+    try:
+        max_tool_turns = int(value)
+    except (TypeError, ValueError):
+        logger.warning("Invalid max_tool_turns value %r; using default %d", value, default)
+        return default
+
+    if max_tool_turns <= 0:
+        logger.warning("Invalid max_tool_turns value %r; using default %d", value, default)
+        return default
+
+    return max_tool_turns
 
 
 try:
@@ -207,6 +226,10 @@ class AgentProvider(BaseProvider):
         self._apply_provider_defaults(config)
 
         super().__init__(config, function_manager)
+        self.max_tool_turns = _resolve_max_tool_turns(
+            config.extra_params.get("max_tool_turns"),
+            default=DEFAULT_MAX_TOOL_TURNS,
+        )
 
         if not HAS_AGENTS_SDK:
             logger.warning("OpenAI Agents SDK not available, using mock responses")
@@ -247,7 +270,7 @@ class AgentProvider(BaseProvider):
         api_type = "responses" if self._is_responses_endpoint(config) else "chat_completions"
         logger.info(
             f"[AGENT-PROVIDER] Initialized for {config.provider} with model {config.model}, "
-            f"endpoint={api_type}, {len(tools)} tool(s)"
+            f"endpoint={api_type}, {len(tools)} tool(s), max_tool_turns={self.max_tool_turns}"
         )
 
     def _is_responses_endpoint(self, config: ProviderConfig) -> bool:
@@ -379,7 +402,7 @@ class AgentProvider(BaseProvider):
             result = Runner.run_streamed(
                 self._agent,
                 input_text,
-                max_turns=MAX_TOOL_TURNS,
+                max_turns=self.max_tool_turns,
             )
 
             async for event in result.stream_events():

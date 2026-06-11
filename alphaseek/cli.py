@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+TRUE_ENV_VALUES = {"1", "true", "yes", "on"}
+FALSE_ENV_VALUES = {"0", "false", "no", "off", ""}
+
 
 # Check symbols based on console encoding
 def get_check_symbol() -> str:
@@ -55,6 +58,27 @@ def get_cross_symbol() -> str:
 
 CHECK = get_check_symbol()
 CROSS = get_cross_symbol()
+
+
+def _env_flag_enabled(name: str, default: bool = False) -> bool:
+    """Read a boolean-like environment flag."""
+    value = os.getenv(name)
+    if value is None:
+        return default
+
+    normalized = value.strip().lower()
+    if normalized in TRUE_ENV_VALUES:
+        return True
+    if normalized in FALSE_ENV_VALUES:
+        return False
+
+    logger.warning("Invalid boolean value for %s=%r; using default %s", name, value, default)
+    return default
+
+
+def _debug_mode_enabled(args: argparse.Namespace) -> bool:
+    """Return whether CLI bridge debug mode is enabled."""
+    return bool(getattr(args, "debug", False)) or _env_flag_enabled("ALPHASEEK_DEBUG")
 
 
 # =============================================================================
@@ -719,7 +743,7 @@ def _run_cli_bridge(args: argparse.Namespace, config: Config) -> int:
     if daemon_mode and not _daemonize(config):
         return 1
 
-    bridge = CliBridge(config)
+    bridge = CliBridge(config, debug_mode=_debug_mode_enabled(args))
     try:
         return bridge.run()
     finally:
@@ -1124,6 +1148,11 @@ Examples:
     # Bridge management
     bridge_group = parser.add_argument_group("bridge management")
     bridge_group.add_argument("--daemon", action="store_true", help="Run bridge as daemon")
+    bridge_group.add_argument(
+        "--debug",
+        action="store_true",
+        help="Run CLI bridge in debug mode: remove and regenerate today's report",
+    )
     bridge_group.add_argument("--stop-bridge", action="store_true", help="Stop bridge daemon")
     bridge_group.add_argument(
         "--show-bridge-status", action="store_true", help="Show bridge status"
@@ -1156,7 +1185,7 @@ def main() -> int:
         log_dir=config.log_dir,
         log_level=cast(LogLevel, config.log_level),
         file_log_level=cast(LogLevel, config.file_log_level),
-        verbose=args.verbose,
+        verbose=args.verbose or _debug_mode_enabled(args),
         enable_file_logging=config.enable_file_logging,
         max_bytes=config.log_max_size_mb * 1024 * 1024,
         backup_count=config.log_backup_count,

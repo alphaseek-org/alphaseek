@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -10,6 +11,25 @@ if TYPE_CHECKING:
     from alphaseek.models import AgentSessionContext
 
 logger = logging.getLogger(__name__)
+MAX_FUNCTION_RESULT_DEBUG_CHARS = 2_000
+
+
+def format_function_result_for_debug(
+    result: Any,
+    max_chars: int = MAX_FUNCTION_RESULT_DEBUG_CHARS,
+) -> str:
+    """Return a bounded string preview for function result debug logs."""
+    try:
+        text = json.dumps(result, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        text = repr(result)
+
+    if len(text) <= max_chars:
+        return text
+
+    preview = text[:max_chars]
+    omitted = len(text) - max_chars
+    return f"{preview}... [truncated {omitted} chars]"
 
 
 class FunctionManager:
@@ -60,8 +80,9 @@ class FunctionManager:
     def _register_builtin_functions(self) -> None:
         """Register built-in functions.
 
-        Includes filesystem, HTTP, shell, and skill functions for AI agents to use.
+        Includes filesystem, HTTP, environment, script, and skill functions for AI agents to use.
         """
+        from alphaseek.functions.env import get_env
         from alphaseek.functions.filesystem import (
             append_file,
             create_dirs,
@@ -73,7 +94,7 @@ class FunctionManager:
             write_file,
         )
         from alphaseek.functions.http import http_delete, http_get, http_patch, http_post, http_put
-        from alphaseek.functions.shell import get_env
+        from alphaseek.functions.script import run_script
         from alphaseek.functions.skills import load_skill as load_skill_impl
 
         # Register filesystem functions (example primitives)
@@ -427,9 +448,6 @@ class FunctionManager:
             implementation=http_delete,
         )
 
-        # Register shell functions
-        from alphaseek.functions.shell import run_cmd
-
         self.register(
             name="get_env",
             description="Get an environment variable value. Use this to retrieve API keys, configuration values, or other environment variables.",
@@ -451,45 +469,29 @@ class FunctionManager:
         )
 
         self.register(
-            name="run_cmd",
-            description="Run a shell command. Use for executing CLI tools like git, make, gh, npm, "
-            "cargo, python scripts, or any command-line operation. Working directory is constrained "
-            "to the configured workspace path. See git/makefile/github skills for specialized usage.",
+            name="run_script",
+            description=(
+                "Run Python script code through the Flame flmexec application. "
+                "This executes remotely through Flame rather than invoking local subprocesses. "
+                "flmexec returns stdout only; child process exit codes and stderr are not available. "
+                "For dependencies, use uv script inline metadata (PEP 723): "
+                "add '# /// script\\n# dependencies = [\"package\"]\\n# ///' at the top of your code."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
-                    "command": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "[REQUIRED] Command to run as a list of strings. "
-                        "Examples: ['ls', '-la'], ['npm', 'install'], ['python', 'script.py', '--verbose']",
-                    },
-                    "cwd": {
+                    "code": {
                         "type": "string",
-                        "description": "[OPTIONAL] Working directory relative to workspace. "
-                        "If not specified, uses workspace root.",
+                        "description": "[REQUIRED] Python script source code to execute.",
                     },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "[OPTIONAL] Command timeout in seconds (default: 600)",
-                        "default": 600,
-                    },
-                    "env": {
-                        "type": "object",
-                        "description": "[OPTIONAL] Additional environment variables to set. "
-                        "These are merged with the current environment.",
-                        "additionalProperties": {"type": "string"},
-                    },
-                    "token_name": {
+                    "input": {
                         "type": "string",
-                        "description": "[OPTIONAL] Token name for git authentication. "
-                        "Use list_tokens() to see available tokens. "
-                        "For git commands, this enables GIT_ASKPASS authentication.",
+                        "description": "[OPTIONAL] Text sent to the script on stdin.",
                     },
                 },
-                "required": ["command"],
+                "required": ["code"],
             },
-            implementation=run_cmd,
+            implementation=run_script,
         )
 
         # Register token listing function (always available when bridge configs present)
@@ -499,7 +501,7 @@ class FunctionManager:
             name="list_tokens",
             description="List available authentication tokens for HTTP requests and git operations. "
             "Returns token names and descriptions only — secret values are never exposed. "
-            "Use the token name with http_get/http_post/http_put/http_delete or run_cmd.",
+            "Use the token name with http_get/http_post/http_put/http_delete.",
             parameters={
                 "type": "object",
                 "properties": {},
@@ -613,6 +615,54 @@ Tasks run on **remote machines with NO shared filesystem**.
                 "required": ["assignments"],
             },
             implementation=assign_tasks_impl,
+        )
+
+        # Register web functions (search and crawl)
+        from alphaseek.functions.web import web_crawl, web_search
+
+        self.register(
+            name="web_search",
+            description=(
+                "Search the web using DuckDuckGo. Returns a list of search results "
+                "with title, URL (href), and body snippet for each result."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "[REQUIRED] Search query string.",
+                    },
+                    "max_results": {
+                        "type": "integer",
+                        "description": "[OPTIONAL] Maximum number of results to return (default: 10, max: 50).",
+                        "default": 10,
+                    },
+                },
+                "required": ["query"],
+            },
+            implementation=web_search,
+        )
+
+        self.register(
+            name="web_crawl",
+            description=(
+                "Crawl multiple URLs in parallel and return their content. "
+                "Fetches up to 20 URLs concurrently using httpx. "
+                "Returns status code and page content (truncated to 50KB per page) for each URL."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "urls": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "[REQUIRED] List of URLs to crawl (max 20). Must be http:// or https://.",
+                    },
+                },
+                "required": ["urls"],
+            },
+            implementation=web_crawl,
         )
 
         # Log summary of registered functions
@@ -736,7 +786,11 @@ Tasks run on **remote machines with NO shared filesystem**.
             # Call function with context and arguments
             result = func(self._context, **arguments)
 
-            logger.debug(f"[FUNCTION-MANAGER] Result: {result}")
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug(
+                    "[FUNCTION-MANAGER] Result: %s",
+                    format_function_result_for_debug(result),
+                )
             return result
 
         except TypeError as e:
