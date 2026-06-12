@@ -8,6 +8,7 @@ Concrete implementations:
 import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Any
 
 from alphaseek.models import Session, SessionMetadata
 
@@ -59,7 +60,7 @@ class StorageBackend(ABC):
         """
         pass
 
-    def get_session_refs(self, session_id: str) -> any:
+    def get_session_refs(self, session_id: str) -> Any:
         """Get session references (metadata_ref, messages_ref) for a session.
 
         This method is optional - only AgentStorageBackend implements it.

@@ -221,7 +221,7 @@ class AgentSessionContext:
                 config_data = get_object(self.config_ref)
                 self._cached_config = Config.from_dict(config_data)
                 return self._cached_config
-            except Exception:
+            except (ImportError, KeyError, TypeError, ValueError):
                 pass
 
         return None

@@ -222,7 +222,7 @@ async def read_dir(
         # List directory contents
         entries = []
         for entry in sorted(dir_path.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower())):
-            entry_info = {
+            entry_info: dict[str, str | int] = {
                 "name": entry.name,
                 "type": "directory" if entry.is_dir() else "file",
             }

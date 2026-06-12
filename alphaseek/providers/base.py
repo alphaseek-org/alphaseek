@@ -62,8 +62,8 @@ class BaseProvider(ABC):
         Raises:
             Exception: If API request fails
         """
-        pass
-        yield  # Make this an async generator
+        if False:  # pragma: no cover
+            yield (0, "")
 
     @abstractmethod
     def validate_api_key(self) -> bool:

@@ -31,16 +31,39 @@ For each layer of the AI stack, analyze these industry economics:
 
 | Metric | What to Track |
 |--------|---------------|
-| **厂商数量** | Number of players, new entrants, exits, consolidation trends |
-| **增长率** | Revenue growth, volume growth, TAM expansion pace |
-| **利润率** | Gross margins, operating margins, margin trends over time |
-| **竞争程度** | HHI concentration, pricing pressure, differentiation level |
+| **Player Count** | Number of players, new entrants, exits, consolidation trends |
+| **Growth Rate** | Revenue growth, volume growth, TAM expansion pace |
+| **Profit Margin** | Gross margins, operating margins, margin trends over time |
+| **Competition Intensity** | HHI concentration, pricing pressure, differentiation level |
+| **Basis of Competition** | What companies compete on (price, performance, ecosystem, etc.) |
+| **Competitive Advantages** | Sources of moats and barriers to entry |
 
 **Competition Intensity Framework:**
 - **Monopoly/Duopoly**: 1-2 dominant players, high margins, stable pricing
 - **Oligopoly**: 3-5 major players, moderate margins, rational competition
 - **Fragmented**: Many players, low margins, price wars, consolidation likely
 - **Emerging**: New market, rapid entry, unclear winners, high growth
+
+**Basis of Competition by Layer:**
+
+| Layer | Primary Competition Basis |
+|-------|---------------------------|
+| Energy | Cost ($/MWh), reliability, location, grid access |
+| Hardware | Performance, power efficiency, supply availability, ecosystem |
+| Software | Features, integration, pricing, developer experience |
+| Models | Capability, latency, cost-per-token, safety, customization |
+| Applications | UX, vertical depth, ROI, integration, pricing |
+
+**Competitive Advantages to Analyze:**
+
+| Advantage Type | Examples |
+|----------------|----------|
+| **Scale Effects** | Training compute scale, data volume, distribution reach |
+| **Network Effects** | Developer ecosystem, API adoption, data flywheel |
+| **Technology Barriers** | Proprietary architectures, patents, talent concentration |
+| **Switching Costs** | Integration depth, workflow lock-in, data migration cost |
+| **Brand/Trust** | Enterprise trust, safety reputation, regulatory relationships |
+| **Cost Advantages** | Vertical integration, process efficiency, geographic arbitrage |
 
 ## Coverage Priority (Industry Trends Focus)
 
@@ -119,28 +142,28 @@ Write your daily AI industry brief in Chinese using this structure:
 
 ### 能源层
 - 供需趋势:
-- 厂商格局: [厂商数量, 竞争程度]
-- 增长与利润: [增长率, 利润率变化]
+- 厂商格局: [厂商数量, 增长率, 利润率]
+- 竞争分析: [竞争程度, 竞争点, 竞争力点]
 
 ### 硬件层
 - 供需趋势:
-- 厂商格局: [厂商数量, 竞争程度]
-- 增长与利润: [增长率, 利润率变化]
+- 厂商格局: [厂商数量, 增长率, 利润率]
+- 竞争分析: [竞争程度, 竞争点, 竞争力点]
 
 ### 软件层
 - 供需趋势:
-- 厂商格局: [厂商数量, 竞争程度]
-- 增长与利润: [增长率, 利润率变化]
+- 厂商格局: [厂商数量, 增长率, 利润率]
+- 竞争分析: [竞争程度, 竞争点, 竞争力点]
 
 ### 模型层
 - 能力演进:
-- 厂商格局: [厂商数量, 竞争程度]
-- 成本与定价: [训练成本, 推理定价, 利润率]
+- 厂商格局: [厂商数量, 增长率, 利润率]
+- 竞争分析: [竞争程度, 竞争点, 竞争力点]
 
 ### 应用层
 - 渗透趋势:
-- 厂商格局: [厂商数量, 竞争程度]
-- 增长与利润: [增长率, 利润率变化]
+- 厂商格局: [厂商数量, 增长率, 利润率]
+- 竞争分析: [竞争程度, 竞争点, 竞争力点]
 
 ### 政策趋势
 - 监管方向:
@@ -148,9 +171,9 @@ Write your daily AI industry brief in Chinese using this structure:
 
 ### 投资含义
 - 周期定位: [早期/中期/晚期]
-- 高利润率板块:
-- 竞争加剧板块:
-- 整合机会:
+- 强竞争力板块: [有护城河的领域]
+- 竞争加剧板块: [利润率受压的领域]
+- 整合机会: [可能出现并购的领域]
 
 ### 数据来源
 - [Source](URL) - data point

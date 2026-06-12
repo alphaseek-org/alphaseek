@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -136,8 +137,6 @@ async def _make_request(
                 request_kwargs["json"] = body
             elif isinstance(body, str):
                 # Check if it's a JSON string that should be parsed
-                import json
-
                 try:
                     parsed = json.loads(body)
                     if isinstance(parsed, dict):
@@ -165,7 +164,7 @@ async def _make_request(
         try:
             response_body = response.json()
             body_type = "json"
-        except Exception:
+        except (ValueError, json.JSONDecodeError):
             response_body = response.text
             body_type = "text"
 

@@ -42,7 +42,7 @@ def _is_search_engine_url(url: str) -> bool:
             if domain == se_domain or domain.endswith("." + se_domain):
                 return True
         return False
-    except Exception:
+    except ValueError:
         return False
 
 
@@ -217,7 +217,7 @@ def convert_response(url: str, response: httpx.Response) -> str:
         result = md.convert(tmp_path)
         content = result.text_content if result.text_content else response.text
         return content[:50000]
-    except Exception:
+    except (OSError, ValueError, RuntimeError):
         return response.text[:50000]
     finally:
         if tmp_path:

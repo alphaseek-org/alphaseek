@@ -241,7 +241,7 @@ class SkillValidator:
                 try:
                     if file_path.stat().st_mode & 0o111:  # Executable bit
                         warnings.append(f"Executable file found: {file_path.name}")
-                except Exception:
+                except OSError:
                     pass
 
         return warnings

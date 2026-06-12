@@ -20,7 +20,7 @@ class SkillExecutor:
             skills_dir: Directory containing skills
         """
         self.skills_dir = skills_dir
-        self._loaded_modules = {}
+        self._loaded_modules: dict[str, Any] = {}
 
     def parse_function_calls(self, response: str) -> list[dict[str, Any]]:
         """Parse function calls from model response.

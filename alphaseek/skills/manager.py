@@ -125,7 +125,7 @@ class SkillManager:
         self.discovery = SkillDiscovery(discovery_paths=discovery_paths)
         self.validator = SkillValidator(max_size_mb=max_skill_size_mb)
 
-        self._skill_cache: dict[str, Skill] | None = None
+        self._skill_cache = None
 
         logger.info(f"[SKILL-MANAGER] Initialized with {len(discovery_paths)} discovery path(s)")
 

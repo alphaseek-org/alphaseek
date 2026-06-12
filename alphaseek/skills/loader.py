@@ -155,7 +155,7 @@ class SkillLoader:
                         for line in content.split("\n"):
                             if "url = " in line:
                                 return line.split("url = ", 1)[1].strip()
-                except Exception:
+                except OSError:
                     pass
                 break
             git_dir = git_dir.parent

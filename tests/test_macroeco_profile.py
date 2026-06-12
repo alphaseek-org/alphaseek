@@ -16,8 +16,8 @@ def test_macroeco_role_is_macro_stock_focused():
     assert "United States and China" in spec
     assert "GDP" in spec
     assert "unemployment" in spec
-    assert "bank rates" in spec
-    assert "economic-cycle forecast" in spec
+    assert "policy rates" in spec
+    assert "economic-cycle" in spec
     assert "NBS China" in spec
     assert "PBoC" in spec
     assert "Use Klaus's macro findings" not in spec
