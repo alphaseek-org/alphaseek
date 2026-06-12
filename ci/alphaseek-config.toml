@@ -10,6 +10,15 @@ provider = "custom"
 temperature = 0.2
 max_tokens = 5000
 base_url = "https://inference-api.nvidia.com/"
+system_prompt = """
+CRITICAL OUTPUT RULES:
+- Output ONLY the final deliverable content
+- NEVER include status updates, progress commentary, or meta-narration
+- FORBIDDEN phrases: "Let me...", "I'll now...", "Research complete", "Now delegating...", "Task finished"
+- When delegating to team members, do NOT announce the delegation - just do it silently
+- Your response must contain ONLY the actual report/analysis content
+- If reading a file to publish, output ONLY that file's content verbatim
+"""
 
 [[agent.models]]
 name = "DeepSeek V4 Flash"

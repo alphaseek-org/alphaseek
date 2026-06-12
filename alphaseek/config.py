@@ -52,6 +52,15 @@ class Config:
     temperature: float = 0.7
     max_tokens: int = 2000
     max_tool_turns: int = 12
+    system_prompt: str = (
+        "CRITICAL OUTPUT RULES:\n"
+        "- Output ONLY the final deliverable content\n"
+        "- NEVER include status updates, progress commentary, or meta-narration\n"
+        '- FORBIDDEN phrases: "Let me...", "I\'ll now...", "Research complete", "Now delegating...", "Task finished"\n'
+        "- When delegating to team members, do NOT announce the delegation - just do it silently\n"
+        "- Your response must contain ONLY the actual report/analysis content\n"
+        "- If reading a file to publish, output ONLY that file's content verbatim"
+    )
 
     # Skills settings
     skills_discovery_paths: list[Path] = field(
@@ -241,6 +250,8 @@ class Config:
                         )
                 except (TypeError, ValueError):
                     logger.warning(f"Invalid agent.max_tool_turns value: {agent['max_tool_turns']}")
+            if "system_prompt" in agent:
+                self.system_prompt = agent["system_prompt"]
 
         # Skills settings
         if "skills" in data:
