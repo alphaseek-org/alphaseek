@@ -204,9 +204,7 @@ class TestBaseMessagesRefRecoveryStrategy:
         strategy = ConcreteMessagesRefRecoveryStrategy(platform_name="Test")
         issue = MockIssue(number=123, title="Test Issue")
         mock_ref = MagicMock()
-        state = MockState(
-            issues={123: MockIssueState(session_id="ses_123", messages_ref=mock_ref)}
-        )
+        state = MockState(issues={123: MockIssueState(session_id="ses_123", messages_ref=mock_ref)})
         session_manager = MagicMock()
 
         result = strategy.recover(issue, state, session_manager)
@@ -228,9 +226,7 @@ class TestBaseMessagesRefRecoveryStrategy:
         issue = MockIssue(number=123, title="Test Issue")
         mock_ref = MagicMock()
         mock_ref.to_object_ref.return_value = "obj_ref"
-        state = MockState(
-            issues={123: MockIssueState(session_id="ses_123", messages_ref=mock_ref)}
-        )
+        state = MockState(issues={123: MockIssueState(session_id="ses_123", messages_ref=mock_ref)})
 
         mock_config = MagicMock()
         mock_config.get_provider_config.return_value = ProviderConfig(
