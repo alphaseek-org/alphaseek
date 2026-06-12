@@ -4,7 +4,6 @@ from datetime import datetime
 from unittest.mock import Mock
 
 import pytest
-
 from alphaseek.bridges.github.models import IssueMessage
 from alphaseek.bridges.github.recovery import (
     ContextRecoveryStrategy,

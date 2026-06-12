@@ -1,7 +1,6 @@
 """Tests for bridge state management."""
 
 import pytest
-
 from alphaseek.bridges.github.models import GitHubBridgeStats, IssueState
 from alphaseek.bridges.github.state import BridgeState, StateStore
 

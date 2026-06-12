@@ -30,7 +30,7 @@ class TestWebSearch:
         assert result["success"] is False
         assert "max_results" in result["error"]
 
-    def test_web_search_caps_max_results_at_50(self):
+    def test_web_search_caps_max_results_at_10(self):
         mock_ddgs = MagicMock()
         mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
         mock_ddgs.__exit__ = MagicMock(return_value=False)
@@ -40,9 +40,21 @@ class TestWebSearch:
             web_search(_context(), "test", max_results=100)
             mock_ddgs.text.assert_called_once()
             call_kwargs = mock_ddgs.text.call_args
-            assert call_kwargs[1]["max_results"] == 50
+            assert call_kwargs[1]["max_results"] == 10
 
-    def test_web_search_success(self):
+    def test_web_search_returns_no_results(self):
+        mock_ddgs = MagicMock()
+        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
+        mock_ddgs.__exit__ = MagicMock(return_value=False)
+        mock_ddgs.text.return_value = []
+
+        with patch("ddgs.DDGS", return_value=mock_ddgs):
+            result = web_search(_context(), "nonexistent query xyz")
+
+        assert result["success"] is False
+        assert "No results" in result["error"]
+
+    def test_web_search_success_with_crawl(self):
         mock_results = [
             {"title": "Test Title", "href": "https://example.com", "body": "Test snippet"},
             {"title": "Another", "href": "https://test.com", "body": "Another snippet"},
@@ -52,13 +64,54 @@ class TestWebSearch:
         mock_ddgs.__exit__ = MagicMock(return_value=False)
         mock_ddgs.text.return_value = mock_results
 
-        with patch("ddgs.DDGS", return_value=mock_ddgs):
+        crawl_output = [
+            {"url": "https://example.com", "status": 200, "content": "<html>Content1</html>", "success": True},
+            {"url": "https://test.com", "status": 200, "content": "<html>Content2</html>", "success": True},
+        ]
+
+        async def mock_run(code, input=None, timeout=600):
+            return {"output": json.dumps(crawl_output), "status": 0, "message": None}
+
+        mock_sandbox = MagicMock()
+        mock_sandbox.run = mock_run
+
+        with (
+            patch("ddgs.DDGS", return_value=mock_ddgs),
+            patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
+        ):
             result = web_search(_context(), "python programming", max_results=5)
 
         assert result["success"] is True
         assert result["query"] == "python programming"
-        assert result["results"] == mock_results
         assert result["count"] == 2
+        assert result["crawled"] == 2
+        assert result["results"][0]["title"] == "Test Title"
+        assert result["results"][0]["content"] == "<html>Content1</html>"
+
+    def test_web_search_fallback_on_crawl_failure(self):
+        mock_results = [
+            {"title": "Test Title", "href": "https://example.com", "body": "Test snippet"},
+        ]
+        mock_ddgs = MagicMock()
+        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
+        mock_ddgs.__exit__ = MagicMock(return_value=False)
+        mock_ddgs.text.return_value = mock_results
+
+        async def mock_run(code, input=None, timeout=600):
+            return {"output": "", "status": 1, "message": "Sandbox error"}
+
+        mock_sandbox = MagicMock()
+        mock_sandbox.run = mock_run
+
+        with (
+            patch("ddgs.DDGS", return_value=mock_ddgs),
+            patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
+        ):
+            result = web_search(_context(), "test query")
+
+        assert result["success"] is True
+        assert result["crawl_error"] is not None
+        assert len(result["results"]) == 1
 
     def test_web_search_handles_rate_limit(self):
         from ddgs.exceptions import RatelimitException
@@ -127,9 +180,9 @@ class TestWebCrawl:
         assert result["total"] == 2
         assert result["successful"] == 2
         assert result["failed"] == 0
-        assert "https://example.com" in result["results"]
-        assert "https://test.com" in result["results"]
-        assert result["results"]["https://example.com"]["content"] == "<html>Test</html>"
+        assert len(result["results"]) == 2
+        assert result["results"][0]["url"] == "https://example.com"
+        assert result["results"][0]["content"] == "<html>Test</html>"
 
     def test_web_crawl_partial_failure(self):
         crawl_output = [
@@ -161,8 +214,8 @@ class TestWebCrawl:
         assert result["total"] == 2
         assert result["successful"] == 1
         assert result["failed"] == 1
-        assert result["results"]["https://example.com"]["success"] is True
-        assert result["results"]["https://bad.com"]["success"] is False
+        assert result["results"][0]["success"] is True
+        assert result["results"][1]["success"] is False
 
     def test_web_crawl_sandbox_error(self):
         async def mock_run(code, input=None, timeout=600):

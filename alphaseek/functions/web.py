@@ -16,12 +16,20 @@ logger = logging.getLogger(__name__)
 def web_search(
     context: AgentSessionContext,
     query: str,
-    max_results: int = 10,
+    max_results: int = 5,
 ) -> dict[str, Any]:
-    """Search the web using DuckDuckGo.
+    """Search the web and return page contents.
 
-    Uses the ddgs library to perform web searches via DuckDuckGo.
-    Returns a list of search results with title, URL, and snippet.
+    Uses DuckDuckGo to find relevant URLs, then crawls the top results
+    and returns the actual page content for analysis.
+
+    Args:
+        context: Agent session context
+        query: Search query string
+        max_results: Maximum number of pages to crawl (default: 5, max: 10)
+
+    Returns:
+        Dictionary with search results including full page content
     """
     if not query or not query.strip():
         return {
@@ -35,8 +43,9 @@ def web_search(
             "error": "max_results must be at least 1.",
         }
 
-    if max_results > 50:
-        max_results = 50
+    # Limit to 10 pages to avoid long execution times
+    if max_results > 10:
+        max_results = 10
 
     try:
         from ddgs import DDGS
@@ -45,19 +54,76 @@ def web_search(
         logger.info(f"[web_search] Searching for: {query} (max_results={max_results})")
 
         with DDGS(timeout=10) as ddgs:
-            results = ddgs.text(
+            search_results = ddgs.text(
                 query=query.strip(),
                 max_results=max_results,
                 safesearch="moderate",
             )
 
-        logger.info(f"[web_search] Found {len(results)} results for: {query}")
+        if not search_results:
+            return {
+                "success": False,
+                "error": "No results found.",
+            }
+
+        logger.info(f"[web_search] Found {len(search_results)} results, crawling pages...")
+
+        urls = [r["href"] for r in search_results if r.get("href")]
+
+        if not urls:
+            return {
+                "success": True,
+                "query": query,
+                "results": search_results,
+                "count": len(search_results),
+                "note": "No crawlable URLs found in search results.",
+            }
+
+        crawl_result = web_crawl(context, urls)
+
+        if not crawl_result.get("success"):
+            logger.warning(f"[web_search] Crawl failed, returning search results only")
+            return {
+                "success": True,
+                "query": query,
+                "results": search_results,
+                "count": len(search_results),
+                "crawl_error": crawl_result.get("error"),
+            }
+
+        crawl_results_list = crawl_result.get("results", [])
+        crawl_by_url = {r["url"]: r for r in crawl_results_list}
+        enriched_results = []
+
+        for sr in search_results:
+            url = sr.get("href")
+            enriched = {
+                "title": sr.get("title"),
+                "url": url,
+                "snippet": sr.get("body"),
+            }
+
+            if url and url in crawl_by_url:
+                crawl_data = crawl_by_url[url]
+                if crawl_data.get("success"):
+                    enriched["content"] = crawl_data.get("content")
+                    enriched["status"] = crawl_data.get("status")
+                else:
+                    enriched["crawl_error"] = crawl_data.get("error")
+
+            enriched_results.append(enriched)
+
+        successful_crawls = sum(1 for r in enriched_results if r.get("content"))
+        logger.info(
+            f"[web_search] Completed: {successful_crawls}/{len(enriched_results)} pages crawled"
+        )
 
         return {
             "success": True,
             "query": query,
-            "results": results,
-            "count": len(results),
+            "results": enriched_results,
+            "count": len(enriched_results),
+            "crawled": successful_crawls,
         }
 
     except RatelimitException:
@@ -201,11 +267,9 @@ def web_crawl(
     successful = sum(1 for r in all_results if r.get("success"))
     logger.info(f"[web_crawl] Crawled {successful}/{len(urls)} URLs successfully")
 
-    results_map = {r["url"]: r for r in all_results}
-
     return {
         "success": True,
-        "results": results_map,
+        "results": all_results,
         "total": len(urls),
         "successful": successful,
         "failed": len(urls) - successful,

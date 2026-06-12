@@ -9,6 +9,7 @@ from alphaseek.bridges.github.models import (
     IssueState,
     SerializedObjectRef,
 )
+
 from alphaseek.bridges.models import (
     BridgeStats,
     BridgeStatus,

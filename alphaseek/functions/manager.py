@@ -623,8 +623,9 @@ Tasks run on **remote machines with NO shared filesystem**.
         self.register(
             name="web_search",
             description=(
-                "Search the web using DuckDuckGo. Returns a list of search results "
-                "with title, URL (href), and body snippet for each result."
+                "Search the web and return page contents. Searches DuckDuckGo for relevant URLs, "
+                "then crawls the top results and returns the actual page content for analysis. "
+                "Each result includes title, URL, snippet, and full page content (up to 50KB)."
             ),
             parameters={
                 "type": "object",
@@ -635,8 +636,8 @@ Tasks run on **remote machines with NO shared filesystem**.
                     },
                     "max_results": {
                         "type": "integer",
-                        "description": "[OPTIONAL] Maximum number of results to return (default: 10, max: 50).",
-                        "default": 10,
+                        "description": "[OPTIONAL] Maximum number of pages to crawl (default: 5, max: 10).",
+                        "default": 5,
                     },
                 },
                 "required": ["query"],
