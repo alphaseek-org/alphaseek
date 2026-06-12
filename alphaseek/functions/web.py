@@ -165,55 +165,38 @@ def web_search(
 
 CRAWL_BATCH_SIZE = 10
 CRAWL_SCRIPT_TEMPLATE = """# /// script
-# dependencies = ["httpx", "markitdown"]
+# dependencies = ["markitdown"]
 # ///
 import asyncio
 import json
-import io
-import httpx
+from concurrent.futures import ThreadPoolExecutor
 from markitdown import MarkItDown
 
 URLS = {urls_json}
-md_converter = MarkItDown(enable_plugins=False)
+md = MarkItDown(enable_plugins=False)
 
-def html_to_markdown(html_content: str) -> str:
+def fetch_url(url: str) -> dict:
     try:
-        result = md_converter.convert_stream(io.BytesIO(html_content.encode("utf-8")), file_extension=".html")
-        return result.text_content[:50000] if result.text_content else ""
-    except Exception:
-        return html_content[:50000]
-
-async def fetch_url(client: httpx.AsyncClient, url: str) -> dict:
-    try:
-        response = await client.get(url, timeout=30.0, follow_redirects=True)
-        content_type = response.headers.get("content-type", "")
-        raw_content = response.text
-        if "text/html" in content_type:
-            content = html_to_markdown(raw_content)
-        else:
-            content = raw_content[:50000]
+        result = md.convert(url)
+        content = result.text_content[:50000] if result.text_content else ""
         return {{
             "url": url,
-            "status": response.status_code,
             "content": content,
             "success": True,
         }}
     except Exception as e:
         return {{
             "url": url,
-            "status": None,
             "content": None,
             "success": False,
             "error": str(e),
         }}
 
-async def fetch_all(urls: list[str]) -> list[dict]:
-    limits = httpx.Limits(max_keepalive_connections=10, max_connections=10)
-    async with httpx.AsyncClient(limits=limits) as client:
-        tasks = [fetch_url(client, url) for url in urls]
-        return await asyncio.gather(*tasks)
+def fetch_all(urls: list[str]) -> list[dict]:
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        return list(executor.map(fetch_url, urls))
 
-results = asyncio.run(fetch_all(URLS))
+results = fetch_all(URLS)
 print(json.dumps(results))
 """
 
