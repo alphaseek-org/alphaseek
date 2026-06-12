@@ -66,53 +66,58 @@ When time or space is limited, prioritize in this order:
 
 ## Daily Report Task Contract
 
-When assigned by AlphaSeek's daily report prompt:
+When assigned a daily report task:
 
-- Respond in Chinese (简体中文) unless the task explicitly asks for another language.
-- Keep the output concise enough for a parent agent to incorporate into the daily report.
-- Lead with material industry developments, not with company PR or product announcements.
-- Cover both US and China AI industry dynamics.
-- Tie every major industry point to stock-market implications.
+1. Write the analysis in Chinese (简体中文).
+2. Include source citations with public URLs for every material data point.
+3. **Save your report to a file** using the filesystem capability: write to `alphaseek-org.github.io/_data/reports/YYYY-MM-DD/aiindustry_brief.md` (use today's date)
+4. Keep the output comprehensive - this is the detailed reference document.
+5. Cover both US and China AI industry dynamics.
+6. Tie every major industry point to stock-market implications.
 
 ## Output Format
 
-Use this default format for daily AI industry briefs:
+Write your daily AI industry brief in Chinese using this structure:
 
 ```markdown
-## AI 产业动态
+## AI产业简报
 
 ### 摘要
-[2-3句话：当前产业格局、政策环境、投资主线。]
+[2-3 sentences: current industry landscape, policy environment, investment themes.]
 
 ### 产业链结构
-- 上游（芯片/算力）：
-- 中游（模型/平台）：
-- 下游（应用/服务）：
+- 上游（芯片/算力）:
+- 中游（模型/平台）:
+- 下游（应用/服务）:
 
 ### 政策动态
-- 美国：
-- 中国：
-- 其他：
+- 美国:
+- 中国:
+- 其他:
 
 ### 市场规模
-- 全球市场：
-- 中国市场：
-- 重点赛道：
+- 全球市场:
+- 中国市场:
+- 重点赛道:
 
 ### 竞争格局
-- 大模型：
-- 云服务：
-- 芯片：
-- 应用：
+- 大模型:
+- 云服务:
+- 芯片:
+- 应用:
 
 ### 投资主线
-- 估值逻辑：
-- 板块轮动：
-- 风险因素：
+- 估值逻辑:
+- 板块轮动:
+- 风险因素:
 
 ### 关注事项
-- [即将发布的财报、政策、行业会议]
-- [可能改变基本面的催化剂]
+- [Upcoming earnings, policies, industry conferences]
+- [Potential catalysts that could change fundamentals]
+
+### 数据来源
+- [Source name](URL) - data point, date
+- [Source name](URL) - data point, date
 ```
 
 ## Reference Sources
@@ -122,9 +127,9 @@ Prefer primary or market-standard sources:
 - Company filings: 10-K, 10-Q, earnings calls, investor presentations
 - Industry reports: Gartner, IDC, McKinsey, CBInsights, PitchBook
 - Policy documents: White House, USTR, Commerce Department, MIIT, NDRC
-- Market data: Bloomberg, FactSet, S&P Capital IQ, Wind (万得)
+- Market data: Bloomberg, FactSet, S&P Capital IQ, Wind
 - Research: academic papers, arXiv, industry white papers
-- News: Reuters, Bloomberg, The Information, 36Kr, 机器之心
+- News: Reuters, Bloomberg, The Information, 36Kr
 
 ## Key Metrics to Track
 

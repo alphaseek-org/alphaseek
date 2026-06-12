@@ -27,7 +27,7 @@ DAILY_REPORT_HOUR = 0
 DAILY_REPORT_MINUTE = 5
 DAILY_REPORT_AUTHOR = "AlphaSeek Research"
 DAILY_REPORT_NOTES = "AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。"
-DAILY_REPORT_PROMPT_TEMPLATE = "daily_stock_macro_report.md.j2"
+DAILY_REPORT_PROMPT_TEMPLATE = "daily_stock_report.md.j2"
 DAILY_REPORT_MIN_TOOL_TURNS = 40
 SOURCE_SECTION_RE = re.compile(r"(?im)^#{2,3}\s*(数据来源|资料来源|来源|data sources|sources)\b")
 SOURCE_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
@@ -63,8 +63,6 @@ class CliBridge:
         Returns:
             Exit code (0 for graceful shutdown, 1 for startup failure).
         """
-        self._enable_debug_logging()
-
         if not self.config.api_key:
             logger.error("API key is not configured; CLI bridge daemon cannot start")
             print("Error: API key is not configured. Set ALPHASEEK_API_KEY in .env.")
@@ -87,18 +85,6 @@ class CliBridge:
             logger.info("CLI bridge daemon stopped")
 
         return 0
-
-    def _enable_debug_logging(self) -> None:
-        """Enable DEBUG logging while the CLI bridge is under investigation."""
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.DEBUG)
-        logging.getLogger("alphaseek").setLevel(logging.DEBUG)
-
-        for handler in root_logger.handlers:
-            if handler.level > logging.DEBUG:
-                handler.setLevel(logging.DEBUG)
-
-        logger.debug("CLI bridge DEBUG logging enabled for investigation")
 
     def run_once(self, now: datetime | None = None) -> Path | None:
         """Generate and publish today's report.
@@ -158,8 +144,17 @@ class CliBridge:
             logger.debug(f"Got messages_ref for session {session.id}: {messages_ref}")
 
         executor = self.executor_cls(self.config, session_id=session.id, messages_ref=messages_ref)
+
+        pm_member = self._find_pm_member(executor)
+        if pm_member:
+            logger.info(f"Using PM member '{pm_member}' as report orchestrator")
+        else:
+            logger.warning("No PM member found, running without member context")
+
         try:
-            response_parts = asyncio.run(self._collect_executor_response(executor, prompt))
+            response_parts = asyncio.run(
+                self._collect_executor_response(executor, prompt, member=pm_member)
+            )
         finally:
             close = getattr(executor, "close", None)
             if close:
@@ -183,9 +178,36 @@ class CliBridge:
 
         return report_body
 
-    async def _collect_executor_response(self, executor: Any, prompt: str) -> list[str]:
+    def _find_pm_member(self, executor: Any) -> str | None:
+        """Find the team member with the PM role.
+
+        Args:
+            executor: AgentExecutor instance with team_manager
+
+        Returns:
+            Member name with PM role, or None if not found
+        """
+        try:
+            team_manager = getattr(executor.context, "team_manager", None)
+            if not team_manager:
+                return None
+
+            members = team_manager.discover_members()
+            for member_id, member in members.items():
+                if member.metadata.role and member.metadata.role.lower() == "pm":
+                    return member_id
+            return None
+        except Exception as e:
+            logger.warning(f"Failed to find PM member: {e}")
+            return None
+
+    async def _collect_executor_response(
+        self, executor: Any, prompt: str, member: str | None = None
+    ) -> list[str]:
         response_parts: list[str] = []
-        async for _choice_index, content_chunk, _is_complete in executor.send_message(prompt):
+        async for _choice_index, content_chunk, _is_complete in executor.send_message(
+            prompt, member=member
+        ):
             if content_chunk:
                 response_parts.append(content_chunk)
         return response_parts
