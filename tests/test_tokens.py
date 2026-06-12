@@ -359,9 +359,9 @@ class TestResolveToken:
 class TestListTokens:
     """Test cases for list_tokens function."""
 
-    def test_list_tokens_with_registry(self, context_with_tokens):
+    async def test_list_tokens_with_registry(self, context_with_tokens):
         """Test listing tokens when registry has tokens."""
-        result = list_tokens(context_with_tokens)
+        result = await list_tokens(context_with_tokens)
 
         assert result["success"] is True
         assert len(result["tokens"]) == 2
@@ -375,9 +375,9 @@ class TestListTokens:
             assert "value" not in token
             assert "ghp_secret" not in str(token)
 
-    def test_list_tokens_empty_registry(self, context):
+    async def test_list_tokens_empty_registry(self, context):
         """Test listing tokens with empty registry."""
-        result = list_tokens(context)
+        result = await list_tokens(context)
 
         assert result["success"] is True
         assert len(result["tokens"]) == 0

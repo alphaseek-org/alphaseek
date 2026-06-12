@@ -151,8 +151,9 @@ def test_run_once_writes_daily_post(tmp_path: Path):
 
     assert len(FakeExecutor.instances) == 1
     assert FakeExecutor.instances[0].closed is True
-    assert len(FakeSessionManager.saved_sessions) == 1
-    assert len(FakeSessionManager.saved_sessions[0].messages) == 2
+    # Session is saved twice: once after user message, once after assistant response
+    assert len(FakeSessionManager.saved_sessions) == 2
+    assert len(FakeSessionManager.saved_sessions[-1].messages) == 2
 
 
 def test_prompt_requests_content_only(tmp_path: Path):
@@ -266,7 +267,8 @@ def test_run_once_rejects_report_without_source_urls(tmp_path: Path):
         bridge.run_once(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
     assert not (tmp_path / "2026-06-10-ai-industry-analysis.md").exists()
-    assert FakeSessionManager.saved_sessions == []
+    # Session is saved before validation, so one session exists with only user message
+    assert len(FakeSessionManager.saved_sessions) == 1
 
 
 def test_enable_debug_logging_sets_root_handlers(tmp_path: Path):
@@ -339,7 +341,8 @@ def test_run_once_debug_mode_regenerates_existing_post(tmp_path: Path):
     assert content != "existing"
     assert "## Market Signals" in content
     assert len(FakeExecutor.instances) == 1
-    assert len(FakeSessionManager.saved_sessions) == 1
+    # Session is saved twice: once after user message, once after assistant response
+    assert len(FakeSessionManager.saved_sessions) == 2
 
 
 def test_run_once_debug_mode_preserves_existing_post_when_new_report_invalid(tmp_path: Path):
@@ -360,7 +363,8 @@ def test_run_once_debug_mode_preserves_existing_post_when_new_report_invalid(tmp
         bridge.run_once(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
     assert existing.read_text(encoding="utf-8") == "existing"
-    assert FakeSessionManager.saved_sessions == []
+    # Session is saved before validation, so one session exists with only user message
+    assert len(FakeSessionManager.saved_sessions) == 1
 
 
 def test_parse_args_accepts_debug_flag(monkeypatch):

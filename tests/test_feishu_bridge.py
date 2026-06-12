@@ -233,6 +233,5 @@ class TestBridgeTypeEnum:
     def test_all_bridge_types(self):
         assert BridgeType.CLI.value == "cli"
         assert BridgeType.FEISHU.value == "feishu"
-        assert BridgeType.GITHUB.value == "github"
         assert BridgeType.SLACK.value == "slack"
         assert BridgeType.WECHAT.value == "wechat"
