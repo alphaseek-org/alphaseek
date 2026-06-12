@@ -640,7 +640,7 @@ alphaseek --show-logs
 ## 📊 Statistics
 
 ### Test Coverage
-- **480+ tests passing** ✅
+- **460+ tests passing** ✅
 - **50%+ code coverage** (CI enforced threshold)
 - Comprehensive function calling tests
 - Multi-provider integration tests
@@ -700,7 +700,7 @@ alphaseek --show-logs
 - [x] Team system with roles and members
 - [x] Bridge system (CLI daemon, Feishu)
 - [x] Full-screen setup wizard
-- [x] Comprehensive testing (480+ tests, 50%+ coverage)
+- [x] Comprehensive testing (460+ tests, 50%+ coverage)
 
 ### Next (v0.2.x)
 - [ ] Additional providers (Google Gemini)

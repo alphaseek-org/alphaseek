@@ -10,6 +10,5 @@ Step-by-step guides for using Alphaseek features.
 | [Gitea Bridge](gitea_bridge.md) | Connect Alphaseek to self-hosted Gitea instances |
 
 ## Coming Soon
-- GitHub Bridge - Monitor and respond to GitHub issues
 - Custom Skills - Create domain-specific AI workflows
 - Multi-Provider Setup - Configure multiple LLM providers
