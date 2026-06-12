@@ -1,7 +1,7 @@
 """Tests for provider base class."""
 
 import logging
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -32,7 +32,7 @@ class ConcreteProvider(BaseProvider):
 class TestBaseProvider:
     """Test cases for BaseProvider abstract class."""
 
-    def test_init_with_valid_config(self):
+    async def test_init_with_valid_config(self):
         """Test initialization with valid config."""
         config = ProviderConfig(
             provider="openai",
@@ -44,7 +44,7 @@ class TestBaseProvider:
         assert provider.config == config
         assert provider.function_manager is None
 
-    def test_init_with_function_manager(self):
+    async def test_init_with_function_manager(self):
         """Test initialization with function manager."""
         config = ProviderConfig(
             provider="openai",
@@ -58,7 +58,7 @@ class TestBaseProvider:
 
         assert provider.function_manager == mock_fm
 
-    def test_execute_function_call_truncates_large_result_debug_log(self, caplog):
+    async def test_execute_function_call_truncates_large_result_debug_log(self, caplog):
         """Test provider debug logs truncate large function results."""
         config = ProviderConfig(
             provider="openai",
@@ -68,14 +68,16 @@ class TestBaseProvider:
         large_content = ("x" * 2500) + "SECRET_TAIL"
         mock_fm = MagicMock()
         mock_fm.list_functions.return_value = ["large_result"]
-        mock_fm.execute.return_value = {
-            "success": True,
-            "content": large_content,
-        }
+        mock_fm.execute = AsyncMock(
+            return_value={
+                "success": True,
+                "content": large_content,
+            }
+        )
         provider = ConcreteProvider(config, function_manager=mock_fm)
 
         caplog.set_level(logging.DEBUG, logger="alphaseek.providers.base")
-        result = provider._execute_function_call("large_result", "{}")
+        result = await provider._execute_function_call_async("large_result", "{}")
 
         assert result["success"] is True
         assert result["content"].endswith("SECRET_TAIL")
@@ -89,7 +91,7 @@ class TestBaseProvider:
         assert "SECRET_TAIL" not in result_logs[-1]
         assert "[truncated " in result_logs[-1]
 
-    def test_init_without_model_raises(self):
+    async def test_init_without_model_raises(self):
         """Test that missing model raises ValueError."""
         config = ProviderConfig(
             provider="openai",
@@ -102,7 +104,7 @@ class TestBaseProvider:
 
         assert "Model must be specified" in str(exc_info.value)
 
-    def test_init_without_api_key_raises(self):
+    async def test_init_without_api_key_raises(self):
         """Test that missing API key raises ValueError."""
         config = ProviderConfig(
             provider="openai",
@@ -115,7 +117,7 @@ class TestBaseProvider:
 
         assert "API key required" in str(exc_info.value)
 
-    def test_get_provider_name(self):
+    async def test_get_provider_name(self):
         """Test get_provider_name method."""
         config = ProviderConfig(
             provider="openai",
@@ -138,7 +140,7 @@ class TestBaseProvider:
         result = [chunk async for chunk in provider.send_message([])]
         assert result == [(0, "test response")]
 
-    def test_validate_api_key(self):
+    async def test_validate_api_key(self):
         """Test validate_api_key method."""
         config = ProviderConfig(
             provider="openai",
@@ -149,7 +151,7 @@ class TestBaseProvider:
 
         assert provider.validate_api_key() is True
 
-    def test_list_models(self):
+    async def test_list_models(self):
         """Test list_models method."""
         config = ProviderConfig(
             provider="openai",

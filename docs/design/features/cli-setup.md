@@ -65,7 +65,6 @@ Single source of truth for CLI commands, setup wizard, and configuration.
 | `--stop-bridge` | Stop bridge daemon |
 | `--show-bridge-status` | Show bridge daemon status |
 | `--list-bridges` | List configured bridges |
-| `--clean-bridge-app` | Remove Flame application used by bridges |
   - Display the current configuration (provider, model, storage, features).
 - alphaseek --validate-api-key
   - Validate that the configured API key(s) are usable for the selected provider(s).
@@ -105,7 +104,7 @@ Single source of truth for CLI commands, setup wizard, and configuration.
 
 ## Setup Wizard (`alphaseek --setup`)
 
-Keyboard-driven setup with provider and runtime settings:
+Keyboard-driven setup with provider and storage settings:
 
 1. **Provider** - OpenAI, Kimi/Moonshot, or Custom (OpenAI-compatible)
 2. **API Key** - Securely enter and mask your key

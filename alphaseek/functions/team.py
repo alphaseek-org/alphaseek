@@ -25,7 +25,7 @@ def _get_config_safe(context: Any) -> Any:
     return getattr(context, "config", None)
 
 
-def intro_member(
+async def intro_member(
     context: AgentSessionContext,
     name: str,
 ) -> dict[str, Any]:
@@ -127,11 +127,11 @@ def intro_member(
         }
 
 
-def assign_tasks(
+async def assign_tasks(
     context: AgentSessionContext,
     assignments: list[dict[str, str]],
 ) -> dict[str, Any]:
-    """Assign tasks to team members for parallel execution."""
+    """Assign tasks to team members for local execution."""
     try:
         session_id = context.session_id
         messages_ref = context.messages_ref
@@ -144,14 +144,6 @@ def assign_tasks(
                 "error": "No session context available. assign_tasks requires a session context.",
             }
 
-        if messages_ref is None:
-            logger.error("[ASSIGN_TASKS] No messages_ref available")
-            return {
-                "ok": False,
-                "results": None,
-                "error": "No messages_ref available. assign_tasks requires messages_ref for Flame cache.",
-            }
-
         if not assignments:
             return {
                 "ok": False,
@@ -160,7 +152,7 @@ def assign_tasks(
             }
 
         logger.info(
-            f"[ASSIGN_TASKS] Starting parallel execution of {len(assignments)} task(s) "
+            f"[ASSIGN_TASKS] Starting local execution of {len(assignments)} task(s) "
             f"(session_id={session_id})"
         )
 
@@ -179,7 +171,7 @@ def assign_tasks(
         from alphaseek.team import TeamManagerError
 
         try:
-            results = team_manager.assign_tasks(
+            results = await team_manager.assign_tasks(
                 ssn=session_id,
                 assignments=assignments,
                 messages_ref=messages_ref,

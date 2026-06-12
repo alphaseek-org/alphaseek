@@ -97,10 +97,11 @@ Notes:
 | **Filesystem** | `read_file` | Read file contents | No |
 | | `read_dir` | List directory contents | No |
 | | `write_file` | Write/create file | Only if `filesystem_read_only=False` |
-| **HTTP** | `http_get` | HTTP GET request | No |
-| | `http_post` | HTTP POST request | No |
+| **HTTP** | `http_post` | HTTP POST request | No |
 | | `http_put` | HTTP PUT request | No |
 | | `http_delete` | HTTP DELETE request | No |
+| **Web** | `web_search` | Search and crawl discovered pages | No |
+| | `web_crawl` | Crawl page content from URLs | No |
 | **Shell** | `get_env` | Get environment variable | No |
 | **GitHub** | `github_list_comments` | List issue/PR comments | No |
 | | `github_get_comments` | Alias for list_comments | No |
@@ -130,11 +131,18 @@ write_file(path: str, content: str, encoding: str = "utf-8", create_dirs: bool =
 ### HTTP Functions
 
 ```python
-http_get(url: str, headers: dict = None, timeout: int = None) -> dict
 http_post(url: str, headers: dict = None, body: str = None, json_body: dict = None, timeout: int = None) -> dict
 http_put(url: str, headers: dict = None, body: str = None, json_body: dict = None, timeout: int = None) -> dict
 http_delete(url: str, headers: dict = None, timeout: int = None) -> dict
 # Returns: {"success": True, "status_code": int, "headers": dict, "body": str|dict, "body_type": str}
+```
+
+### Web Functions
+
+```python
+web_search(query: str, max_results: int = 5) -> list[dict]
+web_crawl(urls: list[str]) -> list[dict]
+# Each item: {"url": str, "content": str|None, "status": int|None, "message": str|None}
 ```
 
 ### Shell Functions
@@ -329,29 +337,11 @@ function categories with minimal boilerplate.
 
 ---
 
-## Distributed Execution Considerations
+## Execution Context
 
-Alphaseek uses a distributed architecture (Flame) where agents may run on different machines.
-This has important implications for filesystem and GitHub functions.
-
-### The Problem
-
-When you call `github_clone()`, the repository is cloned to the **local filesystem** of the
-agent executing the function. In distributed mode:
-
-```
-┌─────────────────────┐         ┌─────────────────────┐
-│   Parent Agent      │         │   Remote Agent      │
-│   (Local Machine)   │         │   (Flame Executor)  │
-├─────────────────────┤         ├─────────────────────┤
-│ github_clone() →    │   ✗     │ read_file/write_file    │
-│   /local/path/repo  │  ────→  │   (different fs!)   │
-└─────────────────────┘         └─────────────────────┘
-```
-
-If a parent agent clones a repo and then spawns a remote agent (via `assign_task`) expecting
-it to access those files, **the remote agent will fail** because it runs on a different machine
-with a different filesystem.
+Alphaseek runs the root agent and team-member agents locally through `AgentExecutor`.
+Filesystem and GitHub functions operate in the same configured local workspace and
+permission boundary.
 
 ### Affected Functions
 
@@ -363,30 +353,20 @@ with a different filesystem.
 | `write_file` | LOCAL | Writes to caller's filesystem only |
 | `http_*` | GLOBAL | Works from any agent (network accessible) |
 | `get_env` | LOCAL | Reads caller's environment |
+| `run_script` | FLAME TOOL | Executes Python through Flame flmexec |
 
-### Solutions
+### Team Delegation
 
-1. **Clone within remote agent context**: If a remote agent needs repo access, have it call
-   `github_clone` itself rather than relying on the parent's clone.
-
-2. **Pass content, not paths**: Read files locally, pass content as strings to remote agents,
-   and have them return modified content.
-
-3. **Stay local**: Do all repo work in a single agent context without spawning remote agents
-   for file operations.
+`assign_tasks()` creates member-specific local agent executions. Include the
+context each member needs in the task, but do not require members to clone a repo
+solely because delegation is being used.
 
 ### Example: Correct Pattern
 
 ```
-# WRONG: Clone locally, spawn remote agent with path
+# Repo work can share local workspace context
 result = github_clone("owner/repo")
-assign_task(ssn, "alice", f"Modify file at {result['path']}")  # ❌ FAILS
-
-# CORRECT: Pass content to remote agent
-result = github_clone("owner/repo")
-content = read_file(f"{result['path']}/README.md")
-modified = assign_task(ssn, "alice", f"Improve this content:\n{content}")  # ✅ WORKS
-write_file(f"{result['path']}/README.md", modified)
+assign_tasks([{"name": "alice", "task": f"Review files under {result['path']}"}])
 ```
 
 ---

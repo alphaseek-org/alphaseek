@@ -12,7 +12,7 @@ from alphaseek.skills.validator import SkillValidationError, SkillValidator
 class TestSkillMetadata:
     """Tests for SkillMetadata model."""
 
-    def test_create_metadata(self):
+    async def test_create_metadata(self):
         """Test creating skill metadata."""
         metadata = SkillMetadata(
             name="Test Skill",
@@ -28,7 +28,7 @@ class TestSkillMetadata:
         assert metadata.author == "Test Author"
         assert "test" in metadata.tags
 
-    def test_metadata_to_dict(self):
+    async def test_metadata_to_dict(self):
         """Test serializing metadata to dictionary."""
         metadata = SkillMetadata(
             name="Test Skill",
@@ -42,7 +42,7 @@ class TestSkillMetadata:
         assert data["version"] == "1.0.0"
         assert data["description"] == "A test skill"
 
-    def test_metadata_from_dict(self):
+    async def test_metadata_from_dict(self):
         """Test deserializing metadata from dictionary."""
         data = {
             "name": "Test Skill",
@@ -61,7 +61,7 @@ class TestSkillMetadata:
 class TestSkill:
     """Tests for Skill model."""
 
-    def test_create_skill(self, tmp_path: Path):
+    async def test_create_skill(self, tmp_path: Path):
         """Test creating a skill."""
         metadata = SkillMetadata(
             name="Test Skill",
@@ -80,7 +80,7 @@ class TestSkill:
         assert skill.metadata.name == "Test Skill"
         assert skill.enabled is True
 
-    def test_skill_to_dict(self, tmp_path: Path):
+    async def test_skill_to_dict(self, tmp_path: Path):
         """Test serializing skill to dictionary."""
         metadata = SkillMetadata(
             name="Test Skill",
@@ -107,7 +107,7 @@ class TestSkill:
 class TestSkillLoader:
     """Tests for SkillLoader."""
 
-    def test_load_skill(self, tmp_path: Path):
+    async def test_load_skill(self, tmp_path: Path):
         """Test loading a skill from directory."""
         # Create a simple SKILL.md
         skill_dir = tmp_path / "test-skill"
@@ -138,7 +138,7 @@ This is a test skill.
         assert skill.metadata.description == "A test skill for testing"
         assert "test" in skill.metadata.tags
 
-    def test_load_skill_missing_file(self, tmp_path: Path):
+    async def test_load_skill_missing_file(self, tmp_path: Path):
         """Test loading skill with missing SKILL.md."""
         skill_dir = tmp_path / "test-skill"
         skill_dir.mkdir()
@@ -146,7 +146,7 @@ This is a test skill.
         with pytest.raises(SkillLoadError):
             SkillLoader.load(skill_dir)
 
-    def test_create_skill_template(self, tmp_path: Path):
+    async def test_create_skill_template(self, tmp_path: Path):
         """Test creating skill from template."""
         skill_dir = tmp_path / "new-skill"
 
@@ -167,7 +167,7 @@ This is a test skill.
 class TestSkillValidator:
     """Tests for SkillValidator."""
 
-    def test_validate_skill_id(self):
+    async def test_validate_skill_id(self):
         """Test skill ID validation."""
         validator = SkillValidator()
 
@@ -181,7 +181,7 @@ class TestSkillValidator:
         assert not validator.validate_skill_id("invalid//id")
         assert not validator.validate_skill_id("invalid/id/path")
 
-    def test_validate_metadata_schema(self):
+    async def test_validate_metadata_schema(self):
         """Test metadata schema validation."""
         validator = SkillValidator()
 
@@ -195,7 +195,7 @@ class TestSkillValidator:
         validator._validate_metadata_schema(metadata)
         # Should not raise exception
 
-    def test_sanitize_path(self):
+    async def test_sanitize_path(self):
         """Test path sanitization."""
         validator = SkillValidator()
 
@@ -211,7 +211,7 @@ class TestSkillValidator:
 class TestLoadSkillFunction:
     """Tests for load_skill function from functions/skills.py."""
 
-    def test_load_skill_with_underscore_name(self, tmp_path: Path):
+    async def test_load_skill_with_underscore_name(self, tmp_path: Path):
         """Test that load_skill can find skills using underscore variant of hyphenated ID."""
         from alphaseek.config import Config
         from alphaseek.functions.skills import load_skill
@@ -237,12 +237,12 @@ Instructions here.
 
         context = AgentSessionContext(config=config)
 
-        result = load_skill(context, "test_skill")
+        result = await load_skill(context, "test_skill")
 
         assert result["ok"] is True
         assert "Test Skill" in result["content"]
 
-    def test_load_skill_with_hyphen_name(self, tmp_path: Path):
+    async def test_load_skill_with_hyphen_name(self, tmp_path: Path):
         """Test that load_skill can find skills using hyphen variant of underscored ID."""
         from alphaseek.config import Config
         from alphaseek.functions.skills import load_skill
@@ -268,7 +268,7 @@ Instructions here.
 
         context = AgentSessionContext(config=config)
 
-        result = load_skill(context, "test-skill")
+        result = await load_skill(context, "test-skill")
 
         assert result["ok"] is True
         assert "Test Skill" in result["content"]
@@ -277,7 +277,7 @@ Instructions here.
 class TestSkillIntegration:
     """Integration tests for skills system."""
 
-    def test_full_skill_lifecycle(self, tmp_path: Path):
+    async def test_full_skill_lifecycle(self, tmp_path: Path):
         """Test creating, loading, and validating a skill."""
         # Create skill directory
         skill_dir = tmp_path / "test-skill"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import os
@@ -157,11 +158,8 @@ class CliBridge:
             logger.debug(f"Got messages_ref for session {session.id}: {messages_ref}")
 
         executor = self.executor_cls(self.config, session_id=session.id, messages_ref=messages_ref)
-        response_parts: list[str] = []
         try:
-            for _choice_index, content_chunk, _is_complete in executor.send_message(prompt):
-                if content_chunk:
-                    response_parts.append(content_chunk)
+            response_parts = asyncio.run(self._collect_executor_response(executor, prompt))
         finally:
             close = getattr(executor, "close", None)
             if close:
@@ -184,6 +182,13 @@ class CliBridge:
         session_manager.save_session(session)
 
         return report_body
+
+    async def _collect_executor_response(self, executor: Any, prompt: str) -> list[str]:
+        response_parts: list[str] = []
+        async for _choice_index, content_chunk, _is_complete in executor.send_message(prompt):
+            if content_chunk:
+                response_parts.append(content_chunk)
+        return response_parts
 
     def _build_prompt(self, now: datetime) -> str:
         report_date = now.date().isoformat()

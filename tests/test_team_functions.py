@@ -61,12 +61,12 @@ def _make_fake_team_module_class(success_intro=True, raise_on_intro=None, raise_
     return mod
 
 
-def test_intro_member_success_with_context():
+async def test_intro_member_success_with_context():
     ctx = SimpleNamespace()
     ctx.config = SimpleNamespace()
     ctx.team_manager = DummyTeamManagerInContext()
 
-    res = team_functions.intro_member(ctx, "klaus")
+    res = await team_functions.intro_member(ctx, "klaus")
     assert isinstance(res, dict) and res.get("ok") is True
     assert "Intro content" in res.get("content", "")
     assert res.get("error") is None
@@ -76,38 +76,38 @@ def test_intro_member_success_with_context():
     assert res["metadata"]["email"] == "klaus@test.example.com"
 
 
-def test_intro_member_creates_manager_when_missing(monkeypatch):
+async def test_intro_member_creates_manager_when_missing(monkeypatch):
     _make_fake_team_module_class(success_intro=True)
     ctx = SimpleNamespace()
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.intro_member(ctx, "alice")
+    res = await team_functions.intro_member(ctx, "alice")
     assert res["ok"] is True
     assert "Intro content for alice" in res["content"]
     assert res["error"] is None
 
 
-def test_intro_member_member_not_found_error(monkeypatch):
+async def test_intro_member_member_not_found_error(monkeypatch):
     _make_fake_team_module_class(success_intro=False, raise_on_intro="Member not found")
     ctx = SimpleNamespace()
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.intro_member(ctx, "nonexistent")
+    res = await team_functions.intro_member(ctx, "nonexistent")
     assert res["ok"] is False
     assert "not found" in str(res["error"]).lower()
 
 
-def test_intro_member_teammanager_error_handling(monkeypatch):
+async def test_intro_member_teammanager_error_handling(monkeypatch):
     _make_fake_team_module_class(success_intro=False, raise_on_intro="boom")
     ctx = SimpleNamespace()
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.intro_member(ctx, "bob")
+    res = await team_functions.intro_member(ctx, "bob")
     assert res["ok"] is False
     assert "boom" in str(res["error"])
 
 
-def test_intro_member_general_exception_handling(monkeypatch):
+async def test_intro_member_general_exception_handling(monkeypatch):
     _make_fake_team_module_class(success_intro=True)
     # Patch intro_member to raise a generic exception on access
     mod = sys.modules["alphaseek.team"]
@@ -130,18 +130,18 @@ def test_intro_member_general_exception_handling(monkeypatch):
     ctx = SimpleNamespace()
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.intro_member(ctx, "any")
+    res = await team_functions.intro_member(ctx, "any")
     assert res["ok"] is False
     assert res["content"] is None
     assert res["error"].startswith("Internal error:")
 
 
-def test_assign_tasks_success(monkeypatch):
+async def test_assign_tasks_success(monkeypatch):
     class AssignedTeamManager:
         def __init__(self, discovery_paths=None, config=None):
             pass
 
-        def assign_tasks(self, ssn, assignments, messages_ref):
+        async def assign_tasks(self, ssn, assignments, messages_ref):
             results = []
             for a in assignments:
                 results.append({"name": a["name"], "task": a["task"], "ok": True})
@@ -158,16 +158,16 @@ def test_assign_tasks_success(monkeypatch):
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
     assignments = [{"name": "alice", "task": "Task1"}]
-    res = team_functions.assign_tasks(ctx, assignments)
+    res = await team_functions.assign_tasks(ctx, assignments)
     assert res["ok"] is True
     assert isinstance(res["results"], list)
     assert len(res["results"]) == 1
     assert res["results"][0]["name"] == "alice"
 
 
-def test_assign_tasks_no_session_id_error():
+async def test_assign_tasks_no_session_id_error():
     class DummyTM:
-        def assign_tasks(self, ssn, assignments, messages_ref):
+        async def assign_tasks(self, ssn, assignments, messages_ref):
             return []
 
     mod = ModuleType("alphaseek.team")
@@ -179,15 +179,20 @@ def test_assign_tasks_no_session_id_error():
     ctx.messages_ref = SimpleNamespace(key="x")
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
+    res = await team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
     assert res["ok"] is False
     assert "session context" in res["error"].lower()
 
 
-def test_assign_tasks_no_messages_ref_error():
+async def test_assign_tasks_no_messages_ref_success():
     class DummyTM:
-        def assign_tasks(self, ssn, assignments, messages_ref):
-            return []
+        def __init__(self, discovery_paths=None, config=None):
+            pass
+
+        async def assign_tasks(self, ssn, assignments, messages_ref):
+            assert ssn == "sess-1"
+            assert messages_ref is None
+            return [{"name": assignments[0]["name"], "ok": True, "result": "done"}]
 
     mod = ModuleType("alphaseek.team")
     mod.TeamManager = DummyTM
@@ -198,14 +203,14 @@ def test_assign_tasks_no_messages_ref_error():
     ctx.messages_ref = None
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
-    assert res["ok"] is False
-    assert "messages_ref" in res["error"]
+    res = await team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
+    assert res["ok"] is True
+    assert res["results"][0]["name"] == "alice"
 
 
-def test_assign_tasks_empty_assignments_error():
+async def test_assign_tasks_empty_assignments_error():
     class DummyTM:
-        def assign_tasks(self, ssn, assignments, messages_ref):
+        async def assign_tasks(self, ssn, assignments, messages_ref):
             return []
 
     mod = ModuleType("alphaseek.team")
@@ -217,14 +222,14 @@ def test_assign_tasks_empty_assignments_error():
     ctx.messages_ref = SimpleNamespace(key="k")
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.assign_tasks(ctx, [])
+    res = await team_functions.assign_tasks(ctx, [])
     assert res["ok"] is False
     assert "No assignments provided" in res["error"]
 
 
-def test_assign_tasks_teammanager_error_handling(monkeypatch):
+async def test_assign_tasks_teammanager_error_handling(monkeypatch):
     class FailedTM:
-        def assign_tasks(self, ssn, assignments, messages_ref):
+        async def assign_tasks(self, ssn, assignments, messages_ref):
             raise Exception("boom")
 
     mod = ModuleType("alphaseek.team")
@@ -236,14 +241,14 @@ def test_assign_tasks_teammanager_error_handling(monkeypatch):
     ctx.messages_ref = SimpleNamespace(key="k")
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
+    res = await team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
     assert res["ok"] is False
     assert "Internal error" in res["error"] or "boom" in res["error"]
 
 
-def test_assign_tasks_general_exception_handling(monkeypatch):
+async def test_assign_tasks_general_exception_handling(monkeypatch):
     class FaultTM:
-        def assign_tasks(self, ssn, assignments, messages_ref):
+        async def assign_tasks(self, ssn, assignments, messages_ref):
             raise ValueError("unexpected")
 
     mod = ModuleType("alphaseek.team")
@@ -255,6 +260,6 @@ def test_assign_tasks_general_exception_handling(monkeypatch):
     ctx.messages_ref = SimpleNamespace(key="k")
     ctx.config = SimpleNamespace(team_path=None)
     ctx.team_manager = None
-    res = team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
+    res = await team_functions.assign_tasks(ctx, [{"name": "alice", "task": "T"}])
     assert res["ok"] is False
     assert res["error"].startswith("Internal error:")

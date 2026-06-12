@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from collections.abc import Callable
@@ -55,7 +56,7 @@ class FunctionManager:
         ...     parameters={"type": "object", "properties": {...}},
         ...     implementation=read_fs_func,
         ... )
-        >>> result = manager.execute("read_fs", {"path": "README.md"})
+        >>> result = await manager.execute("read_fs", {"path": "README.md"})
         >>> print(result["content"])
     """
 
@@ -93,7 +94,7 @@ class FunctionManager:
             rename_fs,
             write_file,
         )
-        from alphaseek.functions.http import http_delete, http_get, http_patch, http_post, http_put
+        from alphaseek.functions.http import http_delete, http_patch, http_post, http_put
         from alphaseek.functions.script import run_script
         from alphaseek.functions.skills import load_skill as load_skill_impl
 
@@ -283,35 +284,7 @@ class FunctionManager:
         else:
             logger.info("[FUNCTION-MANAGER] Filesystem is read-only, write_file not registered")
 
-        # Register HTTP functions
-        self.register(
-            name="http_get",
-            description="Make HTTP GET request to retrieve data from a URL. For authenticated APIs, use token_name parameter.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "url": {
-                        "type": "string",
-                        "description": "[REQUIRED] The URL to make the GET request to",
-                    },
-                    "headers": {
-                        "type": "object",
-                        "description": "[OPTIONAL] HTTP headers to include in the request",
-                        "additionalProperties": {"type": "string"},
-                    },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "[OPTIONAL] Request timeout in seconds (default: from config)",
-                    },
-                    "token_name": {
-                        "type": "string",
-                        "description": "[RECOMMENDED] Token name for authentication. Without this, requests to protected APIs will fail with 401 Unauthorized.",
-                    },
-                },
-            },
-            implementation=http_get,
-        )
-
+        # Register HTTP API functions. Page content retrieval should use web_crawl.
         self.register(
             name="http_post",
             description="Make HTTP POST request to send data to a URL. For authenticated APIs, use token_name parameter.",
@@ -501,7 +474,7 @@ class FunctionManager:
             name="list_tokens",
             description="List available authentication tokens for HTTP requests and git operations. "
             "Returns token names and descriptions only — secret values are never exposed. "
-            "Use the token name with http_get/http_post/http_put/http_delete.",
+            "Use the token name with HTTP API tools such as http_post/http_put/http_delete.",
             parameters={
                 "type": "object",
                 "properties": {},
@@ -554,33 +527,28 @@ class FunctionManager:
 
         self.register(
             name="assign_tasks",
-            description="""Assign tasks to team members for execution. Tasks run in PARALLEL on remote workers.
+            description="""Assign tasks to specialized team members for local execution.
 Returns {'ok': bool, 'results': list | None, 'error': str | None}.
 
 **Task Format (REQUIRED for each task):**
 ```
 TASK: [clear, specific goal]
-REPO: [owner/repo-name]
-ISSUE: #[issue_number]
-PR: #[pr_number] (if applicable)
-CONTEXT: [relevant background from issue]
-EXPECTED OUTPUT: [deliverable format - usually a PR]
+CONTEXT: [relevant background, data, or conversation details]
+EXPECTED OUTPUT: [deliverable format]
 CONSTRAINTS: [time, scope, dependencies]
 ```
 
-**⚠️ Distributed Execution (CRITICAL):**
-Tasks run on **remote machines with NO shared filesystem**.
-- Assignee MUST clone the repo first - always include REPO field
-- Assignee MUST check for AGENTS.md after cloning
-- NEVER assume files exist - each task starts fresh
-- PRs are the only persistent artifact across machines
+**Execution Notes:**
+- Team members run locally in this Alphaseek process.
+- They share the same configured tool surface and local filesystem permissions as the parent agent.
+- Include all relevant context in the task; do not assume the member can infer unstated goals.
 
 **Example (single task):**
 ```json
 {"assignments": [{"name": "alice", "task": "TASK: Implement OAuth2..."}]}
 ```
 
-**Example (parallel tasks):**
+**Example (multiple tasks):**
 ```json
 {"assignments": [
   {"name": "alice", "task": "TASK: Review architecture..."},
@@ -624,8 +592,8 @@ Tasks run on **remote machines with NO shared filesystem**.
             name="web_search",
             description=(
                 "Search the web and return page contents. Searches DuckDuckGo for relevant URLs, "
-                "then crawls the top results and returns the actual page content for analysis. "
-                "Each result includes title, URL, snippet, and full page content (up to 50KB)."
+                "then crawls the top results. Returns the web_crawl list directly: "
+                "{url, content, status, message} items."
             ),
             parameters={
                 "type": "object",
@@ -650,7 +618,9 @@ Tasks run on **remote machines with NO shared filesystem**.
             description=(
                 "Crawl multiple URLs in parallel and return their content. "
                 "Fetches up to 20 URLs concurrently using httpx. "
-                "Returns status code and page content (truncated to 50KB per page) for each URL."
+                "Returns a list of {url, content, status, message} items. "
+                "status is the HTTP status when available; content is set only for HTTP 200, "
+                "and message contains the error for non-200 or failed fetches."
             ),
             parameters={
                 "type": "object",
@@ -690,6 +660,9 @@ Tasks run on **remote machines with NO shared filesystem**.
         """
         if name in self.functions:
             raise ValueError(f"Function '{name}' is already registered")
+
+        if not inspect.iscoroutinefunction(implementation):
+            raise TypeError(f"Function '{name}' implementation must be async")
 
         self.functions[name] = {
             "name": name,
@@ -753,7 +726,7 @@ Tasks run on **remote machines with NO shared filesystem**.
                 for func in self.functions.values()
             ]
 
-    def execute(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    async def execute(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Execute a function by name.
 
         Args:
@@ -765,7 +738,7 @@ Tasks run on **remote machines with NO shared filesystem**.
             If success=False, includes "error" field with error message.
 
         Example:
-            >>> result = manager.execute("read_file", {"path": "README.md"})
+            >>> result = await manager.execute("read_file", {"path": "README.md"})
             >>> if result["success"]:
             ...     print(result["content"])
             ... else:
@@ -785,7 +758,7 @@ Tasks run on **remote machines with NO shared filesystem**.
             func = self.functions[normalized_name]["implementation"]
 
             # Call function with context and arguments
-            result = func(self._context, **arguments)
+            result = await func(self._context, **arguments)
 
             if logger.isEnabledFor(logging.DEBUG):
                 logger.debug(
@@ -846,7 +819,7 @@ Tasks run on **remote machines with NO shared filesystem**.
 
         Example:
             >>> if manager.has_function("read_fs"):
-            ...     result = manager.execute("read_fs", {...})
+            ...     result = await manager.execute("read_fs", {...})
         """
         normalized_name = name.replace("-", "_")
         return normalized_name in self.functions

@@ -28,12 +28,16 @@ class FakeExecutor:
         self.closed = False
         FakeExecutor.instances.append(self)
 
-    def send_message(self, content: str, member: str | None = None):
+    async def send_message(self, content: str, member: str | None = None):
         assert "daily AI stock-market macro analysis report" in content
         assert "not an AI industry news roundup" in content
         assert "identify the current macroeconomics analyst with role `macroeco`" in content
-        assert "call `assign_tasks` exactly once" in content
-        assert "set `name` to the selected macroeconomics analyst member name" in content
+        assert (
+            "delegate exactly once to that analyst through the team-delegation capability"
+            in content
+        )
+        assert "Send exactly one assignment to the selected macroeconomics analyst" in content
+        assert "assign_tasks" not in content
         assert "klaus" not in content.lower()
         assert "TASK: Analyze the macroeconomic backdrop" in content
         assert "both the United States and China" in content
@@ -74,7 +78,7 @@ class FakeExecutor:
 
 
 class FakeExecutorWithoutSourceUrls(FakeExecutor):
-    def send_message(self, content: str, member: str | None = None):
+    async def send_message(self, content: str, member: str | None = None):
         assert member is None
         yield (
             0,
@@ -165,8 +169,9 @@ def test_prompt_requests_content_only(tmp_path: Path):
     assert "daily AI stock-market macro analysis report" in prompt
     assert "not an AI industry news roundup" in prompt
     assert "identify the current macroeconomics analyst with role `macroeco`" in prompt
-    assert "call `assign_tasks` exactly once" in prompt
-    assert "set `name` to the selected macroeconomics analyst member name" in prompt
+    assert "delegate exactly once to that analyst through the team-delegation capability" in prompt
+    assert "Send exactly one assignment to the selected macroeconomics analyst" in prompt
+    assert "assign_tasks" not in prompt
     assert "klaus" not in prompt.lower()
     assert (
         "TASK: Analyze the macroeconomic backdrop needed for the 2026-06-10 stock market analysis"

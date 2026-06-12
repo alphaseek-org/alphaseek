@@ -66,7 +66,7 @@ def _validate_url(context: AgentSessionContext, url: str) -> str:
     return url
 
 
-def _make_request(
+async def _make_request(
     context: AgentSessionContext,
     method: str,
     url: str,
@@ -155,8 +155,8 @@ def _make_request(
                 request_kwargs["content"] = body
 
         # Make request
-        with httpx.Client() as client:
-            response = client.request(**request_kwargs)
+        async with httpx.AsyncClient() as client:
+            response = await client.request(**request_kwargs)
 
         # Parse response
         response_headers = dict(response.headers)
@@ -214,7 +214,7 @@ def _make_request(
         }
 
 
-def http_get(
+async def http_get(
     context: AgentSessionContext,
     url: str,
     headers: dict[str, str] | None = None,
@@ -241,7 +241,7 @@ def http_get(
         >>> if result["success"]:
         ...     print(result["body"])
     """
-    return _make_request(
+    return await _make_request(
         context=context,
         method="GET",
         url=url,
@@ -251,7 +251,7 @@ def http_get(
     )
 
 
-def http_post(
+async def http_post(
     context: AgentSessionContext,
     url: str,
     headers: dict[str, str] | None = None,
@@ -286,7 +286,7 @@ def http_post(
         >>> if result["success"]:
         ...     print(f"Created: {result['status_code']}")
     """
-    return _make_request(
+    return await _make_request(
         context=context,
         method="POST",
         url=url,
@@ -298,7 +298,7 @@ def http_post(
     )
 
 
-def http_put(
+async def http_put(
     context: AgentSessionContext,
     url: str,
     headers: dict[str, str] | None = None,
@@ -333,7 +333,7 @@ def http_put(
         >>> if result["success"]:
         ...     print(f"Updated: {result['status_code']}")
     """
-    return _make_request(
+    return await _make_request(
         context=context,
         method="PUT",
         url=url,
@@ -345,7 +345,7 @@ def http_put(
     )
 
 
-def http_delete(
+async def http_delete(
     context: AgentSessionContext,
     url: str,
     headers: dict[str, str] | None = None,
@@ -372,7 +372,7 @@ def http_delete(
         >>> if result["success"]:
         ...     print(f"Deleted: {result['status_code']}")
     """
-    return _make_request(
+    return await _make_request(
         context=context,
         method="DELETE",
         url=url,
@@ -382,7 +382,7 @@ def http_delete(
     )
 
 
-def http_patch(
+async def http_patch(
     context: AgentSessionContext,
     url: str,
     headers: dict[str, str] | None = None,
@@ -417,7 +417,7 @@ def http_patch(
         >>> if result["success"]:
         ...     print(f"Updated: {result['status_code']}")
     """
-    return _make_request(
+    return await _make_request(
         context=context,
         method="PATCH",
         url=url,

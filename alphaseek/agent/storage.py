@@ -454,7 +454,7 @@ class AgentStorageBackend(StorageBackend):
         """Get the SessionRefs for a session.
 
         This provides access to the ObjectRefs for session metadata and messages,
-        enabling remote agents to load messages on-demand from Flame cache.
+        enabling local agents to load cached messages on-demand when refs exist.
 
         Args:
             session_id: Session ID to get refs for
@@ -468,7 +468,7 @@ class AgentStorageBackend(StorageBackend):
         """Get the ObjectRef for session messages.
 
         Convenience method to get just the messages ObjectRef, which can be
-        passed to remote agents for on-demand message loading.
+        passed to agent execution for on-demand message loading.
 
         Args:
             session_id: Session ID to get messages ref for

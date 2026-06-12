@@ -18,7 +18,7 @@ Alphaseek is built on top of the [Flame](https://github.com/xflops/flame) projec
 │   Flame (github.com/xflops/flame)       │
 │   - Distributed runtime platform        │
 │   - Object cache (Arrow Flight)         │
-│   - Runner API for remote execution     │
+│   - Tool execution services             │
 │   - Agent API for service invocation    │
 └──────────────┬──────────────────────────┘
                │
@@ -27,7 +27,7 @@ Alphaseek is built on top of the [Flame](https://github.com/xflops/flame) projec
 │   Alphaseek (this project)               │
 │   + Multi-provider LLM support          │
 │   + Distributed session persistence     │
-│   + Remote agent execution              │
+│   + Local agent execution               │
 │   + Daily analysis publishing daemon    │
 │   + Configuration management            │
 └─────────────────────────────────────────┘
@@ -43,7 +43,7 @@ The [Flame](https://github.com/xflops/flame) project provides:
 - **Application lifecycle**: Package, deploy, and manage applications
 
 ### flamepy SDK (v0.3.0)
-- **`flamepy.runner.Runner`**: Deploy and execute Python code remotely
+- **`flamepy.runner.Runner`**: Flame capability for remote Python execution; Alphaseek does not use it to host agents
 - **`flamepy.agent.Agent`**: Invoke pre-registered agent services
 - **`flamepy.core`**: Object storage (`put_object`, `get_object`, `update_object`)
 - **`flamepy.FlameError`**: Structured error handling with error codes
@@ -94,16 +94,9 @@ Alphaseek extends Flame with:
 
 ### Flame Layer (Runtime)
 ```python
-# Flame provides distributed runtime capabilities
+# Flame provides distributed runtime and cache capabilities
 from flamepy import FlameError, FlameErrorCode
-from flamepy.runner import Runner, ObjectFuture
 from flamepy.core import put_object, get_object, update_object, ObjectRef
-
-# Deploy and execute code remotely
-runner = Runner("alphaseek-agent")
-service = runner.service(my_agent)
-future: ObjectFuture = service.chat(messages)
-result = future.get()
 
 # Store objects in distributed cache
 ref = put_object(session_id, data)
@@ -117,7 +110,7 @@ from alphaseek.agent import AgentExecutor
 from alphaseek.agent.storage import AgentStorageBackend
 from alphaseek.config import Config
 
-# High-level agent execution (uses Flame Runner internally)
+# High-level agent execution runs locally
 config = Config.load()
 executor = AgentExecutor(config, session)
 for choice_idx, chunk, is_complete in executor.send_message("Hello"):
@@ -145,20 +138,16 @@ loaded = backend.load_session(session_id)
 
 ## Integration Points
 
-### 1. Remote Agent Execution
-Alphaseek's `AgentExecutor` uses Flame's `Runner` for remote execution:
+### 1. Local Agent Execution
+Alphaseek's `AgentExecutor` runs agent conversations locally. Flame is not used
+to host the root agent or team member agents:
 ```python
 # alphaseek/agent/executor.py
-from flamepy.runner import Runner
+from alphaseek.agent import AgentExecutor
 
-class _RemoteAgentRunner:
-    def __init__(self, app_name: str):
-        self._runner = Runner(app_name, fail_if_exists=False)
-    
-    def create_agent(self, config) -> _RemoteAgentService:
-        agent = _RemoteAgent(config)
-        service = self._runner.service(agent)
-        return _RemoteAgentService(service, self._runner)
+executor = AgentExecutor(config, session_id=session.id)
+for choice_idx, chunk, is_complete in executor.send_message("Hello"):
+    ...
 ```
 
 ### 2. Distributed Session Storage
@@ -179,15 +168,20 @@ class AgentStorageBackend(StorageBackend):
         return Session.from_dict(metadata, messages)
 ```
 
-### 3. Error Handling
-Alphaseek wraps `FlameError` in domain-specific exceptions:
+### 3. Flame-Backed Tools
+Alphaseek still uses `flamepy` for tool integrations such as `run_script`,
+which executes Python code through Flame flmexec instead of a local subprocess.
+
+### 4. Error Handling
+Alphaseek wraps Flame errors in domain-specific tool/storage exceptions where
+those integrations call Flame:
 ```python
 from flamepy import FlameError, FlameErrorCode
 
 try:
-    runner = Runner("my-app")
+    ref = put_object(session_id, data)
 except FlameError as e:
-    raise _RunnerError.from_flame_error(e)
+    ...
 ```
 
 ## Benefits of This Architecture
@@ -265,7 +259,7 @@ As Flame evolves, Alphaseek will:
 
 - **Flame Project**: https://github.com/xflops/flame
 - **Flamepy SDK**: https://github.com/xflops/flame/tree/main/sdk/python
-- **Flame Runtime Design**: [docs/design/flame-runtime.md](../design/flame-runtime.md)
+- **Flame Runtime Design**: [docs/design/flame-runtime.md](../design/flame-runtime.md) for Flame-backed tools and storage
 - **Alphaseek Documentation**: See this repository's docs/
 
 ---

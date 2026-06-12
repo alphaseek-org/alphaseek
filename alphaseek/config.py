@@ -100,10 +100,7 @@ class Config:
     bridge_check_interval: int = 300
     bridge_data_dir: Path = field(default_factory=lambda: Path.home() / ".alphaseek" / "bridges")
 
-    # Flame integration settings (required - all agent execution via Flame)
-    runtime_name: str = "alphaseek-agent"
-
-    # Internal: bridge configs passed from remote agent (not loaded from file)
+    # Internal: bridge configs passed through session context (not loaded from file)
     _bridge_configs: list[dict] = field(default_factory=list)
 
     # Internal: token registry for authenticated requests (populated from bridge configs)
@@ -333,12 +330,6 @@ class Config:
             if "data_dir" in bridge:
                 self.bridge_data_dir = Path(bridge["data_dir"]).expanduser()
 
-        # Runtime settings
-        if "runtime" in data:
-            runtime = data["runtime"]
-            if "name" in runtime:
-                self.runtime_name = runtime["name"]
-
     def _apply_env_vars(self) -> None:
         """Apply environment variable overrides."""
         # Provider-specific API keys (highest priority)
@@ -519,9 +510,6 @@ class Config:
             "bridge": {
                 "check_interval": self.bridge_check_interval,
                 "data_dir": str(self.bridge_data_dir),
-            },
-            "runtime": {
-                "name": self.runtime_name,
             },
         }
 
@@ -727,15 +715,12 @@ class Config:
                 "check_interval": self.bridge_check_interval,
                 "data_dir": str(self.bridge_data_dir),
             },
-            "runtime": {
-                "name": self.runtime_name,
-            },
         }
 
     def to_serializable_dict(self) -> dict[str, Any]:
-        """Convert config to dictionary for Flame cache storage.
+        """Convert config to dictionary for secure cache storage.
 
-        Unlike to_dict(), this preserves the full API key for remote execution.
+        Unlike to_dict(), this preserves the full API key for internal use.
         Only use this for secure internal storage (Flame cache), never for logs/display.
         """
         return {
@@ -761,7 +746,6 @@ class Config:
             "filesystem_read_only": self.filesystem_read_only,
             "http_allowed_domains": self.http_allowed_domains,
             "http_timeout": self.http_timeout,
-            "runtime_name": self.runtime_name,
             "bridge_configs": self._bridge_configs,
             "token_registry": self._token_registry,
         }
@@ -807,7 +791,6 @@ class Config:
         config.http_allowed_domains = data.get("http_allowed_domains", config.http_allowed_domains)
         config.http_timeout = data.get("http_timeout", config.http_timeout)
 
-        config.runtime_name = data.get("runtime_name", config.runtime_name)
         config._bridge_configs = data.get("bridge_configs", [])
         config._token_registry = data.get("token_registry", {})
 
@@ -816,13 +799,13 @@ class Config:
     def get_bridge_configs(self) -> list[dict]:
         """Get bridge configurations.
 
-        First checks if bridge configs were passed directly (for remote agents),
+        First checks if bridge configs were passed directly through session context,
         then falls back to loading from TOML file.
 
         Returns:
             List of bridge configuration dictionaries
         """
-        # If bridge configs were passed directly (remote agent), use those
+        # If bridge configs were passed directly, use those
         if self._bridge_configs:
             return self._bridge_configs
 

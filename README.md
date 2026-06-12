@@ -20,7 +20,8 @@ All providers use the **OpenAI Agents SDK** for unified tool calling and streami
 ### 🛠️ Universal Function Calling
 Built-in functions that work with **all providers**:
 - **Filesystem Functions** - `read_file`, `read_dir`, `write_file`, `append_file`, `delete_file`, `rename_fs`, `delete_dirs`, `create_dirs`
-- **HTTP Functions** - `http_get`, `http_post`, `http_put`, `http_patch`, `http_delete`
+- **HTTP API Functions** - `http_post`, `http_put`, `http_patch`, `http_delete`
+- **Web Content Functions** - `web_search`, `web_crawl`
 - **Script Functions** - `get_env`, `run_script` for Flame-backed script execution
 - **Token Functions** - `list_tokens` for authentication token management
 - **Skills Functions** - `load_skill` for dynamic skill loading
@@ -202,9 +203,6 @@ alphaseek --show-bridge-status
 
 # List configured bridges
 alphaseek --list-bridges
-
-# Clean up Flame application used by bridges
-alphaseek --clean-bridge-app
 ```
 
 ### Function Calling Examples
@@ -331,7 +329,6 @@ export ALPHASEEK_LOG_LEVEL='DEBUG'
 
 | Function | Description | Parameters |
 | -------- | ----------- | ---------- |
-| `http_get` | HTTP GET request | `url`, `headers`, `timeout`, `token_name` |
 | `http_post` | HTTP POST request | `url`, `body`, `json_body`, `headers`, `timeout`, `token_name` |
 | `http_put` | HTTP PUT request | `url`, `body`, `json_body`, `headers`, `timeout`, `token_name` |
 | `http_patch` | HTTP PATCH request | `url`, `body`, `json_body`, `headers`, `timeout`, `token_name` |
@@ -412,7 +409,6 @@ alphaseek/
 │   ├── data/             # Built-in data
 │   │   ├── skills/       # Skill definitions
 │   │   └── team/         # Team roles & members
-│   ├── flame/            # Flame runtime integration
 │   ├── providers/        # LLM provider implementations
 │   │   ├── base.py       # Base provider interface
 │   │   ├── agent_provider.py  # Unified provider using OpenAI Agents SDK
@@ -665,12 +661,13 @@ alphaseek --show-logs
 
 ### Built-in Functions
 - **8** Filesystem functions (`read_file`, `read_dir`, `write_file`, `append_file`, `delete_file`, `rename_fs`, `delete_dirs`, `create_dirs`) — 2 always, 6 write-enabled
-- **5** HTTP functions (`http_get`, `http_post`, `http_put`, `http_patch`, `http_delete`)
+- **4** HTTP API functions (`http_post`, `http_put`, `http_patch`, `http_delete`)
+- **2** Web content functions (`web_search`, `web_crawl`)
 - **2** Environment/script functions (`get_env`, `run_script`)
 - **1** Token function (`list_tokens`)
 - **1** Skills function (`load_skill`)
 - **2** Team functions (`intro_member`, `assign_tasks`)
-- **19 total functions** (12 always available, 6 conditional on write access, 1 token)
+- **20 total functions** (14 always available, 6 conditional on write access)
 
 ### Skills
 - **Weather skill** - Real-time weather data via Open-Meteo API
@@ -693,8 +690,9 @@ alphaseek --show-logs
 - [x] Unified AgentProvider using OpenAI Agents SDK
 - [x] Session persistence with JSON storage
 - [x] Daily AI industry analysis publishing daemon
-- [x] Universal function calling (19 functions)
-- [x] HTTP functions (GET/POST/PUT/PATCH/DELETE)
+- [x] Universal function calling (20 functions)
+- [x] HTTP API functions (POST/PUT/PATCH/DELETE)
+- [x] Web content crawling and search
 - [x] Environment and Flame-backed script functions
 - [x] Token-based authentication
 - [x] Streaming responses (real-time)

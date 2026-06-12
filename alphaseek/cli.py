@@ -1008,43 +1008,6 @@ def cmd_list_bridges(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_clean_bridge_app(args: argparse.Namespace) -> int:
-    """Handle --clean-bridge-app command.
-
-    Removes the Flame application used by bridges for cleanup purposes.
-    This should be used when you want to fully reset the bridge state.
-    """
-    try:
-        from flamepy.core.client import get_application, unregister_application
-    except ImportError:
-        print(f"{CROSS} flamepy is not installed. Cannot clean bridge app.")
-        return 1
-
-    config = Config.load()
-    app_name = config.runtime_name
-
-    print(f"Checking for Flame application: {app_name}")
-
-    try:
-        # Check if application exists
-        app = get_application(app_name)
-        if app is None:
-            print(f"{CHECK} No Flame application found with name '{app_name}'")
-            return 0
-
-        print(f"Found application: {app_name}")
-        print("Removing Flame application...")
-
-        unregister_application(app_name)
-        print(f"{CHECK} Successfully removed Flame application: {app_name}")
-        return 0
-
-    except Exception as e:
-        print(f"{CROSS} Failed to clean bridge app: {e}")
-        logger.error(f"Error cleaning bridge app: {e}", exc_info=True)
-        return 1
-
-
 # =============================================================================
 # Argument Parsing
 # =============================================================================
@@ -1158,11 +1121,6 @@ Examples:
         "--show-bridge-status", action="store_true", help="Show bridge status"
     )
     bridge_group.add_argument("--list-bridges", action="store_true", help="List configured bridges")
-    bridge_group.add_argument(
-        "--clean-bridge-app",
-        action="store_true",
-        help="Remove Flame application used by bridges (for cleanup)",
-    )
 
     # General
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose logging (DEBUG)")
@@ -1246,8 +1204,6 @@ def main() -> int:
         return cmd_bridge_status(args)
     if args.list_bridges:
         return cmd_list_bridges(args)
-    if args.clean_bridge_app:
-        return cmd_clean_bridge_app(args)
 
     # Default: run the selected bridge
     return cmd_run_bridge(args)

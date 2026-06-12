@@ -14,7 +14,7 @@ Usage:
     from alphaseek.agent import AgentExecutor
 
     executor = AgentExecutor(config, session_id=session.id)
-    for choice_idx, chunk, is_complete in executor.send_message("Hello"):
+    async for choice_idx, chunk, is_complete in executor.send_message("Hello"):
         print(chunk, end="")
     executor.close()
 """

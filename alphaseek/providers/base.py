@@ -124,7 +124,11 @@ class BaseProvider(ABC):
 
         return api_messages
 
-    def _execute_function_call(self, function_name: str, function_arguments: str) -> dict[str, Any]:
+    async def _execute_function_call_async(
+        self,
+        function_name: str,
+        function_arguments: str,
+    ) -> dict[str, Any]:
         """Execute a function call via FunctionManager.
 
         Args:
@@ -155,7 +159,7 @@ class BaseProvider(ABC):
             )
             return {"success": False, "error": "Function calling not supported"}
 
-        result = self.function_manager.execute(function_name, function_args)
+        result = await self.function_manager.execute(function_name, function_args)
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[%s] Function result: %s",

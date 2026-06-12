@@ -6,7 +6,6 @@ author: Alphaseek Team
 license: MIT
 tags: [weather, api, data, information]
 dependencies: []
-required_functions: ["http_get"]
 compatibility:
   alphaseek: ">=0.1.0"
 ---
@@ -367,7 +366,7 @@ Use this skill when the user asks about:
 - Focused documentation on API schema, endpoints, and response formats
 
 ### 2.1.0 (2026-02-02)
-- Added `get_env` function usage for API key retrieval
+- Added environment lookup capability usage for API key retrieval
 - Updated usage instructions to highlight required functions
 
 ### 2.0.0 (2026-02-02)

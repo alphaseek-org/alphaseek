@@ -14,7 +14,7 @@ from alphaseek.skills.internal import _read_skill_file, _validate_skill_path
 logger = logging.getLogger(__name__)
 
 
-def load_skill(
+async def load_skill(
     context: Any,  # AgentSessionContext from FunctionManager
     name: str,
     path: str | None = None,

@@ -20,7 +20,7 @@ class TestTeamManager:
         """Create a TeamManager instance with fixtures."""
         return TeamManager(discovery_paths=[fixtures_path])
 
-    def test_discover_roles(self, manager: TeamManager):
+    async def test_discover_roles(self, manager: TeamManager):
         """Test discovering roles.
 
         Note: The default team path is automatically included, so roles
@@ -37,7 +37,7 @@ class TestTeamManager:
         # Should have discovered roles from both fixtures and default
         assert len(roles) >= 4
 
-    def test_discover_members(self, manager: TeamManager):
+    async def test_discover_members(self, manager: TeamManager):
         """Test discovering members."""
         members = manager.discover_members()
 
@@ -49,7 +49,7 @@ class TestTeamManager:
         assert "charlie" in members
         assert "diana" in members
 
-    def test_list_roles(self, manager: TeamManager):
+    async def test_list_roles(self, manager: TeamManager):
         """Test listing roles as lightweight dicts.
 
         Note: The default team path is automatically included, so roles
@@ -70,7 +70,7 @@ class TestTeamManager:
         assert has_arch_role
         assert "qa" in role_names
 
-    def test_list_members(self, manager: TeamManager):
+    async def test_list_members(self, manager: TeamManager):
         """Test listing members as lightweight dicts."""
         members = manager.list_members()
 
@@ -83,7 +83,7 @@ class TestTeamManager:
         assert "charlie" in member_names
         assert "diana" in member_names
 
-    def test_get_role(self, manager: TeamManager):
+    async def test_get_role(self, manager: TeamManager):
         """Test getting a specific role."""
         role = manager.get_role("programme-manager")
 
@@ -91,13 +91,13 @@ class TestTeamManager:
         assert role.id == "programme-manager"
         assert role.metadata.name == "programme-manager"
 
-    def test_get_role_not_found(self, manager: TeamManager):
+    async def test_get_role_not_found(self, manager: TeamManager):
         """Test getting a nonexistent role."""
         role = manager.get_role("nonexistent")
 
         assert role is None
 
-    def test_get_member(self, manager: TeamManager):
+    async def test_get_member(self, manager: TeamManager):
         """Test getting a specific member."""
         member = manager.get_member("klaus")
 
@@ -105,27 +105,27 @@ class TestTeamManager:
         assert member.id == "klaus"
         assert member.metadata.name == "klaus"
 
-    def test_get_member_not_found(self, manager: TeamManager):
+    async def test_get_member_not_found(self, manager: TeamManager):
         """Test getting a nonexistent member."""
         member = manager.get_member("nonexistent")
 
         assert member is None
 
-    def test_intro_member(self, manager: TeamManager):
+    async def test_intro_member(self, manager: TeamManager):
         """Test loading member introduction."""
         intro = manager.intro_member("klaus")
 
         assert "xflops-bot-klaus" in intro
         assert "programme-manager" in intro.lower()
 
-    def test_intro_member_not_found(self, manager: TeamManager):
+    async def test_intro_member_not_found(self, manager: TeamManager):
         """Test loading introduction for nonexistent member."""
         with pytest.raises(TeamManagerError) as exc_info:
             manager.intro_member("nonexistent")
 
         assert "not found" in str(exc_info.value)
 
-    def test_get_team_context(self, manager: TeamManager):
+    async def test_get_team_context(self, manager: TeamManager):
         """Test generating team context for system prompt."""
         context = manager.get_team_context()
 
@@ -134,10 +134,12 @@ class TestTeamManager:
         assert "Team Members" in context
         assert "programme-manager" in context
         assert "klaus" in context
-        assert "intro_member" in context
-        assert "assign_tasks" in context
+        assert "member-profile capability" in context
+        assert "team-delegation capability" in context
+        assert "intro_member" not in context
+        assert "assign_tasks" not in context
 
-    def test_get_team_context_empty(self, tmp_path: Path):
+    async def test_get_team_context_empty(self, tmp_path: Path):
         """Test team context with empty user-provided path.
 
         Note: Even with empty user path, the default team is included,
@@ -158,7 +160,7 @@ class TestTeamManager:
             # No default team, so context should be empty
             assert context == ""
 
-    def test_refresh_discovery(self, manager: TeamManager):
+    async def test_refresh_discovery(self, manager: TeamManager):
         """Test refreshing discovery cache."""
         # First discovery
         roles1 = manager.discover_roles()
@@ -171,7 +173,7 @@ class TestTeamManager:
 
         assert len(roles1) == len(roles2)
 
-    def test_default_team_path_included(self, fixtures_path: Path):
+    async def test_default_team_path_included(self, fixtures_path: Path):
         """Test that default team path is automatically included."""
         from alphaseek.team.manager import get_default_team_path
 
@@ -183,18 +185,51 @@ class TestTeamManager:
             assert default_path in manager._discovery_paths
             assert manager._discovery_paths[0] == default_path
 
-    def test_assign_tasks_validates_messages_ref(self, manager: TeamManager):
-        """Test that assign_tasks requires messages_ref."""
-        with pytest.raises(TeamManagerError) as exc_info:
-            manager.assign_tasks(
-                ssn="test-session",
-                assignments=[{"name": "alice", "task": "Test task"}],
-                messages_ref=None,
-            )
+    async def test_assign_tasks_allows_missing_messages_ref(
+        self, manager: TeamManager, monkeypatch
+    ):
+        """Test that assign_tasks can run locally without a Flame messages_ref."""
+        from types import SimpleNamespace
 
-        assert "messages_ref is required" in str(exc_info.value)
+        import alphaseek.agent as agent_mod
 
-    def test_assign_tasks_validates_empty_assignments(self, manager: TeamManager):
+        manager._config = SimpleNamespace()
+        captured: list[dict[str, object]] = []
+
+        class FakeExecutor:
+            def __init__(self, config, session_id=None, messages_ref=None):
+                self._record = {
+                    "session_id": session_id,
+                    "messages_ref": messages_ref,
+                    "closed": False,
+                }
+                captured.append(self._record)
+
+            async def send_message(self, content, member=None):
+                self._record["member"] = member
+                self._record["message_content"] = content
+                yield (0, f"done:{member}", False)
+                yield (0, "", True)
+
+            def close(self):
+                self._record["closed"] = True
+
+        monkeypatch.setattr(agent_mod, "AgentExecutor", FakeExecutor)
+
+        results = await manager.assign_tasks(
+            ssn="test-session",
+            assignments=[{"name": "alice", "task": "Test task"}],
+            messages_ref=None,
+        )
+
+        assert results[0]["ok"] is True
+        assert captured[0]["session_id"] == "test-session"
+        assert captured[0]["messages_ref"] is None
+        assert captured[0]["member"] == "alice"
+        assert captured[0]["message_content"] == "Test task"
+        assert captured[0]["closed"] is True
+
+    async def test_assign_tasks_validates_empty_assignments(self, manager: TeamManager):
         """Test that assign_tasks rejects empty assignments."""
         from unittest.mock import MagicMock
 
@@ -202,7 +237,7 @@ class TestTeamManager:
         mock_ref.key = "test-key"
 
         with pytest.raises(TeamManagerError) as exc_info:
-            manager.assign_tasks(
+            await manager.assign_tasks(
                 ssn="test-session",
                 assignments=[],
                 messages_ref=mock_ref,
@@ -210,7 +245,7 @@ class TestTeamManager:
 
         assert "No assignments provided" in str(exc_info.value)
 
-    def test_assign_tasks_validates_member_exists(self, manager: TeamManager):
+    async def test_assign_tasks_validates_member_exists(self, manager: TeamManager):
         """Test that assign_tasks validates all members exist upfront."""
         from unittest.mock import MagicMock
 
@@ -218,7 +253,7 @@ class TestTeamManager:
         mock_ref.key = "test-key"
 
         with pytest.raises(TeamManagerError) as exc_info:
-            manager.assign_tasks(
+            await manager.assign_tasks(
                 ssn="test-session",
                 assignments=[
                     {"name": "alice", "task": "Valid member"},
@@ -230,31 +265,17 @@ class TestTeamManager:
         assert "nonexistent_member" in str(exc_info.value)
         assert "not found" in str(exc_info.value)
 
-    def test_assign_tasks_reuses_parent_session_context(self, manager: TeamManager, monkeypatch):
+    async def test_assign_tasks_reuses_parent_session_context(
+        self, manager: TeamManager, monkeypatch
+    ):
         """Test recursive team tasks keep the parent session and messages ref."""
         from types import SimpleNamespace
 
         import alphaseek.agent as agent_mod
 
-        manager._config = SimpleNamespace(runtime_name="test-agent")
+        manager._config = SimpleNamespace()
         messages_ref = SimpleNamespace(key="messages-key")
         captured: list[dict[str, object]] = []
-
-        class FakeFuture:
-            def __init__(self, result: str):
-                self._result = result
-
-            def get(self):
-                return self._result
-
-        class FakeService:
-            def __init__(self, record: dict[str, object]):
-                self._record = record
-
-            def chat_async(self, messages, member=None):
-                self._record["member"] = member
-                self._record["message_content"] = messages[0].content
-                return FakeFuture(f"done:{member}")
 
         class FakeExecutor:
             def __init__(self, config, session_id=None, messages_ref=None):
@@ -265,14 +286,19 @@ class TestTeamManager:
                     "closed": False,
                 }
                 captured.append(self._record)
-                self._agent_service = FakeService(self._record)
+
+            async def send_message(self, content, member=None):
+                self._record["member"] = member
+                self._record["message_content"] = content
+                yield (0, f"done:{member}", False)
+                yield (0, "", True)
 
             def close(self):
                 self._record["closed"] = True
 
         monkeypatch.setattr(agent_mod, "AgentExecutor", FakeExecutor)
 
-        results = manager.assign_tasks(
+        results = await manager.assign_tasks(
             ssn="session-abc",
             assignments=[{"name": "alice", "task": "Review this"}],
             messages_ref=messages_ref,

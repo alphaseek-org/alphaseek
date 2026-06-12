@@ -5,7 +5,7 @@ Connect Alphaseek to Feishu (Lark) for chat-based AI interactions using WebSocke
 ## Prerequisites
 
 - Alphaseek installed with Feishu support: `pip install alphaseek[feishu]`
-- Flame runtime running (for remote agent execution)
+- Alphaseek configured for local agent execution
 - A Feishu/Lark account with developer access
 
 ## Step 1: Create a Feishu App
@@ -91,15 +91,15 @@ To use in group chats:
 ## How It Works
 
 ```
-User Message → Feishu Server → WebSocket → Bridge → Flame (RemoteAgent) → Bridge → Feishu API → User
+User Message → Feishu Server → WebSocket → Bridge → AgentExecutor (local) → Bridge → Feishu API → User
 ```
 
 1. User sends message in Feishu chat
 2. Feishu server pushes message via WebSocket long connection
 3. Bridge receives message and queues for processing
 4. Bridge's background loop processes queued messages
-5. `AgentExecutor` sends message to RemoteAgent via Flame
-6. RemoteAgent processes with AI and returns response
+5. `AgentExecutor` runs the agent locally
+6. The agent processes with AI and returns response
 7. Bridge sends response back via Feishu API
 
 **Key advantage**: No need to expose a public webhook endpoint - the SDK uses WebSocket for real-time message delivery.
@@ -111,7 +111,7 @@ User Message → Feishu Server → WebSocket → Bridge → Flame (RemoteAgent) 
 1. **Check bridge status**: Look at console output for errors
 2. **Verify credentials**: Ensure `app_id` and `app_secret` are correct
 3. **Check permissions**: Bot needs `im:message:send_as_bot` permission
-4. **Check Flame**: Ensure Flame runtime is running
+4. **Check agent configuration**: Ensure provider credentials and model settings are valid
 
 ### Connection errors
 
@@ -127,5 +127,5 @@ User Message → Feishu Server → WebSocket → Bridge → Flame (RemoteAgent) 
 ## Next Steps
 
 - [GitHub Bridge Tutorial](./github_bridge.md) - Connect to GitHub Issues
-- [Flame Integration](../project/FLAME_INTEGRATION.md) - Learn about remote agent execution
+- [Flame Integration](../project/FLAME_INTEGRATION.md) - Learn about Flame-backed tools and storage
 - [Skills System](../design/features/skills.md) - Extend your bot with skills

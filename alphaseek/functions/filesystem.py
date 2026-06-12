@@ -69,7 +69,7 @@ def _validate_path(context: AgentSessionContext, path: Path) -> Path:
     return resolved
 
 
-def read_file(
+async def read_file(
     context: AgentSessionContext,
     path: str,
     encoding: str = "utf-8",
@@ -161,7 +161,7 @@ def read_file(
         }
 
 
-def read_dir(
+async def read_dir(
     context: AgentSessionContext,
     path: str = ".",
 ) -> dict[str, Any]:
@@ -268,7 +268,7 @@ def read_dir(
 
 @requires_write_access
 @filesystem_error_handler("write file")
-def write_file(
+async def write_file(
     context: AgentSessionContext,
     path: str,
     content: str,
@@ -324,7 +324,7 @@ def write_file(
 
 @requires_write_access
 @filesystem_error_handler("rename")
-def rename_fs(
+async def rename_fs(
     context: AgentSessionContext,
     src: str,
     dst: str,
@@ -393,7 +393,7 @@ def rename_fs(
 
 @requires_write_access
 @filesystem_error_handler("delete file")
-def delete_file(
+async def delete_file(
     context: AgentSessionContext,
     path: str,
 ) -> dict[str, Any]:
@@ -455,7 +455,7 @@ def delete_file(
 
 @requires_write_access
 @filesystem_error_handler("delete directory")
-def delete_dirs(
+async def delete_dirs(
     context: AgentSessionContext,
     path: str,
 ) -> dict[str, Any]:
@@ -521,7 +521,7 @@ def delete_dirs(
 
 @requires_write_access
 @filesystem_error_handler("create directory")
-def create_dirs(
+async def create_dirs(
     context: AgentSessionContext,
     path: str,
 ) -> dict[str, Any]:
@@ -581,7 +581,7 @@ def create_dirs(
 
 @requires_write_access
 @filesystem_error_handler("append to file")
-def append_file(
+async def append_file(
     context: AgentSessionContext,
     path: str,
     content: str,

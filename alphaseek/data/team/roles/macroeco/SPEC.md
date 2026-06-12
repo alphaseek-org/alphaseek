@@ -5,10 +5,6 @@ skills: []
 model_tags:
   - reasoning
   - analysis
-denied_functions:
-  - http_post
-  - http_put
-  - http_patch
 ---
 
 # Macroeconomics Analyst

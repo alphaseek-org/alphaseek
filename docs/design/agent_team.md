@@ -24,7 +24,7 @@ Users need the ability to:
 - Create team members with distinct personalities and expertise
 - Delegate tasks to appropriate team members
 - Maintain team context across conversations
-- Execute tasks remotely via specialized member agents
+- Execute tasks locally via specialized member agents
 
 **Target:**
 
@@ -32,7 +32,7 @@ Build an Agent Team management system that:
 - Allows definition of **roles** specifying agent capabilities and responsibilities
 - Supports **members** with personalized introductions tied to roles
 - Provides **discovery** of team structure at startup
-- Enables **task delegation** to specific members via Flame runtime
+- Enables **task delegation** to specific members via local AgentExecutor instances
 - Integrates team context into the main agent's system prompt
 - Provides built-in functions for team interaction (`intro_member`, `assign_task`)
 
@@ -40,7 +40,7 @@ Success criteria:
 - Roles and members discoverable from filesystem at startup
 - Lightweight team index (name + description) injected into context
 - Full specifications loaded on-demand via built-in functions
-- Tasks executed remotely via Flamepy.Runner
+- Tasks executed locally via AgentExecutor
 - Team management adds <100ms to startup time
 - CLI commands for listing and inspecting team structure
 
@@ -238,7 +238,7 @@ alphaseek --show-member k82cn
 - Team discovery from configured paths at startup
 - Lightweight team index injection into agent context
 - On-demand loading of full specifications via built-in functions
-- Task assignment to members via Flame remote execution
+- Task assignment to members via local AgentExecutor execution
 - CLI commands for team inspection
 - Singleton pattern for TeamManager (like SkillManager)
 
@@ -256,7 +256,7 @@ alphaseek --show-member k82cn
 - No task result caching (each task is a fresh AgentExecutor instance)
 - Maximum one role per member
 - No automatic role-based task routing (explicit member selection required)
-- Remote execution requires Flame infrastructure
+- Team member execution uses local AgentExecutor instances
 
 **Feature Interaction:**
 
@@ -266,7 +266,7 @@ alphaseek --show-member k82cn
 - **Configuration System:** Team has dedicated config section
 - **Skills System:** Members can use skills during task execution (via AgentExecutor)
 - **Functions System:** Members have access to built-in functions (via AgentExecutor)
-- **Flame Runtime:** Remote execution via Runner API (via AgentExecutor)
+- **Agent Executor:** Local member execution via AgentExecutor
 
 **Updates Required:**
 
@@ -302,7 +302,7 @@ alphaseek --show-member k82cn
 **Compatibility:**
 - **Backward Compatibility:** Team features are optional; existing setups continue to work
 - **Forward Compatibility:** Team metadata ignored by older Alphaseek versions
-- **Flame Compatibility:** Uses existing Runner API patterns from `agent/executor.py`
+- **Flame Compatibility:** Flame remains available to tools and storage, not team-member execution
 
 **Breaking Changes:**
 - None in v1.0 (team features are additive)
@@ -341,7 +341,7 @@ alphaseek --show-member k82cn
 │  │ members/ ────►│  │       │                 │              │  │
 │  └───────────────┘  │       ▼                 ▼              │  │
 │                     │  ┌────────────────────────────────────┐│  │
-│                     │  │        Remote Executor             ││  │
+│                     │  │        Local AgentExecutor         ││  │
 │                     │  │  (Member agent + LLM provider)     ││  │
 │                     │  └────────────────────────────────────┘│  │
 │                     └───────────────────────────────────────┘│  │
@@ -356,9 +356,9 @@ alphaseek --show-member k82cn
   - Provide lightweight team index for context injection
   - Load full role specifications on-demand
   - Load full member introductions on-demand
-  - Execute task assignments via Flame Runner
+  - Execute task assignments via local AgentExecutor
   - Generate team context for system prompt
-- Dependencies: TeamDiscovery, Flame Runner, Config
+- Dependencies: TeamDiscovery, AgentExecutor, Config
 
 **2. TeamDiscovery (`alphaseek/team/discovery.py`)**
 - Responsibilities:
@@ -390,7 +390,7 @@ alphaseek --show-member k82cn
   - Reuse existing `AgentExecutor` for task execution
   - Build member-specific system prompt with intro context
   - Leverage existing skills and function support
-  - Handle Flame Runner lifecycle (already implemented)
+  - Handle AgentExecutor lifecycle
 - Dependencies: AgentExecutor, Config, TeamManager
 - Note: No new executor module needed - `assign_task` creates an `AgentExecutor` 
   with a custom system prompt that includes the member's introduction and role spec
@@ -490,7 +490,7 @@ def get_team_context(roles: dict, members: dict) -> str:
 ```python
 def assign_task(ssn: str, name: str, task: str) -> str:
     """
-    Assign task to member for remote execution.
+    Assign task to member for local execution.
     
     Reuses AgentExecutor with member-specific configuration.
     
@@ -802,12 +802,12 @@ Based on both team members' input:
 **Related Documents:**
 - [Agent Design Document](./agent.md) - Core agent architecture
 - [Skills Design Document](./skills.md) - Skills system (similar patterns)
-- [Flame Runtime Design](./flame-runtime.md) - Remote execution
+- [Flame Runtime Design](./flame-runtime.md) - Flame-backed tools and storage
 - [Project Structure](./PROJECT_STRUCTURE.md) - Overall architecture
 
 **External References:**
 - **Flamepy Documentation:** https://github.com/xflops/flame
-  - Runner API reference
+  - AgentExecutor reference
   - Remote execution patterns
 - **YAML Frontmatter:** https://jekyllrb.com/docs/front-matter/
   - Frontmatter specification
@@ -829,7 +829,7 @@ Based on both team members' input:
 **Existing Code References:**
 - `alphaseek/skills/manager.py` - Singleton pattern reference
 - `alphaseek/skills/discovery.py` - Discovery pattern reference
-- `alphaseek/agent/executor.py` - Flame Runner usage reference
+- `alphaseek/agent/executor.py` - AgentExecutor usage reference
 - `alphaseek/cli.py` - CLI command patterns
 
 **Test Files (to be created):**

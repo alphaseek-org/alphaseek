@@ -6,11 +6,8 @@ Use this format when delegating tasks to team members.
 
 ```markdown
 TASK: [clear, specific goal]
-REPO: [owner/repo-name]
-ISSUE: #[issue_number]
-PR: #[pr_number] (if applicable)
-CONTEXT: [relevant background from issue]
-EXPECTED OUTPUT: [deliverable format - usually a PR]
+CONTEXT: [relevant background, data, or conversation details]
+EXPECTED OUTPUT: [deliverable format]
 CONSTRAINTS: [time, scope, dependencies]
 ```
 
@@ -19,40 +16,29 @@ CONSTRAINTS: [time, scope, dependencies]
 | Field | Required | Description |
 |-------|----------|-------------|
 | TASK | ✅ | Clear, specific goal for the assignee |
-| REPO | ✅ | Repository in `owner/repo` format |
-| ISSUE | ✅ | Parent issue number |
-| PR | ⬜ | PR number if task relates to existing PR |
-| CONTEXT | ✅ | Relevant background from issue/discussion |
+| CONTEXT | ✅ | Relevant background from the request, issue, discussion, or data |
 | EXPECTED OUTPUT | ✅ | What the assignee should deliver |
 | CONSTRAINTS | ⬜ | Time limits, scope boundaries, dependencies |
+| REPO | ⬜ | Repository in `owner/repo` format, if the task is repository work |
+| ISSUE | ⬜ | Parent issue number, if applicable |
+| PR | ⬜ | PR number if task relates to existing PR |
 
-## ⚠️ Distributed Execution (CRITICAL)
+## Execution Context
 
-Tasks run on **remote machines with NO shared filesystem**.
+Tasks run locally through Alphaseek's `AgentExecutor`.
 
-**Assignee MUST:**
-1. **Clone the repo first** - always clone `REPO` before any file operations
-2. **Check for AGENTS.md** - read repo-specific guidance if it exists
-3. **Never assume files exist** - each task starts fresh
-4. **Deliver via PR** - PRs are the only persistent artifact across machines
+**Assignee should:**
+1. Use the tools available in the current Alphaseek process.
+2. Follow repo-specific guidance such as `AGENTS.md` when doing repository work.
+3. Ask for or infer only the context included in the task; include important source material directly.
+4. Return the requested deliverable in the format specified by `EXPECTED OUTPUT`.
 
 ```bash
-# Always start by cloning
-git clone https://github.com/{REPO}.git
-cd {repo-name}
-
-# Check for repo-specific guidance
-cat AGENTS.md  # if exists, follow its instructions
-
-# Verify before any file operations
+# For repository work, check local context and guidance first
 pwd
 ls -la
+cat AGENTS.md  # if exists, follow its instructions
 ```
-
-**NEVER** assume files exist locally.
-**NEVER** perform file operations (read_file, write_file, read_dir) before cloning.
-**ALWAYS** clone the repo first.
-**ALWAYS** check for AGENTS.md after cloning.
 
 ## Example: New Feature
 

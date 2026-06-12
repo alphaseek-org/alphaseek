@@ -356,7 +356,7 @@ class AgentProvider(BaseProvider):
             logger.info(f"[AGENT-PROVIDER] Tool call: {name}({args})")
 
             # Execute through FunctionManager (uses context)
-            result = self.function_manager.execute(name, args)
+            result = await self.function_manager.execute(name, args)
             result = _truncate_tool_result(result, max_chars=MAX_TOOL_RESULT_CHARS)
 
             result_size = len(_stringify_for_size(result))

@@ -1,7 +1,7 @@
 """Agent execution for Alphaseek.
 
-This module provides the AgentExecutor which runs agents locally, and
-_RemoteAgentRunner for distributed execution via Flame.
+This module provides AgentExecutor, which runs agents locally. Flame remains
+available to tools such as run_script and to optional cached session refs.
 
 Public API:
     - AgentExecutor: High-level executor for bridges (CLI, GitHub, etc.)
@@ -13,7 +13,7 @@ Usage:
     executor = AgentExecutor(config, session_id="my-session-123")
 
     # Send messages and get responses
-    for choice_idx, chunk, is_complete in executor.send_message("Hello"):
+    async for choice_idx, chunk, is_complete in executor.send_message("Hello"):
         print(chunk, end="")
 
     # Clean up
@@ -28,23 +28,10 @@ Security Model:
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
-
-# Optional Flame support for remote execution
-_FLAME_AVAILABLE = False
-try:
-    from flamepy import FlameError, FlameErrorCode
-    from flamepy.runner import Runner
-
-    _FLAME_AVAILABLE = True
-except ImportError:
-    FlameError = Exception  # type: ignore
-    FlameErrorCode = None  # type: ignore
-    Runner = None  # type: ignore
 
 if TYPE_CHECKING:
     from alphaseek.config import Config
@@ -68,34 +55,15 @@ except ImportError:
 # =============================================================================
 
 
-class _RunnerError(Exception):
-    """Raised when a remote runner operation fails.
-
-    Attributes:
-        code: FlameErrorCode indicating the type of error
-        message: Human-readable error message
-    """
-
-    def __init__(self, message: str, code: FlameErrorCode | None = None):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-
-    @classmethod
-    def from_flame_error(cls, error: FlameError) -> _RunnerError:
-        """Create a _RunnerError from a FlameError."""
-        return cls(str(error), error.code)
-
-
-class _RemoteAgent:
-    """Agent that runs on Flame executors (internal).
+class _LocalAgent:
+    """Agent that runs in the current process (internal).
 
     Supports loading conversation history from Flame's distributed cache
-    via ObjectRef for on-demand message loading.
+    via ObjectRef when a bridge/session provides one.
     """
 
     def __init__(self, context: AgentSessionContext):
-        """Initialize _RemoteAgent.
+        """Initialize _LocalAgent.
 
         Args:
             context: AgentSessionContext with session info and managers
@@ -103,20 +71,10 @@ class _RemoteAgent:
         self._context = context
         self._loaded_messages: list[dict[str, Any]] | None = None  # Cached loaded messages
 
-        # Debug: Log context state on remote agent creation
         logger.debug(
-            f"[REMOTE-AGENT] Context received - session_id={context.session_id}, "
+            f"[LOCAL-AGENT] Context received - session_id={context.session_id}, "
             f"messages_ref={'set' if context.messages_ref else 'None'}"
         )
-
-        # Set custom session context for Flame to use Alphaseek's session ID
-        if context.session_id:
-            from flamepy.runner.types import SessionContext
-
-            self._session_context = SessionContext(
-                session_id=context.session_id,
-                application_name="alphaseek-agent",
-            )
 
     def _load_messages_from_ref(self) -> list[dict[str, Any]]:
         """Load messages from Flame cache using ObjectRef.
@@ -138,18 +96,18 @@ class _RemoteAgent:
             from flamepy.core import get_object
 
             logger.debug(
-                f"[REMOTE-AGENT] Loading messages from ObjectRef: {self._context.messages_ref.key}"
+                f"[LOCAL-AGENT] Loading messages from ObjectRef: {self._context.messages_ref.key}"
             )
             messages_data = get_object(self._context.messages_ref)
 
             # messages_data is {"messages": [Message.to_dict(), ...]}
             loaded = messages_data.get("messages", [])
             self._loaded_messages = loaded
-            logger.info(f"[REMOTE-AGENT] Loaded {len(loaded)} messages from Flame cache")
+            logger.info(f"[LOCAL-AGENT] Loaded {len(loaded)} messages from Flame cache")
             return loaded
 
         except Exception as e:
-            logger.warning(f"[REMOTE-AGENT] Failed to load messages from ObjectRef: {e}")
+            logger.warning(f"[LOCAL-AGENT] Failed to load messages from ObjectRef: {e}")
             self._loaded_messages = []
             return []
 
@@ -167,45 +125,32 @@ class _RemoteAgent:
 
         functions = function_manager.list_functions()
 
-        # Build function list
-        function_items = []
-        for func_name in functions:
-            func_info = function_manager.get_function_info(func_name)
-            if func_info:
-                function_items.append(f"- **{func_name}**: {func_info['description']}")
+        functions_section = """
 
-        functions_list = "\n".join(function_items)
+## Available Capabilities
 
-        functions_section = f"""
+**CRITICAL:** Prefer the built-in capabilities over writing ad hoc code or importing libraries.
 
-## Available Functions
-
-**CRITICAL:** ALWAYS use these built-in functions instead of writing Python code or importing libraries.
-
-You have access to the following functions to interact with the system:
-
-{functions_list}
+You have access to structured capabilities for filesystem work, network requests,
+environment lookups, script execution, skill loading, token-aware authentication,
+and local team delegation.
 
 **Usage Rules:**
-1. ALWAYS use these functions first - do NOT write Python code or import libraries
-2. When users ask you to read/write files, make HTTP requests, or access environment variables, use these functions directly
-3. The functions are available through OpenAI function calling - call them directly and receive execution results
-4. Only suggest writing code if the task is truly beyond the available functions' capabilities
+1. Use the built-in capability that matches the user's request before writing custom code
+2. When users ask you to read or write files, make network requests, or access environment variables, use the matching structured capability directly
+3. Capabilities are available through tool calling; call the appropriate capability directly and use the returned result
+4. Only suggest writing code if the task is truly beyond the available built-in capabilities
 
 **⚠️ LARGE FILE WRITES (IMPORTANT):**
-When writing files larger than ~4KB, you MUST use chunked writes to avoid truncation:
-1. First call: `write_file(path="file.md", content="<first ~4KB chunk>")`
-2. Then call: `append_file(path="file.md", content="<next ~4KB chunk>")`
-3. Repeat `append_file` for remaining chunks
+When writing files larger than ~4KB, use chunked writes to avoid truncation:
+1. Create the file with the first chunk
+2. Continue with append operations for later chunks
+3. Repeat until all chunks are written
 Split content at logical boundaries (paragraphs, sections). Each chunk should be under 4KB.
 
-**⚠️ DISTRIBUTED EXECUTION WARNING:**
-Filesystem functions (`read_file`, `write_file`, `github_clone`) operate on YOUR LOCAL filesystem only.
-If you clone a repo and then spawn a remote agent (via `assign_tasks`), the remote agent CANNOT access
-those files because it runs on a different machine. Solutions:
-- Have remote agents clone repos themselves if they need file access
-- Pass file CONTENTS (not paths) to remote agents
-- Do all file operations in a single agent context"""
+**Execution Notes:**
+- Agent and team-member conversations run locally in this Alphaseek process.
+- Script execution is the exception: it runs through Flame flmexec."""
 
         logger.debug(f"Added {len(functions)} function(s) to system prompt")
         return functions_section
@@ -232,7 +177,7 @@ those files because it runs on a different machine. Solutions:
             if skill.metadata.tags:
                 skill_entry += f"\n**Tags:** {', '.join(skill.metadata.tags)}\n"
 
-            skill_entry += f'\n**Access:** Use `load_skill(name="{skill.id}")` to read the full skill documentation'
+            skill_entry += f"\n**Skill ID:** {skill.id}"
             skill_items.append(skill_entry)
 
         skills_list = "\n\n".join(skill_items)
@@ -248,8 +193,8 @@ You have access to the following skills:
 {skills_list}
 
 **Usage Guidelines:**
-- When a task matches a skill's purpose, **immediately** call `load_skill()` to get full instructions
-- Use the skill's ID (shown above) with the load_skill() function
+- When a task matches a skill's purpose, **immediately** load its full instructions
+- Use the skill ID shown above with the skill-loading capability
 - Follow the instructions in the skill documentation exactly
 - Skills provide step-by-step instructions for completing tasks"""
 
@@ -274,10 +219,10 @@ You have access to the following skills:
             team_path = getattr(config, "team_path", None)
             discovery_paths = [team_path] if team_path else None
             team_manager = TeamManager(discovery_paths=discovery_paths, config=config)
-            logger.info("[REMOTE-AGENT] Created TeamManager on-demand")
+            logger.info("[LOCAL-AGENT] Created TeamManager on-demand")
             return team_manager
         except Exception as e:
-            logger.warning(f"[REMOTE-AGENT] Failed to create TeamManager: {e}")
+            logger.warning(f"[LOCAL-AGENT] Failed to create TeamManager: {e}")
             return None
 
     def _build_team_prompt(self, team_manager: Any) -> str | None:
@@ -335,10 +280,10 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
 - Respond in character as {member_obj.metadata.name}
 - Be concise and focused on the task"""
 
-            logger.info(f"[REMOTE-AGENT] Added member context for {member_name}")
+            logger.info(f"[LOCAL-AGENT] Added member context for {member_name}")
             return member_section
         except Exception as e:
-            logger.warning(f"[REMOTE-AGENT] Failed to load member context: {e}")
+            logger.warning(f"[LOCAL-AGENT] Failed to load member context: {e}")
             return None
 
     def _build_system_prompt(self, function_manager: Any, member_name: str | None = None) -> str:
@@ -418,7 +363,7 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
         from alphaseek.models import ProviderConfig
         from alphaseek.providers import get_provider
 
-        logger.debug(f"[REMOTE-AGENT] Creating components (member={member_name})")
+        logger.debug(f"[LOCAL-AGENT] Creating components (member={member_name})")
 
         config = self._context.get_config()
 
@@ -431,14 +376,14 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
                 if bridge_configs:
                     config._token_registry = extract_tokens_from_bridge_configs(bridge_configs)
                     logger.debug(
-                        f"[REMOTE-AGENT] Token registry populated with {len(config._token_registry)} token(s)"
+                        f"[LOCAL-AGENT] Token registry populated with {len(config._token_registry)} token(s)"
                     )
             except Exception as e:
-                logger.warning(f"[REMOTE-AGENT] Failed to populate token registry: {e}")
+                logger.warning(f"[LOCAL-AGENT] Failed to populate token registry: {e}")
 
         # Create function manager with context
         logger.info(
-            f"[REMOTE-AGENT] Creating FunctionManager - messages_ref="
+            f"[LOCAL-AGENT] Creating FunctionManager - messages_ref="
             f"{'set:' + self._context.messages_ref.key if self._context.messages_ref and hasattr(self._context.messages_ref, 'key') else 'None'}"
         )
         function_manager = FunctionManager(self._context)
@@ -452,16 +397,16 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
                     role_tags = member.role.metadata.model_tags
                     model_config = config.get_random_model_for_tags(role_tags)
                     logger.info(
-                        f"[REMOTE-AGENT] Selected model '{model_config.name}' "
+                        f"[LOCAL-AGENT] Selected model '{model_config.name}' "
                         f"(tags: {model_config.tags}) for member '{member_name}'"
                     )
             except Exception as e:
-                logger.warning(f"[REMOTE-AGENT] Failed to get member model: {e}")
+                logger.warning(f"[LOCAL-AGENT] Failed to get member model: {e}")
 
         # Fallback to default model selection
         if model_config is None:
             model_config = config.get_random_model()
-            logger.info(f"[REMOTE-AGENT] Using default model: {model_config.name}")
+            logger.info(f"[LOCAL-AGENT] Using default model: {model_config.name}")
 
         # Create provider config with the model and endpoint URL
         provider_config = ProviderConfig(
@@ -476,53 +421,49 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
         )
 
         logger.info(
-            f"[REMOTE-AGENT] Using model: {model_config.name} ({model_config.model}) "
+            f"[LOCAL-AGENT] Using model: {model_config.name} ({model_config.model}) "
             f"endpoint: {model_config.endpoint}"
         )
 
         # Create provider with function manager
         provider = get_provider(provider_config, function_manager)
         logger.info(
-            f"[REMOTE-AGENT] Provider created: {provider_config.provider}/{provider_config.model}"
+            f"[LOCAL-AGENT] Provider created: {provider_config.provider}/{provider_config.model}"
         )
 
         return function_manager, provider
 
-    def chat(self, messages: list[dict[str, Any]], member: str | None = None) -> str:
+    async def chat(self, messages: list[Any], member: str | None = None) -> str:
         """Process chat messages and return response.
 
         If messages_ref is set, loads existing conversation history from Flame cache
-        and merges with the provided messages. This enables on-demand loading of
-        session history in distributed execution.
+        and merges with the provided messages.
 
         Args:
-            messages: List of message dictionaries with 'role' and 'content'
-                     (typically just the new user message)
+            messages: List of Message objects or message dictionaries.
             member: Optional member name to use role-specific model and context
 
         Returns:
             Response string from the agent
         """
-        return asyncio.run(self._chat_async(messages, member))
-
-    async def _chat_async(self, messages: list[dict[str, Any]], member: str | None = None) -> str:
+        messages_data = [m.to_dict() if hasattr(m, "to_dict") else m for m in messages]
         from alphaseek.models import Message
 
-        logger.info(f"[REMOTE-AGENT] chat() called with member={member}")
+        logger.info(f"[LOCAL-AGENT] chat() called with member={member}")
 
         function_manager, provider = self._create_components(member_name=member)
 
         cached_messages = self._load_messages_from_ref()
 
-        all_input_messages = cached_messages + messages
+        all_input_messages = cached_messages + messages_data
         logger.debug(
-            f"[REMOTE-AGENT] Merged messages: {len(cached_messages)} cached + "
+            f"[LOCAL-AGENT] Merged messages: {len(cached_messages)} cached + "
             f"{len(messages)} new = {len(all_input_messages)} total"
         )
 
         msg_objects = [Message.from_dict(m) for m in all_input_messages]
 
-        logger.debug(f"[REMOTE-AGENT] Processing {len(msg_objects)} message(s)")
+        logger.debug(f"[LOCAL-AGENT] Processing {len(msg_objects)} message(s)")
 
         all_messages: list[Message] = []
 
@@ -539,7 +480,7 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
 
         all_messages.extend(msg_objects)
 
-        logger.info(f"[REMOTE-AGENT] Sending {len(all_messages)} message(s) to provider")
+        logger.info(f"[LOCAL-AGENT] Sending {len(all_messages)} message(s) to provider")
 
         response_parts: list[str] = []
         async for choice_idx, chunk in provider.send_message(all_messages):
@@ -547,7 +488,7 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
                 response_parts.append(chunk)
 
         response = "".join(response_parts)
-        logger.debug(f"[REMOTE-AGENT] Response length: {len(response)} chars")
+        logger.debug(f"[LOCAL-AGENT] Response length: {len(response)} chars")
         return response
 
     def get_state(self) -> dict[str, Any]:
@@ -561,233 +502,6 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
             "message_count": loaded_count,
             "has_messages_ref": self._context.has_messages_ref(),
         }
-
-
-class _LocalAgent:
-    """Local agent execution without Flame dependency."""
-
-    def __init__(self, context: AgentSessionContext):
-        self._agent = _RemoteAgent(context)
-        self._context = context
-
-    def chat(self, messages: list[Message], member: str | None = None) -> str:
-        messages_data = [m.to_dict() for m in messages]
-        return self._agent.chat(messages_data, member)
-
-
-def _remote_agent_chat(
-    context: AgentSessionContext,
-    messages: list[dict[str, Any]],
-    member: str | None = None,
-) -> str:
-    """Stateless Flame entrypoint for remote agent chat.
-
-    The full AgentSessionContext is passed per invocation so autoscaled workers
-    have the session id, cached message ref, token/config state, and team/member
-    context needed for nested task execution.
-    """
-    agent = _RemoteAgent(context)
-    return agent.chat(messages, member)
-
-
-def _build_remote_agent_chat_function(
-    session_id: str | None,
-    application_name: str,
-) -> Any:
-    """Build an autoscale-capable callable scoped to an optional Flame session."""
-
-    def remote_agent_chat(
-        context: AgentSessionContext,
-        messages: list[dict[str, Any]],
-        member: str | None = None,
-    ) -> str:
-        return _remote_agent_chat(context, messages, member)
-
-    if session_id:
-        from flamepy.runner.types import SessionContext
-
-        remote_agent_chat._session_context = SessionContext(  # type: ignore[attr-defined]
-            session_id=session_id,
-            application_name=application_name,
-        )
-
-    return remote_agent_chat
-
-
-class _RemoteAgentService:
-    """Wrapper for remote agent invocations (internal)."""
-
-    def __init__(self, service: Any, runner: Any, context: AgentSessionContext):
-        """Initialize _RemoteAgentService.
-
-        Args:
-            service: Flame RunnerService object
-            runner: Parent Flame Runner
-            context: AgentSessionContext to pass into each stateless invocation
-        """
-        self._service = service
-        self._runner = runner
-        self._context = context
-
-    def chat(self, messages: list[Message], member: str | None = None) -> str:
-        """Send messages and get response synchronously.
-
-        Args:
-            messages: List of Message objects
-            member: Optional member name to use role-specific model
-
-        Returns:
-            Response string from the remote agent
-
-        Raises:
-            _RunnerError: If remote execution returns None or fails
-        """
-        messages_data = [m.to_dict() for m in messages]
-        future = self._service(self._context, messages_data, member)
-
-        try:
-            result = future.get()
-        except TypeError as e:
-            # flamepy raises TypeError when trying to decode None result
-            # This typically indicates the remote executor failed or returned nothing
-            raise _RunnerError(
-                f"Remote agent execution failed: {e}. "
-                "This may indicate a failure on the remote executor, "
-                "rate limiting, or the model returned no response."
-            ) from e
-
-        # Handle None result from remote execution (defensive check)
-        if result is None:
-            raise _RunnerError(
-                "Remote agent execution returned None. "
-                "This may indicate a failure on the remote executor or rate limiting."
-            )
-
-        return result
-
-    def chat_async(self, messages: list[Message], member: str | None = None) -> Any:
-        """Send messages and return future for async handling.
-
-        Args:
-            messages: List of Message objects
-            member: Optional member name to use role-specific model
-
-        Returns:
-            ObjectFuture that resolves to response string
-        """
-        messages_data = [m.to_dict() for m in messages]
-        return self._service(self._context, messages_data, member)
-
-
-class _RemoteAgentRunner:
-    """Manages remote agent execution via Flame (internal)."""
-
-    def __init__(self, app_name: str = "alphaseek-agent", fail_if_exists: bool = False):
-        """Initialize _RemoteAgentRunner.
-
-        Args:
-            app_name: Application name for Flame deployment
-            fail_if_exists: If True, raise error when app exists;
-                           if False (default), skip registration silently
-
-        Raises:
-            _RunnerError: If runner initialization fails
-        """
-        self.app_name = app_name
-        self._runner: Runner | None = None
-        self._services: dict[str, _RemoteAgentService] = {}
-
-        logger.debug(f"[REMOTE-RUNNER] Creating Runner for app: {app_name}")
-        try:
-            self._runner = Runner(app_name, fail_if_exists=fail_if_exists)
-            logger.info(f"[REMOTE-RUNNER] Initialized _RemoteAgentRunner for {app_name}")
-        except FlameError as e:
-            logger.error(f"[REMOTE-RUNNER] Flame error initializing runner: {e}")
-            raise _RunnerError.from_flame_error(e) from e
-        except Exception as e:
-            logger.error(f"[REMOTE-RUNNER] Failed to initialize runner: {e}")
-            raise _RunnerError(f"Failed to initialize runner for {app_name}: {e}") from e
-
-    def __enter__(self) -> _RemoteAgentRunner:
-        """Context manager entry (runner already started).
-
-        Returns:
-            Self
-        """
-        return self
-
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
-        """Context manager exit - calls close()."""
-        self.close()
-
-    def create_agent(
-        self,
-        context: AgentSessionContext,
-    ) -> _RemoteAgentService:
-        """Create a remote agent service.
-
-        Args:
-            context: AgentSessionContext with session info and config
-
-        Returns:
-            _RemoteAgentService for interacting with the remote agent
-
-        Raises:
-            _RunnerError: If runner has been closed or service creation fails
-        """
-        if self._runner is None:
-            raise _RunnerError("_RemoteAgentRunner has been closed")
-
-        logger.debug("[REMOTE-RUNNER] Creating agent")
-
-        try:
-            logger.info(
-                f"[REMOTE-RUNNER] Context before agent function creation - "
-                f"session_id={context.session_id}, "
-                f"messages_ref={'set:' + context.messages_ref.key if context.messages_ref and hasattr(context.messages_ref, 'key') else 'None'}"
-            )
-
-            # Flame 0.6 derives statefulness from the execution object type.
-            # Function execution objects are stateless and can autoscale; the
-            # AgentSessionContext is passed with every invocation.
-            service = self._runner.service(
-                _build_remote_agent_chat_function(context.session_id, self.app_name),
-                autoscale=True,
-            )
-
-            remote_service = _RemoteAgentService(service, self._runner, context)
-            logger.info("[REMOTE-RUNNER] Created autoscaled remote agent function service")
-
-            return remote_service
-        except FlameError as e:
-            logger.error(f"[REMOTE-RUNNER] Flame error creating agent: {e}")
-            raise _RunnerError.from_flame_error(e) from e
-        except Exception as e:
-            logger.error(f"[REMOTE-RUNNER] Failed to create agent: {e}")
-            raise _RunnerError(f"Failed to create agent service: {e}") from e
-
-    def close(self) -> None:
-        """Release runner resources without unregistering the Flame app.
-
-        The Flame application is intentionally preserved for reuse.
-        Use `alphaseek --clean-bridge-app` to explicitly remove the app.
-
-        Safe to call multiple times (idempotent).
-        """
-        if self._runner:
-            logger.debug(f"[REMOTE-RUNNER] Releasing runner for {self.app_name} (app preserved)")
-            # Don't call self._runner.close() - that would unregister the Flame app
-            self._runner = None
-            logger.info(f"[REMOTE-RUNNER] Released runner for {self.app_name}")
-
-    @property
-    def is_active(self) -> bool:
-        """Check if the runner is still active.
-
-        Returns:
-            True if runner is active, False if closed
-        """
-        return self._runner is not None
 
 
 # =============================================================================
@@ -879,10 +593,10 @@ class AgentExecutor:
         """Get the agent session context."""
         return self._context
 
-    def send_message(
+    async def send_message(
         self, content: str, member: str | None = None
-    ) -> Iterator[tuple[int, str, bool]]:
-        """Send a message and get response.
+    ) -> AsyncIterator[tuple[int, str, bool]]:
+        """Send a message and get response chunks.
 
         Args:
             content: User message content
@@ -896,7 +610,7 @@ class AgentExecutor:
         user_msg = Message(role="user", content=content, timestamp=datetime.now())
 
         logger.debug(f"[AGENT-EXECUTOR] Sending message (member={member})")
-        response = self._agent.chat([user_msg], member=member)
+        response = await self._agent.chat([user_msg], member=member)
 
         yield (0, response, False)
         yield (0, "", True)

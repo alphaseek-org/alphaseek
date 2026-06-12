@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -17,13 +18,16 @@ def requires_write_access(func: Callable) -> Callable:
     """Decorator that checks filesystem write access before execution."""
 
     @functools.wraps(func)
-    def wrapper(context: AgentSessionContext, *args: Any, **kwargs: Any) -> dict[str, Any]:
+    async def wrapper(context: AgentSessionContext, *args: Any, **kwargs: Any) -> dict[str, Any]:
         config = context.get_config()
         if config and config.filesystem_read_only:
             func_name = func.__name__
             logger.warning(f"[{func_name}] Filesystem is in read-only mode")
             return {"success": False, "error": "Filesystem is in read-only mode"}
-        return func(context, *args, **kwargs)
+        result = func(context, *args, **kwargs)
+        if inspect.isawaitable(result):
+            result = await result
+        return result
 
     return wrapper
 
@@ -37,10 +41,15 @@ def filesystem_error_handler(action: str) -> Callable:
 
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
-        def wrapper(context: AgentSessionContext, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        async def wrapper(
+            context: AgentSessionContext, *args: Any, **kwargs: Any
+        ) -> dict[str, Any]:
             func_name = func.__name__
             try:
-                return func(context, *args, **kwargs)
+                result = func(context, *args, **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
+                return result
             except ValueError as e:
                 error = str(e)
                 logger.error(f"[{func_name}] Path validation error: {error}")

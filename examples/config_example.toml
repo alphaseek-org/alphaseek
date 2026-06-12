@@ -106,15 +106,6 @@ read_only = false
 # Default timeout for HTTP requests in seconds (default: 30)
 timeout = 30
 
-[runtime]
-# Runtime mode: "local" (default) or "flame"
-# local: JSON storage + local agent execution
-# flame: Distributed storage + remote agent execution (Flame integration)
-mode = "local"
-
-# Agent name used for identification (default: "alphaseek-agent")
-name = "alphaseek-agent"
-
 [team]
 # Enable team-based agent orchestration (default: true)
 enabled = true

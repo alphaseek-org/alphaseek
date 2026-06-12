@@ -16,7 +16,7 @@ def _create_context(config: Config | None = None) -> AgentSessionContext:
     return AgentSessionContext(config=config)
 
 
-def test_function_manager_init():
+async def test_function_manager_init():
     """Test FunctionManager initialization."""
     manager = FunctionManager(_create_context())
 
@@ -27,7 +27,7 @@ def test_function_manager_init():
     assert len(manager.list_functions()) >= 3
 
 
-def test_function_manager_init_read_only():
+async def test_function_manager_init_read_only():
     """Test FunctionManager with read-only filesystem."""
     config = Config()
     config.filesystem_read_only = True
@@ -39,12 +39,12 @@ def test_function_manager_init_read_only():
     assert not manager.has_function("write_file")
 
 
-def test_register_function():
+async def test_register_function():
     """Test registering a custom function."""
     config = Config()
     manager = FunctionManager(_create_context(config))
 
-    def custom_func(config, arg1: str) -> dict:
+    async def custom_func(config, arg1: str) -> dict:
         return {"success": True, "result": arg1}
 
     manager.register(
@@ -64,12 +64,12 @@ def test_register_function():
     assert "custom" in manager.list_functions()
 
 
-def test_register_duplicate_function():
+async def test_register_duplicate_function():
     """Test that registering duplicate function raises error."""
     config = Config()
     manager = FunctionManager(_create_context(config))
 
-    def func1(config):
+    async def func1(config):
         return {"success": True}
 
     manager.register("test", "Test function", {}, func1)
@@ -79,7 +79,7 @@ def test_register_duplicate_function():
         manager.register("test", "Another test", {}, func1)
 
 
-def test_get_schemas():
+async def test_get_schemas():
     """Test getting function schemas."""
     manager = FunctionManager(_create_context())
 
@@ -98,12 +98,12 @@ def test_get_schemas():
     assert "properties" in read_schema["parameters"]
 
 
-def test_execute_function():
+async def test_execute_function():
     """Test executing a function."""
     config = Config()
     manager = FunctionManager(_create_context(config))
 
-    def test_func(config, value: str) -> dict:
+    async def test_func(config, value: str) -> dict:
         return {
             "success": True,
             "echo": value,
@@ -116,19 +116,19 @@ def test_execute_function():
         test_func,
     )
 
-    result = manager.execute("echo", {"value": "hello"})
+    result = await manager.execute("echo", {"value": "hello"})
 
     assert result["success"] is True
     assert result["echo"] == "hello"
 
 
-def test_execute_function_truncates_large_result_debug_log(caplog):
+async def test_execute_function_truncates_large_result_debug_log(caplog):
     """Test that debug logs truncate large function results without changing returns."""
     config = Config()
     manager = FunctionManager(_create_context(config))
     large_content = ("x" * 2500) + "SECRET_TAIL"
 
-    def test_func(config) -> dict:
+    async def test_func(config) -> dict:
         return {
             "success": True,
             "content": large_content,
@@ -137,7 +137,7 @@ def test_execute_function_truncates_large_result_debug_log(caplog):
     manager.register("large_result", "Large result", {}, test_func)
 
     caplog.set_level(logging.DEBUG, logger="alphaseek.functions.manager")
-    result = manager.execute("large_result", {})
+    result = await manager.execute("large_result", {})
 
     assert result["success"] is True
     assert result["content"].endswith("SECRET_TAIL")
@@ -152,40 +152,40 @@ def test_execute_function_truncates_large_result_debug_log(caplog):
     assert "[truncated " in result_logs[-1]
 
 
-def test_execute_nonexistent_function():
+async def test_execute_nonexistent_function():
     """Test executing nonexistent function returns error."""
     config = Config()
     manager = FunctionManager(_create_context(config))
 
-    result = manager.execute("nonexistent", {})
+    result = await manager.execute("nonexistent", {})
 
     assert result["success"] is False
     assert "not found" in result["error"].lower()
 
 
-def test_execute_function_with_exception():
+async def test_execute_function_with_exception():
     """Test that function exceptions are caught and returned as errors."""
     config = Config()
     manager = FunctionManager(_create_context(config))
 
-    def failing_func(config):
+    async def failing_func(config):
         raise RuntimeError("Test error")
 
     manager.register("fail", "Failing function", {}, failing_func)
 
-    result = manager.execute("fail", {})
+    result = await manager.execute("fail", {})
 
     assert result["success"] is False
     assert "error" in result
     assert "Test error" in result["error"]
 
 
-def test_execute_function_missing_required_argument():
+async def test_execute_function_missing_required_argument():
     """Test that missing required arguments produce clear error messages."""
     config = Config()
     manager = FunctionManager(_create_context(config))
 
-    def func_with_required(config, required_arg: str, optional_arg: str = "default") -> dict:
+    async def func_with_required(config, required_arg: str, optional_arg: str = "default") -> dict:
         return {"success": True, "value": required_arg}
 
     manager.register(
@@ -203,14 +203,14 @@ def test_execute_function_missing_required_argument():
     )
 
     # Call without required argument
-    result = manager.execute("test_func", {})
+    result = await manager.execute("test_func", {})
 
     assert result["success"] is False
     assert "missing" in result["error"].lower()
     assert "required_arg" in result["error"]
 
 
-def test_list_functions():
+async def test_list_functions():
     """Test listing all functions."""
     manager = FunctionManager(_create_context())
 
@@ -222,7 +222,7 @@ def test_list_functions():
     assert "write_file" in functions
 
 
-def test_has_function():
+async def test_has_function():
     """Test checking if function exists."""
     manager = FunctionManager(_create_context())
 
@@ -231,7 +231,7 @@ def test_has_function():
     assert manager.has_function("nonexistent") is False
 
 
-def test_get_function_info():
+async def test_get_function_info():
     """Test getting function information."""
     manager = FunctionManager(_create_context())
 

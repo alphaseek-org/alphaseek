@@ -236,11 +236,11 @@ def resolve_token(context: AgentSessionContext, token_name: str | None) -> Token
     return token_registry.get(token_name)
 
 
-def list_tokens(context: AgentSessionContext) -> dict[str, Any]:
+async def list_tokens(context: AgentSessionContext) -> dict[str, Any]:
     """List available authentication tokens.
 
     Returns token names and descriptions only — secret values are never exposed.
-    Use the token name with http_get/http_post/http_put/http_delete.
+    Use the token name with HTTP API tools such as http_post/http_put/http_delete.
 
     Args:
         context: AgentSessionContext with config (contains token registry)

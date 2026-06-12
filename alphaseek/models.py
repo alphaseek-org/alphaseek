@@ -20,13 +20,9 @@ DEFAULT_MODEL_TAG = "default"
 # Default system prompt for providers without explicit instructions
 DEFAULT_SYSTEM_PROMPT = """You are a helpful AI assistant.
 
-IMPORTANT - DISTRIBUTED EXECUTION:
-You are running on Alphaseek, which depends on Flame (https://github.com/xflops/flame) for remote agent execution. Key implications:
-- Your code runs on remote Flame executors, not locally
-- Session data is persisted via Flame's distributed object cache
-- Files cloned or created by one agent are NOT accessible to other remote agents (they run on different machines)
-- When spawning remote agents via `assign_tasks`, pass content as strings, not file paths
-- If a remote agent needs repo access, have IT call `github_clone` directly"""
+IMPORTANT - EXECUTION MODEL:
+You are running locally inside Alphaseek. Team delegation also runs locally.
+Flame is available only behind specific execution and storage integrations."""
 
 
 @dataclass
@@ -161,28 +157,28 @@ class ProviderConfig:
 class AgentSessionContext:
     """Context for agent session execution.
 
-    Bundles session-related context needed for remote agent execution
-    and function calls (e.g., assign_tasks).
+    Bundles session-related context needed for local agent execution and function
+    calls (e.g., assign_tasks).
 
-    For autoscaled services, large objects (config) are stored once in Flame cache
-    and only the ObjectRef is passed per invocation to avoid duplicate put_object calls.
+    Some bridges may provide Flame ObjectRefs for cached messages or config, but
+    agent execution itself stays local.
 
     Attributes:
         session_id: Alphaseek session ID for tracking conversation
         messages_ref: Optional ObjectRef for loading messages from Flame cache
-        config_ref: Optional ObjectRef for loading config from Flame cache (preferred for remote)
-        config: Optional Config instance for local access (not serialized for remote)
-        skill_manager: Optional SkillManager instance (recreated on remote from config)
-        team_manager: Optional TeamManager instance (recreated on remote from config)
+        config_ref: Optional ObjectRef for loading config from Flame cache
+        config: Optional Config instance for local access
+        skill_manager: Optional SkillManager instance
+        team_manager: Optional TeamManager instance
         model_config: Optional ModelConfig for specifying which model to use
     """
 
     session_id: str | None = None
     messages_ref: Any = None  # ObjectRef from Flame (optional import)
-    config_ref: Any = None  # ObjectRef for config (preferred for remote execution)
-    config: Any = None  # Config instance for local use (not passed to remote)
-    skill_manager: Any = None  # SkillManager instance (recreated on remote)
-    team_manager: Any = None  # TeamManager instance (recreated on remote)
+    config_ref: Any = None  # ObjectRef for config
+    config: Any = None  # Config instance for local use
+    skill_manager: Any = None  # SkillManager instance
+    team_manager: Any = None  # TeamManager instance
     model_config: Any = None  # ModelConfig for specifying the model (optional)
 
     _cached_config: Any = field(default=None, repr=False, compare=False)

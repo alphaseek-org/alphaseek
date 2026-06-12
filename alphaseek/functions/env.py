@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def get_env(
+async def get_env(
     context: AgentSessionContext,
     name: str,
     default: str | None = None,

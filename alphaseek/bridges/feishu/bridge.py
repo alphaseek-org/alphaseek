@@ -5,6 +5,7 @@ This module provides the FeishuBridge which connects Alphaseek to Feishu
 with WebSocket long connection.
 """
 
+import asyncio
 import json
 import logging
 import threading
@@ -366,12 +367,7 @@ Rules:
                 self.alphaseek_config, session_id=session.id, messages_ref=messages_ref
             )
 
-            response_parts = []
-            for _choice_index, content_chunk, _is_complete in executor.send_message(
-                message.content
-            ):
-                if content_chunk:
-                    response_parts.append(content_chunk)
+            response_parts = asyncio.run(self._collect_executor_response(executor, message.content))
 
             response = "".join(response_parts)
 
@@ -409,6 +405,17 @@ Rules:
             self.logger.error(f"Error processing message: {e}", exc_info=True)
             self.stats.errors += 1
             raise
+
+    async def _collect_executor_response(
+        self,
+        executor: AgentExecutor,
+        content: str,
+    ) -> list[str]:
+        response_parts: list[str] = []
+        async for _choice_index, content_chunk, _is_complete in executor.send_message(content):
+            if content_chunk:
+                response_parts.append(content_chunk)
+        return response_parts
 
     def load_state(self) -> BridgeState:
         """Load bridge state from disk."""

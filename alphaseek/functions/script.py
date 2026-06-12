@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -14,7 +13,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def run_script(
+async def run_script(
     context: AgentSessionContext,
     code: str,
     input: str | None = None,
@@ -25,7 +24,7 @@ def run_script(
     process exit code or stderr through its ScriptOutput schema.
     """
     sandbox = Sandbox(ssn_id=getattr(context, "session_id", None))
-    result = asyncio.run(sandbox.run(code, input=input, timeout=600))
+    result = await sandbox.run(code, input=input, timeout=600)
 
     if result["status"] == 0:
         return {

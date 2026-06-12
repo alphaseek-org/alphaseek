@@ -1,6 +1,6 @@
 # Token Registry for Authenticated Requests
 
-This document describes the design for a centralized token management system that enables secure, automatic authentication for HTTP requests and CLI commands in distributed Alphaseek agents.
+This document describes the design for a centralized token management system that enables secure, automatic authentication for HTTP requests and tool calls in local Alphaseek agents.
 
 ---
 
@@ -8,13 +8,13 @@ This document describes the design for a centralized token management system tha
 
 **Background:**
 
-Alphaseek uses Flame to execute agents remotely on worker nodes. When these agents need to interact with authenticated APIs (Gitea, GitHub, etc.), they currently lack access to the necessary credentials because:
+Alphaseek agents run locally, but they still need to interact with authenticated APIs (Gitea, GitHub, etc.) without exposing raw credentials to the LLM. Historically these credentials could be trapped in bridge-specific configuration because:
 
-1. **Environment variables are not forwarded** — Worker nodes don't have access to `GITEA_TOKEN`, `GITHUB_TOKEN`, etc.
-2. **Generic HTTP functions have no auth** — `http_post`, `http_get` make raw requests without authentication
-3. **Bridge credentials stay on the bridge** — The `GiteaBridge` has the token but remote agents don't
+1. **Environment variables are not exposed directly** — Agents should not see raw `GITEA_TOKEN`, `GITHUB_TOKEN`, etc.
+2. **Generic HTTP API functions have no auth** — `http_post`, `http_put`, and `http_delete` make raw requests without authentication
+3. **Bridge credentials stay on the bridge** — The `GiteaBridge` has the token but tool functions need a safe lookup path
 
-This results in 401 Unauthorized errors when remote agents attempt API calls:
+This results in 401 Unauthorized errors when agents attempt API calls:
 
 ```
 http_post({'url': 'http://gitea:3000/api/v1/.../comments', ...})
@@ -22,16 +22,16 @@ http_post({'url': 'http://gitea:3000/api/v1/.../comments', ...})
 ```
 
 **Target:**
-1. Enable remote agents to make authenticated HTTP requests without exposing secrets to the LLM
-2. Enable remote agents to run authenticated CLI commands (git, gh) without exposing secrets to the LLM
+1. Enable agents to make authenticated HTTP requests without exposing secrets to the LLM
+2. Enable tools to use authenticated credentials without exposing secrets to the LLM
 3. Provide a secure, discoverable mechanism for LLMs to use available tokens
 4. Support multiple authentication patterns (HTTP headers, query params, environment variables)
 5. Maintain backward compatibility with existing function signatures
 
 **Success Criteria:**
 
-- Remote agents can successfully authenticate with Gitea/GitHub APIs via HTTP
-- Remote agents can successfully run authenticated git commands
+- Agents can successfully authenticate with Gitea/GitHub APIs via HTTP
+- Tool integrations can use authenticated credentials
 - LLM never sees actual token values (only names and descriptions)
 - Existing `http_xxx` and `run_cmd` functions continue to work without breaking changes
 - Token injection is automatic based on `token_name` parameter
@@ -80,7 +80,7 @@ def list_tokens(config: Config) -> dict:
     """List available authentication tokens.
     
     Returns token names and descriptions only — secret values are never exposed.
-    Use the token name with http_get/http_post/http_put/http_delete.
+    Use the token name with HTTP API tools such as http_post/http_put/http_delete.
     
     Returns:
         {
@@ -100,39 +100,11 @@ def list_tokens(config: Config) -> dict:
     """
 ```
 
-#### Updated HTTP Functions
+#### Updated HTTP API Functions
 
-All HTTP functions gain an optional `token_name` parameter:
+Registered HTTP API functions gain an optional `token_name` parameter:
 
 ```python
-def http_get(
-    config: Config,
-    url: str,
-    headers: dict[str, str] | None = None,
-    timeout: int | None = None,
-    token_name: str | None = None,  # NEW
-) -> dict[str, Any]:
-    """Make HTTP GET request with optional token-based authentication.
-    
-    Args:
-        url: Request URL
-        headers: Optional request headers (token auth is merged, not replaced)
-        timeout: Request timeout in seconds
-        token_name: If provided, automatically inject authentication from 
-                   token registry. Use list_tokens() to see available tokens.
-    
-    Returns:
-        {"success": True, "status_code": int, "headers": dict, "body": str|dict}
-        or {"success": False, "error": str}
-    
-    Example:
-        >>> # Without auth
-        >>> result = http_get(config, "https://api.example.com/public")
-        
-        >>> # With auth
-        >>> result = http_get(config, "https://api.github.com/user", token_name="github")
-    """
-
 def http_post(
     config: Config,
     url: str,
@@ -245,7 +217,7 @@ def run_cmd(
 | Shell Functions | `run_cmd` extended with `token_name` parameter |
 | Bridge Configs | Source of token extraction |
 | FunctionManager | Registers new `list_tokens` function |
-| RemoteAgent | Carries token registry to workers |
+| AgentExecutor | Populates token registry in local session context |
 | Config | Gains `_token_registry` field |
 
 **Updates Required:**
@@ -273,20 +245,13 @@ def run_cmd(
 │                         Alphaseek Bridge Host                         │
 │                                                                      │
 │  ┌──────────────┐     ┌─────────────────┐     ┌─────────────────┐  │
-│  │ Environment  │────▶│  bridge_configs │────▶│ _RemoteAgent    │  │
+│  │ Environment  │────▶│  bridge_configs │────▶│ AgentExecutor   │  │
 │  │ GITEA_TOKEN  │     │  gitea_token    │     │   Config        │  │
 │  │ GITHUB_TOKEN │     │  github_token   │     │   + tokens[]    │  │
 │  └──────────────┘     └─────────────────┘     └────────┬────────┘  │
 │                                                         │           │
-└─────────────────────────────────────────────────────────┼───────────┘
-                                                          │
-                              cloudpickle serialization   │
-                                                          ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                         Flame Worker Node                            │
-│                                                                      │
 │  ┌─────────────────┐     ┌─────────────────┐     ┌──────────────┐  │
-│  │ _RemoteAgent    │────▶│ Config          │────▶│ FunctionMgr  │  │
+│  │ Local Agent     │────▶│ Config          │────▶│ FunctionMgr  │  │
 │  │   tokens[]      │     │ _token_registry │     │ http_xxx()   │  │
 │  └─────────────────┘     └─────────────────┘     └──────────────┘  │
 │                                                         │           │
@@ -442,7 +407,7 @@ def list_tokens(config: Config) -> dict[str, Any]:
     """List available authentication tokens.
     
     Returns token names and descriptions only — secret values are never exposed.
-    Use the token name with http_get/http_post/http_put/http_delete.
+    Use the token name with HTTP API tools such as http_post/http_put/http_delete.
     
     Args:
         config: Alphaseek configuration (contains token registry)
@@ -600,11 +565,10 @@ def run_cmd(
 
 2. **AgentExecutor Creation:**
    - Calls `extract_tokens_from_bridge_configs(config.get_bridge_configs())`
-   - Stores tokens in `_RemoteAgentConfig.tokens`
+   - Stores tokens in `config._token_registry`
 
-3. **Remote Execution:**
-   - `_RemoteAgent` receives config with tokens via cloudpickle
-   - `to_config()` populates `config._token_registry`
+3. **Local Execution:**
+   - `AgentExecutor` passes the config through `AgentSessionContext`
    - `FunctionManager` receives config with registry
 
 4. **LLM Function Call (HTTP):**
@@ -630,7 +594,7 @@ def run_cmd(
 - No runtime overhead for requests without `token_name`
 
 **Security:**
-- Tokens transmitted via cloudpickle (same as other config)
+- Tokens carried in local session context (same as other config)
 - No logging of token values
 - Memory-only storage (tokens not persisted to disk by workers)
 - GIT_ASKPASS script:
@@ -648,9 +612,9 @@ def run_cmd(
 
 ## 4. Use Cases
 
-### Use Case 1: Remote Agent Posts Gitea Comment
+### Use Case 1: Agent Posts Gitea Comment
 
-**Description:** A remote agent running on a Flame worker needs to post a comment to a Gitea issue.
+**Description:** An agent needs to post a comment to a Gitea issue.
 
 **Workflow:**
 
@@ -670,8 +634,8 @@ def run_cmd(
 
 **Expected Outcome:** Comment posted successfully, no 401 error.
 
-### Use Case 2: Remote Agent Pushes Git Changes
-**Description:** A remote agent needs to push code changes to a GitHub repository.
+### Use Case 2: Agent Pushes Git Changes
+**Description:** An agent needs to push code changes to a GitHub repository.
 
 **Workflow:**
 1. LLM receives task to implement a feature and push changes
@@ -701,9 +665,9 @@ def run_cmd(
 7. Push completes, askpass script is deleted
 **Expected Outcome:** Push succeeds, no authentication prompt or failure.
 
-### Use Case 3: Remote Agent Creates PR via HTTP API
+### Use Case 3: Agent Creates PR via HTTP API
 
-**Description:** A remote agent uses the GitHub/Gitea REST API to create a pull request.
+**Description:** An agent uses the GitHub/Gitea REST API to create a pull request.
 
 **Workflow:**
 1. LLM creates and pushes a feature branch:
@@ -732,7 +696,7 @@ def run_cmd(
 
 ### Use Case 4: Gitea PR via HTTP API
 
-**Description:** A remote agent creates a PR on a Gitea instance.
+**Description:** An agent creates a PR on a Gitea instance.
 
 **Workflow:**
 
@@ -762,16 +726,16 @@ def run_cmd(
 
 **Workflow:**
 
-1. LLM calls external weather API (no auth needed):
+1. LLM crawls external weather page content (no auth needed):
    ```python
-   http_get(url="https://api.weather.com/current?city=SF")
+   web_crawl(urls=["https://weather.example.com/current?city=SF"])
    ```
 2. LLM calls Gitea API (auth needed):
    ```python
    http_post(url="http://gitea:3000/api/v1/.../comments", json_body={...}, token_name="gitea")
    ```
 
-**Expected Outcome:** Both requests succeed. First has no auth header, second has Gitea token.
+**Expected Outcome:** The page crawl returns content without auth, and the API request uses the Gitea token.
 
 ### Use Case 6: Token Not Found Error
 
@@ -794,21 +758,6 @@ def run_cmd(
 
 **Expected Outcome:** Clear error message helps LLM self-correct.
 
-### Use Case 7: Backward Compatibility
-
-**Description:** Existing code without `token_name` continues to work.
-
-**Workflow:**
-
-1. Existing code calls:
-   ```python
-   http_get(url="https://api.example.com/public")
-   ```
-2. No `token_name` provided, no auth injected
-3. Request proceeds as before
-
-**Expected Outcome:** No breaking changes, existing integrations unaffected.
-
 ---
 
 ## 5. References
@@ -816,14 +765,14 @@ def run_cmd(
 **Related Documents:**
 
 - [Function Calling in Alphaseek](./function-calling.md) — Core function system design
-- [Flame Runtime Integration](../flame-runtime.md) — Distributed execution architecture
+- [Flame Runtime Integration](../flame-runtime.md) — Flame-backed tools and storage
 - [GitHub Bridge](../github_bridge.md) — Bridge pattern and token usage
 
 **Implementation References:**
 
 - `alphaseek/functions/http.py` — HTTP function implementations
 - `alphaseek/functions/manager.py` — FunctionManager registration
-- `alphaseek/agent/executor.py` — RemoteAgent and token transport
+- `alphaseek/agent/executor.py` — AgentExecutor token registry setup
 - `alphaseek/bridges/gitea/bridge.py` — Gitea bridge config source
 
 **External References:**

@@ -286,23 +286,22 @@ class TeamManager:
         except FileNotFoundError as e:
             raise TeamManagerError(f"Failed to load introduction for '{name}': {e}") from e
 
-    def assign_tasks(
+    async def assign_tasks(
         self,
         ssn: str,
         assignments: list[dict[str, str]],
-        messages_ref: Any,
+        messages_ref: Any | None = None,
     ) -> list[dict[str, Any]]:
-        """Assign multiple tasks to team members for parallel execution.
+        """Assign multiple tasks to team members for sequential execution.
 
-        Executes all tasks concurrently using Flame's distributed runtime.
-        Each task runs on a separate worker, enabling true parallel execution.
+        Executes all tasks sequentially using the local agent executor.
 
         Args:
             ssn: Session ID to execute tasks within
             assignments: List of task assignments, each with:
                 - name: Member ID/name (e.g., 'k82cn', 'alice')
                 - task: Task description to execute
-            messages_ref: ObjectRef for loading messages from Flame cache (required)
+            messages_ref: Optional ObjectRef for loading cached session messages
 
         Returns:
             List of results in the same order as assignments, each with:
@@ -312,16 +311,15 @@ class TeamManager:
                 - error: Error message (if ok=False)
 
         Raises:
-            TeamManagerError: If messages_ref is missing or no assignments provided
+            TeamManagerError: If no assignments are provided or a member is invalid
 
         Example:
-            >>> results = team_manager.assign_tasks(
+            >>> results = await team_manager.assign_tasks(
             ...     ssn="session-123",
             ...     assignments=[
             ...         {"name": "alice", "task": "Review the architecture"},
             ...         {"name": "bob", "task": "Write unit tests"},
             ...     ],
-            ...     messages_ref=messages_ref,
             ... )
             >>> for r in results:
             ...     if r["ok"]:
@@ -329,12 +327,6 @@ class TeamManager:
         """
         from alphaseek.agent import AgentExecutor
         from alphaseek.config import Config
-
-        if messages_ref is None:
-            raise TeamManagerError(
-                "messages_ref is required for assign_tasks. "
-                "This is needed to load conversation history from Flame cache."
-            )
 
         if not assignments:
             raise TeamManagerError("No assignments provided for assign_tasks")
@@ -350,56 +342,39 @@ class TeamManager:
             config = Config.load()
 
         logger.info(
-            f"[TEAM-MANAGER] Assigning {len(assignments)} tasks in parallel (session: {ssn})"
+            f"[TEAM-MANAGER] Assigning {len(assignments)} tasks sequentially (session: {ssn})"
         )
 
-        from datetime import datetime
-
-        from alphaseek.models import Message
-
-        futures: list[tuple[str, Any, Any]] = []
+        results: list[dict[str, Any]] = []
         for assignment in assignments:
             name = assignment["name"]
             task = assignment["task"]
 
-            logger.debug(f"[TEAM-MANAGER] Firing async task for {name}: {task[:50]}...")
+            logger.debug(f"[TEAM-MANAGER] Executing task for {name}: {task[:50]}...")
 
+            executor = None
             try:
                 executor = AgentExecutor(
                     config,
                     session_id=ssn,
                     messages_ref=messages_ref,
                 )
-                user_msg = Message(role="user", content=task, timestamp=datetime.now())
-                future = executor._agent_service.chat_async([user_msg], member=name)
-                futures.append((name, future, executor))
+                response_parts: list[str] = []
+                async for _choice_idx, chunk, _is_complete in executor.send_message(
+                    task,
+                    member=name,
+                ):
+                    if chunk:
+                        response_parts.append(chunk)
 
-            except Exception as e:
-                logger.error(f"[TEAM-MANAGER] Failed to create task for {name}: {e}")
-                futures.append((name, e, None))
-
-        results: list[dict[str, Any]] = []
-        for name, future, executor in futures:
-            if isinstance(future, Exception):
-                results.append(
-                    {
-                        "ok": False,
-                        "name": name,
-                        "result": None,
-                        "error": f"Failed to create task: {future}",
-                    }
-                )
-                continue
-
-            try:
-                raw_result = future.get()
-                if raw_result is None:
+                raw_result = "".join(response_parts).strip()
+                if not raw_result:
                     results.append(
                         {
                             "ok": False,
                             "name": name,
                             "result": None,
-                            "error": "Remote agent execution returned None",
+                            "error": "Agent execution returned empty response",
                         }
                     )
                 else:
@@ -431,9 +406,7 @@ class TeamManager:
                     executor.close()
 
         successful = sum(1 for r in results if r["ok"])
-        logger.info(
-            f"[TEAM-MANAGER] Parallel execution complete: {successful}/{len(results)} succeeded"
-        )
+        logger.info(f"[TEAM-MANAGER] Execution complete: {successful}/{len(results)} succeeded")
 
         return results
 
@@ -483,14 +456,14 @@ class TeamManager:
 
         context_parts.extend(
             [
-                "### Team Functions",
-                "Use `intro_member(name)` to get full member profile (includes role spec).",
-                "Use `assign_tasks(assignments)` to delegate work to team members.",
+                "### Team Capabilities",
+                "Use the member-profile capability to get a full member profile, including role specification.",
+                "Use the team-delegation capability to delegate work to team members.",
                 "",
                 "### Team Communication (CRITICAL)",
-                "**ALWAYS use `assign_tasks()` to communicate with team members.**",
+                "**ALWAYS use the team-delegation capability to communicate with team members.**",
                 "DO NOT create providers or call LLM APIs directly for team communication.",
-                "Each team member operates in their own execution context via `assign_tasks()`.",
+                "Each team member operates in their own local execution context.",
                 "",
             ]
         )
@@ -628,9 +601,9 @@ class TeamManager:
             [
                 "",
                 "### Task Assignment Rules",
-                "- Use `assign_tasks(assignments)` to delegate work",
+                "- Use the team-delegation capability to delegate work",
                 "- TPM drives both issue AND PR lifecycle",
-                "- Load your role spec via `intro_member(name)` for workflow details",
+                "- Load your role specification through the member-profile capability for workflow details",
                 "",
                 "### ⚠️ Team Member Privacy (CRITICAL)",
                 "When posting comments:",
