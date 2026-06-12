@@ -165,21 +165,37 @@ def web_search(
 
 CRAWL_BATCH_SIZE = 10
 CRAWL_SCRIPT_TEMPLATE = """# /// script
-# dependencies = ["httpx"]
+# dependencies = ["httpx", "markitdown"]
 # ///
 import asyncio
 import json
+import io
 import httpx
+from markitdown import MarkItDown
 
 URLS = {urls_json}
+md_converter = MarkItDown(enable_plugins=False)
+
+def html_to_markdown(html_content: str) -> str:
+    try:
+        result = md_converter.convert_stream(io.BytesIO(html_content.encode("utf-8")), file_extension=".html")
+        return result.text_content[:50000] if result.text_content else ""
+    except Exception:
+        return html_content[:50000]
 
 async def fetch_url(client: httpx.AsyncClient, url: str) -> dict:
     try:
         response = await client.get(url, timeout=30.0, follow_redirects=True)
+        content_type = response.headers.get("content-type", "")
+        raw_content = response.text
+        if "text/html" in content_type:
+            content = html_to_markdown(raw_content)
+        else:
+            content = raw_content[:50000]
         return {{
             "url": url,
             "status": response.status_code,
-            "content": response.text[:50000],
+            "content": content,
             "success": True,
         }}
     except Exception as e:

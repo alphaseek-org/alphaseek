@@ -65,8 +65,18 @@ class TestWebSearch:
         mock_ddgs.text.return_value = mock_results
 
         crawl_output = [
-            {"url": "https://example.com", "status": 200, "content": "<html>Content1</html>", "success": True},
-            {"url": "https://test.com", "status": 200, "content": "<html>Content2</html>", "success": True},
+            {
+                "url": "https://example.com",
+                "status": 200,
+                "content": "<html>Content1</html>",
+                "success": True,
+            },
+            {
+                "url": "https://test.com",
+                "status": 200,
+                "content": "<html>Content2</html>",
+                "success": True,
+            },
         ]
 
         async def mock_run(code, input=None, timeout=600):
