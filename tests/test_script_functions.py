@@ -23,11 +23,11 @@ def _context(session_id: str | None = None) -> AgentSessionContext:
 class TestGetEnv:
     """Test cases for get_env function."""
 
-    def test_get_env_found(self):
+    async def test_get_env_found(self):
         """Test retrieving existing environment variable."""
         os.environ["TEST_VAR_EXISTS"] = "test_value_123"
 
-        result = get_env(_context(), "TEST_VAR_EXISTS")
+        result = await get_env(_context(), "TEST_VAR_EXISTS")
 
         assert result["success"] is True
         assert result["found"] is True
@@ -36,29 +36,29 @@ class TestGetEnv:
 
         del os.environ["TEST_VAR_EXISTS"]
 
-    def test_get_env_not_found(self):
+    async def test_get_env_not_found(self):
         """Test retrieving non-existent environment variable."""
-        result = get_env(_context(), "NONEXISTENT_VAR_12345")
+        result = await get_env(_context(), "NONEXISTENT_VAR_12345")
 
         assert result["success"] is True
         assert result["found"] is False
         assert result["value"] is None
         assert result["name"] == "NONEXISTENT_VAR_12345"
 
-    def test_get_env_with_default(self):
+    async def test_get_env_with_default(self):
         """Test default value when variable not found."""
-        result = get_env(_context(), "MISSING_VAR_67890", default="default_value")
+        result = await get_env(_context(), "MISSING_VAR_67890", default="default_value")
 
         assert result["success"] is True
         assert result["found"] is False
         assert result["value"] == "default_value"
         assert result["name"] == "MISSING_VAR_67890"
 
-    def test_get_env_empty_string(self):
+    async def test_get_env_empty_string(self):
         """Test variable set to empty string."""
         os.environ["EMPTY_VAR_TEST"] = ""
 
-        result = get_env(_context(), "EMPTY_VAR_TEST")
+        result = await get_env(_context(), "EMPTY_VAR_TEST")
 
         assert result["success"] is True
         assert result["found"] is True
@@ -71,7 +71,7 @@ class TestGetEnv:
 class TestSandbox:
     """Tests for the reusable Flame script sandbox."""
 
-    def test_sandbox_rejects_unsupported_language(self):
+    async def test_sandbox_rejects_unsupported_language(self):
         try:
             Sandbox(language="ruby")
         except ValueError as e:
@@ -86,7 +86,7 @@ class TestSandbox:
         future.result.return_value = json.dumps({"data": list(b"hello\n")}).encode()
         session.run.return_value = future
 
-        with patch("flamepy.core.create_session", return_value=session) as create_session:
+        with patch("flamepy.open_session", return_value=session) as open_session:
             sandbox = Sandbox(ssn_id="sandbox-session", language="python", runtime="3.12")
             result = await sandbox.run("print('hello')", input="stdin text", timeout=30)
             await sandbox.close()
@@ -94,7 +94,11 @@ class TestSandbox:
         assert result["output"] == "hello\n"
         assert result["status"] == 0
         assert result["message"] is None
-        create_session.assert_called_once_with("flmexec", session_id="sandbox-session")
+        open_session.assert_called_once()
+        call_args = open_session.call_args
+        assert call_args.args[0] == "sandbox-session"
+        assert call_args.kwargs["spec"].id == "sandbox-session"
+        assert call_args.kwargs["spec"].application == "flmexec"
         session.close.assert_called_once()
         future.result.assert_called_once_with(timeout=30)
 
@@ -115,21 +119,21 @@ class TestSandbox:
 class TestRunScript:
     """Tests for run_script function."""
 
-    def test_run_script_rejects_empty_code(self):
-        result = run_script(_context(), "")
+    async def test_run_script_rejects_empty_code(self):
+        result = await run_script(_context(), "")
 
         assert result["success"] is False
         assert "No script code" in result["error"]
 
-    def test_run_script_uses_flmexec_session(self):
+    async def test_run_script_uses_flmexec_session(self):
         session = MagicMock()
         session.id = "session-123"
         future = MagicMock()
         future.result.return_value = json.dumps({"data": list(b"hello\n")}).encode()
         session.run.return_value = future
 
-        with patch("flamepy.core.create_session", return_value=session) as create_session:
-            result = run_script(
+        with patch("flamepy.open_session", return_value=session) as open_session:
+            result = await run_script(
                 _context(session_id="session-123"),
                 "print('hello')",
                 input="stdin text",
@@ -137,7 +141,10 @@ class TestRunScript:
 
         assert result["success"] is True
         assert result["output"] == "hello\n"
-        create_session.assert_called_once_with("flmexec", session_id="session-123")
+        call_args = open_session.call_args
+        assert call_args.args[0] == "session-123"
+        assert call_args.kwargs["spec"].id == "session-123"
+        assert call_args.kwargs["spec"].application == "flmexec"
         session.close.assert_not_called()
         future.result.assert_called_once_with(timeout=600)
 
@@ -148,7 +155,7 @@ class TestRunScript:
             "input": list(b"stdin text"),
         }
 
-    def test_run_script_uses_anonymous_session_without_context_session_id(self):
+    async def test_run_script_uses_anonymous_session_without_context_session_id(self):
         session = MagicMock()
         session.id = "generated-session"
         future = MagicMock()
@@ -156,12 +163,12 @@ class TestRunScript:
         session.run.return_value = future
 
         with patch("flamepy.core.create_session", return_value=session) as create_session:
-            result = run_script(_context(), "print(1)")
+            result = await run_script(_context(), "print(1)")
 
         assert result["success"] is True
-        create_session.assert_called_once_with("flmexec", session_id=None)
+        create_session.assert_called_once_with("flmexec")
 
-    def test_run_script_timeout(self):
+    async def test_run_script_timeout(self):
         session = MagicMock()
         session.id = "session-123"
         future = MagicMock()
@@ -169,18 +176,18 @@ class TestRunScript:
         session.run.return_value = future
 
         with patch("flamepy.core.create_session", return_value=session):
-            result = run_script(_context(), "print(1)")
+            result = await run_script(_context(), "print(1)")
 
         assert result["success"] is False
         assert result["error"] is not None
         session.close.assert_not_called()
 
-    def test_run_script_flame_error(self):
+    async def test_run_script_flame_error(self):
         with patch(
             "flamepy.core.create_session",
             side_effect=FlameError(FlameErrorCode.NOT_FOUND, "missing app"),
         ):
-            result = run_script(_context(), "print(1)")
+            result = await run_script(_context(), "print(1)")
 
         assert result["success"] is False
         assert result["error"] is not None
@@ -189,7 +196,7 @@ class TestRunScript:
 class TestRunScriptRegistration:
     """Tests for run_script registration in FunctionManager."""
 
-    def test_run_script_registered_and_run_cmd_removed(self):
+    async def test_run_script_registered_and_run_cmd_removed(self):
         from alphaseek.functions.manager import FunctionManager
 
         manager = FunctionManager(_context())

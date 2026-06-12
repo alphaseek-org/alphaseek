@@ -80,13 +80,25 @@ class Sandbox:
 
     def _ensure_session(self) -> Any:
         if self._session is None:
+            from flamepy import SessionAttributes, open_session
             from flamepy.core import create_session
 
             logger.debug(
-                f"[Sandbox] Creating Flame session for application={DEFAULT_FLMEXEC_APPLICATION}, "
+                f"[Sandbox] Ensuring Flame session for application={DEFAULT_FLMEXEC_APPLICATION}, "
                 f"session_id={self.ssn_id}"
             )
-            self._session = create_session(DEFAULT_FLMEXEC_APPLICATION, session_id=self.ssn_id)
+
+            if self.ssn_id:
+                # Use open_session with spec - idempotent: creates if missing, opens if exists
+                spec = SessionAttributes(
+                    id=self.ssn_id,
+                    application=DEFAULT_FLMEXEC_APPLICATION,
+                )
+                self._session = open_session(self.ssn_id, spec=spec)
+            else:
+                # No session_id provided - let Flame generate a unique one
+                self._session = create_session(DEFAULT_FLMEXEC_APPLICATION)
+
         return self._session
 
     async def run(self, code: str, input: str | None = None, timeout: int = 600) -> dict[str, Any]:
