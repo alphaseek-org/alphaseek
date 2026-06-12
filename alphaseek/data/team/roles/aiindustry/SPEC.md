@@ -1,7 +1,7 @@
 ---
 name: aiindustry
 description: AI Industry Analyst - analyzes AI industry trends with industry lifecycle maturity assessment
-skills: []
+skills: [akshare]
 model_tags:
   - reasoning
   - analysis

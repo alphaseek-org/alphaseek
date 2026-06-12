@@ -1,7 +1,7 @@
 ---
 name: macroeco
 description: Macroeconomics Analyst - analyzes macroeconomic trends and their market implications
-skills: []
+skills: [akshare]
 model_tags:
   - reasoning
   - analysis
