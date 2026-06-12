@@ -670,7 +670,7 @@ CONSTRAINTS: [time, scope, dependencies]
             "parameters": parameters,
             "implementation": implementation,
         }
-        logger.info(f"[FUNCTION-MANAGER] Registered function: {name}")
+        logger.debug(f"[FUNCTION-MANAGER] Registered function: {name}")
 
     def get_schemas(self, format: str = "functions") -> list[dict[str, Any]]:
         """Get function schemas for LLM API.

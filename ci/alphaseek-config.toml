@@ -32,8 +32,8 @@ load_timeout = 30
 
 [logging]
 directory = "/root/.alphaseek/logs"
-level = "WARNING"
-file_level = "DEBUG"
+level = "INFO"
+file_level = "INFO"
 enable_file_logging = true
 max_size_mb = 10
 backup_count = 5

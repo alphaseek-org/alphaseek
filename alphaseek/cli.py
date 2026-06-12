@@ -1143,7 +1143,7 @@ def main() -> int:
         log_dir=config.log_dir,
         log_level=cast(LogLevel, config.log_level),
         file_log_level=cast(LogLevel, config.file_log_level),
-        verbose=args.verbose or _debug_mode_enabled(args),
+        verbose=args.verbose,
         enable_file_logging=config.enable_file_logging,
         max_bytes=config.log_max_size_mb * 1024 * 1024,
         backup_count=config.log_backup_count,

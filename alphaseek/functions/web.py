@@ -5,12 +5,133 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from alphaseek.models import AgentSessionContext
 
 logger = logging.getLogger(__name__)
+
+SEARCH_ENGINE_DOMAINS = frozenset([
+    "google.com",
+    "bing.com",
+    "yahoo.com",
+    "duckduckgo.com",
+    "yandex.com",
+    "yandex.ru",
+    "baidu.com",
+    "startpage.com",
+    "brave.com",
+    "mojeek.com",
+    "grokipedia.com",
+    "search.yahoo.com",
+    "search.brave.com",
+])
+
+
+def _is_search_engine_url(url: str) -> bool:
+    try:
+        from urllib.parse import urlparse
+
+        parsed = urlparse(url)
+        domain = parsed.netloc.lower()
+        for se_domain in SEARCH_ENGINE_DOMAINS:
+            if domain == se_domain or domain.endswith("." + se_domain):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+async def _search_tavily(
+    query: str,
+    max_results: int,
+    api_key: str,
+) -> list[dict[str, Any]]:
+    from tavily import TavilyClient
+
+    logger.info(f"[web_search] Tavily: {query} (max_results={max_results})")
+
+    def search() -> dict[str, Any]:
+        client = TavilyClient(api_key=api_key)
+        return client.search(
+            query=query.strip(),
+            max_results=max_results,
+            include_raw_content=True,
+            search_depth="basic",
+        )
+
+    response = await asyncio.to_thread(search)
+
+    results = response.get("results", [])
+    if not results:
+        logger.warning(f"[web_search] Tavily: no results for: {query}")
+        return []
+
+    logger.info(f"[web_search] Tavily: found {len(results)} results")
+
+    return [
+        {
+            "url": r.get("url", ""),
+            "content": r.get("raw_content") or r.get("content", ""),
+            "status": 200,
+            "message": None,
+        }
+        for r in results
+    ]
+
+
+async def _search_ddgs(
+    context: AgentSessionContext,
+    query: str,
+    max_results: int,
+) -> list[dict[str, Any]]:
+    from ddgs import DDGS
+    from ddgs.exceptions import DDGSException, RatelimitException, TimeoutException
+
+    logger.info(f"[web_search] DDGS fallback: {query} (max_results={max_results})")
+
+    def search_text() -> list[dict[str, Any]]:
+        with DDGS(timeout=15) as ddgs:
+            return list(
+                ddgs.text(
+                    query=query.strip(),
+                    max_results=max_results * 3,
+                    safesearch="moderate",
+                    region="us-en",
+                    backend="google",
+                )
+            )
+
+    try:
+        search_results = await asyncio.to_thread(search_text)
+    except RatelimitException:
+        logger.warning("[web_search] DDGS rate limit exceeded")
+        return []
+    except TimeoutException:
+        logger.warning("[web_search] DDGS timeout")
+        return []
+    except DDGSException as e:
+        logger.warning(f"[web_search] DDGS error: {e}")
+        return []
+
+    if not search_results:
+        logger.warning(f"[web_search] DDGS: no results for: {query}")
+        return []
+
+    urls = [
+        r["href"]
+        for r in search_results
+        if r.get("href") and not _is_search_engine_url(r["href"])
+    ][:max_results]
+
+    if not urls:
+        logger.warning(f"[web_search] DDGS: all {len(search_results)} results filtered")
+        return []
+
+    logger.info(f"[web_search] DDGS: crawling {len(urls)} URLs")
+    return await web_crawl(context, urls)
 
 
 async def web_search(
@@ -20,16 +141,15 @@ async def web_search(
 ) -> list[dict[str, Any]]:
     """Search the web and return page contents.
 
-    Uses DuckDuckGo to find relevant URLs, then crawls the top results
-    and returns the actual page content for analysis.
+    Uses Tavily if TAVILY_API_KEY is set, otherwise falls back to DDGS + crawl.
 
     Args:
         context: Agent session context
         query: Search query string
-        max_results: Maximum number of pages to crawl (default: 5, max: 10)
+        max_results: Maximum number of results (default: 5, max: 10)
 
     Returns:
-        web_crawl result list for discovered URLs.
+        List of search results with url, content, status, and message fields.
     """
     if not query or not query.strip():
         return []
@@ -37,59 +157,26 @@ async def web_search(
     if max_results < 1:
         return []
 
-    # Limit to 10 pages to avoid long execution times
     if max_results > 10:
         max_results = 10
 
+    api_key = os.environ.get("TAVILY_API_KEY")
+
+    if api_key:
+        try:
+            return await _search_tavily(query, max_results, api_key)
+        except ImportError:
+            logger.warning("[web_search] tavily-python not installed, falling back to DDGS")
+        except Exception as e:
+            logger.warning(f"[web_search] Tavily failed: {e}, falling back to DDGS")
+
     try:
-        from ddgs import DDGS
-        from ddgs.exceptions import DDGSException, RatelimitException, TimeoutException
-
-        logger.info(f"[web_search] Searching for: {query} (max_results={max_results})")
-
-        def search_text() -> list[dict[str, Any]]:
-            with DDGS(timeout=10) as ddgs:
-                return list(
-                    ddgs.text(
-                        query=query.strip(),
-                        max_results=max_results,
-                        safesearch="moderate",
-                    )
-                )
-
-        search_results = await asyncio.to_thread(search_text)
-
-        if not search_results:
-            return []
-
-        logger.info(f"[web_search] Found {len(search_results)} results, crawling pages...")
-
-        urls = [r["href"] for r in search_results if r.get("href")]
-
-        if not urls:
-            return []
-
-        return await web_crawl(context, urls)
-
-    except RatelimitException:
-        error = "DuckDuckGo rate limit exceeded. Please wait before searching again."
-        logger.warning(f"[web_search] {error}")
-        return []
-    except TimeoutException:
-        error = "Search request timed out."
-        logger.error(f"[web_search] {error}")
-        return []
-    except DDGSException as e:
-        error = f"Search failed: {e}"
-        logger.error(f"[web_search] {error}")
-        return []
+        return await _search_ddgs(context, query, max_results)
     except ImportError:
-        error = "ddgs library not installed. Install with: pip install ddgs"
-        logger.error(f"[web_search] {error}")
+        logger.error("[web_search] Neither tavily-python nor ddgs installed")
         return []
     except Exception as e:
-        error = f"Search failed: {e}"
-        logger.error(f"[web_search] {error}", exc_info=True)
+        logger.error(f"[web_search] Search failed: {e}", exc_info=True)
         return []
 
 

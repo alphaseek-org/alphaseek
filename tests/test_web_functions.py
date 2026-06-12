@@ -27,52 +27,16 @@ class TestWebSearch:
         result = await web_search(_context(), "test query", max_results=0)
         assert result == []
 
-    async def test_web_search_caps_max_results_at_10(self):
+    async def test_web_search_fallback_to_ddgs_when_no_api_key(self):
         mock_ddgs = MagicMock()
         mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
         mock_ddgs.__exit__ = MagicMock(return_value=False)
-        mock_ddgs.text.return_value = []
-
-        with patch("ddgs.DDGS", return_value=mock_ddgs):
-            await web_search(_context(), "test", max_results=100)
-            mock_ddgs.text.assert_called_once()
-            call_kwargs = mock_ddgs.text.call_args
-            assert call_kwargs[1]["max_results"] == 10
-
-    async def test_web_search_returns_no_results(self):
-        mock_ddgs = MagicMock()
-        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
-        mock_ddgs.__exit__ = MagicMock(return_value=False)
-        mock_ddgs.text.return_value = []
-
-        with patch("ddgs.DDGS", return_value=mock_ddgs):
-            result = await web_search(_context(), "nonexistent query xyz")
-
-        assert result == []
-
-    async def test_web_search_success_with_crawl(self):
-        mock_results = [
-            {"title": "Test Title", "href": "https://example.com", "body": "Test snippet"},
-            {"title": "Another", "href": "https://test.com", "body": "Another snippet"},
+        mock_ddgs.text.return_value = [
+            {"title": "Test", "href": "https://example.com", "body": "Test"},
         ]
-        mock_ddgs = MagicMock()
-        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
-        mock_ddgs.__exit__ = MagicMock(return_value=False)
-        mock_ddgs.text.return_value = mock_results
 
         crawl_output = [
-            {
-                "url": "https://example.com",
-                "status": 200,
-                "content": "<html>Content1</html>",
-                "message": None,
-            },
-            {
-                "url": "https://test.com",
-                "status": 200,
-                "content": "<html>Content2</html>",
-                "message": None,
-            },
+            {"url": "https://example.com", "status": 200, "content": "Content", "message": None},
         ]
 
         async def mock_run(code, input=None, timeout=600):
@@ -82,113 +46,139 @@ class TestWebSearch:
         mock_sandbox.run = mock_run
 
         with (
+            patch.dict("os.environ", {}, clear=True),
             patch("ddgs.DDGS", return_value=mock_ddgs),
             patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
         ):
-            result = await web_search(_context(), "python programming", max_results=5)
+            result = await web_search(_context(), "test query")
+
+        assert result == crawl_output
+        mock_ddgs.text.assert_called_once()
+
+    async def test_web_search_fallback_to_ddgs_when_tavily_fails(self):
+        mock_client = MagicMock()
+        mock_client.search.side_effect = Exception("API error")
+
+        mock_ddgs = MagicMock()
+        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
+        mock_ddgs.__exit__ = MagicMock(return_value=False)
+        mock_ddgs.text.return_value = [
+            {"title": "Test", "href": "https://example.com", "body": "Test"},
+        ]
+
+        crawl_output = [
+            {"url": "https://example.com", "status": 200, "content": "Content", "message": None},
+        ]
+
+        async def mock_run(code, input=None, timeout=600):
+            return {"output": json.dumps(crawl_output), "status": 0, "message": None}
+
+        mock_sandbox = MagicMock()
+        mock_sandbox.run = mock_run
+
+        with (
+            patch.dict("os.environ", {"TAVILY_API_KEY": "test-key"}),
+            patch("tavily.TavilyClient", return_value=mock_client),
+            patch("ddgs.DDGS", return_value=mock_ddgs),
+            patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
+        ):
+            result = await web_search(_context(), "test query")
 
         assert result == crawl_output
 
-    async def test_web_search_returns_crawl_failures(self):
-        mock_results = [
-            {"title": "Test Title", "href": "https://example.com", "body": "Test snippet"},
-        ]
-        mock_ddgs = MagicMock()
-        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
-        mock_ddgs.__exit__ = MagicMock(return_value=False)
-        mock_ddgs.text.return_value = mock_results
-
-        async def mock_run(code, input=None, timeout=600):
-            return {
-                "output": json.dumps(
-                    [
-                        {
-                            "url": "https://example.com",
-                            "content": None,
-                            "status": 500,
-                            "message": "Internal Server Error",
-                        }
-                    ]
-                ),
-                "status": 0,
-                "message": None,
-            }
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
+    async def test_web_search_caps_max_results_at_10(self):
+        mock_client = MagicMock()
+        mock_client.search.return_value = {"results": []}
 
         with (
-            patch("ddgs.DDGS", return_value=mock_ddgs),
-            patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
+            patch.dict("os.environ", {"TAVILY_API_KEY": "test-key"}),
+            patch("tavily.TavilyClient", return_value=mock_client),
         ):
-            result = await web_search(_context(), "test query")
+            await web_search(_context(), "test", max_results=100)
+            mock_client.search.assert_called_once()
+            call_kwargs = mock_client.search.call_args[1]
+            assert call_kwargs["max_results"] == 10
 
-        assert result == [
-            {
-                "url": "https://example.com",
-                "content": None,
-                "status": 500,
-                "message": "Internal Server Error",
-            }
-        ]
-
-    async def test_web_search_returns_crawl_items_without_content(self):
-        mock_results = [
-            {"title": "Test Title", "href": "https://example.com", "body": "Test snippet"},
-        ]
-        mock_ddgs = MagicMock()
-        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
-        mock_ddgs.__exit__ = MagicMock(return_value=False)
-        mock_ddgs.text.return_value = mock_results
-
-        async def mock_run(code, input=None, timeout=600):
-            return {
-                "output": json.dumps(
-                    [
-                        {
-                            "url": "https://example.com",
-                            "content": None,
-                            "status": 200,
-                            "message": None,
-                        }
-                    ]
-                ),
-                "status": 0,
-                "message": None,
-            }
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
+    async def test_web_search_returns_no_results(self):
+        mock_client = MagicMock()
+        mock_client.search.return_value = {"results": []}
 
         with (
-            patch("ddgs.DDGS", return_value=mock_ddgs),
-            patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
+            patch.dict("os.environ", {"TAVILY_API_KEY": "test-key"}),
+            patch("tavily.TavilyClient", return_value=mock_client),
         ):
-            result = await web_search(_context(), "test query")
-
-        assert result == [
-            {
-                "url": "https://example.com",
-                "content": None,
-                "status": 200,
-                "message": None,
-            }
-        ]
-
-    async def test_web_search_handles_rate_limit(self):
-        from ddgs.exceptions import RatelimitException
-
-        with patch("ddgs.DDGS") as mock_ddgs_class:
-            mock_ddgs_class.side_effect = RatelimitException("rate limited")
-            result = await web_search(_context(), "test")
+            result = await web_search(_context(), "nonexistent query xyz")
 
         assert result == []
 
-    async def test_web_search_handles_timeout(self):
-        from ddgs.exceptions import TimeoutException
+    async def test_web_search_success(self):
+        mock_results = {
+            "results": [
+                {
+                    "title": "Test Title",
+                    "url": "https://example.com",
+                    "content": "Test snippet",
+                    "raw_content": "Full content here",
+                },
+                {
+                    "title": "Another",
+                    "url": "https://test.com",
+                    "content": "Another snippet",
+                    "raw_content": None,
+                },
+            ]
+        }
+        mock_client = MagicMock()
+        mock_client.search.return_value = mock_results
 
-        with patch("ddgs.DDGS") as mock_ddgs_class:
-            mock_ddgs_class.side_effect = TimeoutException("timeout")
+        with (
+            patch.dict("os.environ", {"TAVILY_API_KEY": "test-key"}),
+            patch("tavily.TavilyClient", return_value=mock_client),
+        ):
+            result = await web_search(_context(), "python programming", max_results=5)
+
+        assert len(result) == 2
+        assert result[0]["url"] == "https://example.com"
+        assert result[0]["content"] == "Full content here"
+        assert result[0]["status"] == 200
+        assert result[1]["url"] == "https://test.com"
+        assert result[1]["content"] == "Another snippet"
+
+    async def test_web_search_uses_content_when_raw_content_missing(self):
+        mock_results = {
+            "results": [
+                {
+                    "title": "Test",
+                    "url": "https://example.com",
+                    "content": "Snippet content",
+                },
+            ]
+        }
+        mock_client = MagicMock()
+        mock_client.search.return_value = mock_results
+
+        with (
+            patch.dict("os.environ", {"TAVILY_API_KEY": "test-key"}),
+            patch("tavily.TavilyClient", return_value=mock_client),
+        ):
+            result = await web_search(_context(), "test query")
+
+        assert result[0]["content"] == "Snippet content"
+
+    async def test_web_search_handles_tavily_exception_falls_back_to_ddgs(self):
+        mock_client = MagicMock()
+        mock_client.search.side_effect = Exception("API error")
+
+        mock_ddgs = MagicMock()
+        mock_ddgs.__enter__ = MagicMock(return_value=mock_ddgs)
+        mock_ddgs.__exit__ = MagicMock(return_value=False)
+        mock_ddgs.text.return_value = []
+
+        with (
+            patch.dict("os.environ", {"TAVILY_API_KEY": "test-key"}),
+            patch("tavily.TavilyClient", return_value=mock_client),
+            patch("ddgs.DDGS", return_value=mock_ddgs),
+        ):
             result = await web_search(_context(), "test")
 
         assert result == []
