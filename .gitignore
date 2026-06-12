@@ -60,6 +60,10 @@ sessions/
 /gitea/
 
 # Work directory (agent working files)
-/work/*
-!/work/.gitkeep
+/work/
 /tasks/
+
+# Opencode/Sisyphus agent files
+.sisyphus/
+coverage.json
+/1
