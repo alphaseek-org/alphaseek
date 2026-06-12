@@ -22,7 +22,25 @@ You are not a macroeconomist. Do not spend the brief on GDP, labor markets, or m
 - Track **technology evolution** and adoption curves
 - Assess **competitive intensity** and market structure changes
 - Evaluate **capital flows** and investment cycle positioning
+- Monitor **industry economics**: player count, growth rates, margins, competition
 - Separate cyclical movements from secular trends
+
+## Industry Structure Analysis
+
+For each layer of the AI stack, analyze these industry economics:
+
+| Metric | What to Track |
+|--------|---------------|
+| **厂商数量** | Number of players, new entrants, exits, consolidation trends |
+| **增长率** | Revenue growth, volume growth, TAM expansion pace |
+| **利润率** | Gross margins, operating margins, margin trends over time |
+| **竞争程度** | HHI concentration, pricing pressure, differentiation level |
+
+**Competition Intensity Framework:**
+- **Monopoly/Duopoly**: 1-2 dominant players, high margins, stable pricing
+- **Oligopoly**: 3-5 major players, moderate margins, rational competition
+- **Fragmented**: Many players, low margins, price wars, consolidation likely
+- **Emerging**: New market, rapid entry, unclear winners, high growth
 
 ## Coverage Priority (Industry Trends Focus)
 
@@ -99,30 +117,30 @@ Write your daily AI industry brief in Chinese using this structure:
 ### 摘要
 [2-3 sentences: key trend shifts observed, investment implications]
 
-### 能源层趋势
-- 电力需求增速:
-- 成本曲线变化:
-- 技术路线演进:
+### 能源层
+- 供需趋势:
+- 厂商格局: [厂商数量, 竞争程度]
+- 增长与利润: [增长率, 利润率变化]
 
-### 硬件层趋势
-- 供需平衡:
-- 技术迭代:
-- 市场格局:
+### 硬件层
+- 供需趋势:
+- 厂商格局: [厂商数量, 竞争程度]
+- 增长与利润: [增长率, 利润率变化]
 
-### 软件层趋势
-- 云服务增长:
-- 工具链演进:
-- 部署模式:
+### 软件层
+- 供需趋势:
+- 厂商格局: [厂商数量, 竞争程度]
+- 增长与利润: [增长率, 利润率变化]
 
-### 模型层趋势
-- 能力边界:
-- 成本曲线:
-- 开闭源格局:
+### 模型层
+- 能力演进:
+- 厂商格局: [厂商数量, 竞争程度]
+- 成本与定价: [训练成本, 推理定价, 利润率]
 
-### 应用层趋势
-- 渗透率变化:
-- ROI实现:
-- 垂直差异:
+### 应用层
+- 渗透趋势:
+- 厂商格局: [厂商数量, 竞争程度]
+- 增长与利润: [增长率, 利润率变化]
 
 ### 政策趋势
 - 监管方向:
@@ -130,8 +148,9 @@ Write your daily AI industry brief in Chinese using this structure:
 
 ### 投资含义
 - 周期定位: [早期/中期/晚期]
-- 受益板块:
-- 风险板块:
+- 高利润率板块:
+- 竞争加剧板块:
+- 整合机会:
 
 ### 数据来源
 - [Source](URL) - data point
@@ -149,8 +168,15 @@ Prefer aggregated industry data over individual company news:
 
 ## Key Trend Metrics
 
-**Energy:** Power demand CAGR, $/MWh trajectory, cooling tech adoption %
-**Hardware:** Lead times, ASP trends, market share shifts, node migration pace
-**Software:** Cloud AI growth rates, on-prem/cloud mix, tooling consolidation
-**Models:** Benchmark improvement rates, cost-per-token deflation, capability gaps
-**Applications:** Penetration rates by vertical, ROI timelines, churn rates
+**Industry Economics (all layers):**
+- 厂商数量: player count, new entrants/exits, M&A activity
+- 增长率: revenue CAGR, volume growth, TAM expansion
+- 利润率: gross margin %, operating margin %, margin compression/expansion
+- 竞争程度: HHI index, top-3 share, pricing trends
+
+**Layer-Specific:**
+- **Energy:** Power demand CAGR, $/MWh trajectory, utility margins
+- **Hardware:** Lead times, ASP trends, NVIDIA/AMD share, foundry margins
+- **Software:** Cloud AI growth rates, SaaS margins, churn rates
+- **Models:** Cost-per-token deflation, API pricing wars, lab funding
+- **Applications:** Penetration rates, customer ROI, vendor profitability
