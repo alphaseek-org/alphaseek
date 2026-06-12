@@ -13,21 +13,23 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SEARCH_ENGINE_DOMAINS = frozenset([
-    "google.com",
-    "bing.com",
-    "yahoo.com",
-    "duckduckgo.com",
-    "yandex.com",
-    "yandex.ru",
-    "baidu.com",
-    "startpage.com",
-    "brave.com",
-    "mojeek.com",
-    "grokipedia.com",
-    "search.yahoo.com",
-    "search.brave.com",
-])
+SEARCH_ENGINE_DOMAINS = frozenset(
+    [
+        "google.com",
+        "bing.com",
+        "yahoo.com",
+        "duckduckgo.com",
+        "yandex.com",
+        "yandex.ru",
+        "baidu.com",
+        "startpage.com",
+        "brave.com",
+        "mojeek.com",
+        "grokipedia.com",
+        "search.yahoo.com",
+        "search.brave.com",
+    ]
+)
 
 
 def _is_search_engine_url(url: str) -> bool:
@@ -121,9 +123,7 @@ async def _search_ddgs(
         return []
 
     urls = [
-        r["href"]
-        for r in search_results
-        if r.get("href") and not _is_search_engine_url(r["href"])
+        r["href"] for r in search_results if r.get("href") and not _is_search_engine_url(r["href"])
     ][:max_results]
 
     if not urls:
