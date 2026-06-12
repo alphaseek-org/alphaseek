@@ -23,19 +23,43 @@ STYLE = Style(
 
 DEFAULT_MODELS = {
     "openai": [
-        ModelConfig(name="GPT-4o", model="gpt-4o", endpoint="/v1/chat/completions", tags=["default"]),
-        ModelConfig(name="GPT-4 Turbo", model="gpt-4-turbo", endpoint="/v1/chat/completions", tags=["coding"]),
+        ModelConfig(
+            name="GPT-4o", model="gpt-4o", endpoint="/v1/chat/completions", tags=["default"]
+        ),
+        ModelConfig(
+            name="GPT-4 Turbo",
+            model="gpt-4-turbo",
+            endpoint="/v1/chat/completions",
+            tags=["coding"],
+        ),
         ModelConfig(name="o3", model="o3", endpoint="/v1/chat/completions", tags=["reasoning"]),
     ],
     "anthropic": [
-        ModelConfig(name="Claude Sonnet 4", model="claude-sonnet-4-20250514", endpoint="/v1/chat/completions", tags=["default"]),
-        ModelConfig(name="Claude Opus 4", model="claude-opus-4-20250514", endpoint="/v1/chat/completions", tags=["reasoning"]),
+        ModelConfig(
+            name="Claude Sonnet 4",
+            model="claude-sonnet-4-20250514",
+            endpoint="/v1/chat/completions",
+            tags=["default"],
+        ),
+        ModelConfig(
+            name="Claude Opus 4",
+            model="claude-opus-4-20250514",
+            endpoint="/v1/chat/completions",
+            tags=["reasoning"],
+        ),
     ],
     "kimi": [
-        ModelConfig(name="Kimi K2.5", model="kimi-k2.5", endpoint="/v1/chat/completions", tags=["default"]),
+        ModelConfig(
+            name="Kimi K2.5", model="kimi-k2.5", endpoint="/v1/chat/completions", tags=["default"]
+        ),
     ],
     "custom": [
-        ModelConfig(name="Custom Model", model="custom-model", endpoint="/v1/chat/completions", tags=["default"]),
+        ModelConfig(
+            name="Custom Model",
+            model="custom-model",
+            endpoint="/v1/chat/completions",
+            tags=["default"],
+        ),
     ],
 }
 
@@ -68,7 +92,9 @@ def print_summary(config: Config):
     print("=" * cols)
     print()
 
-    models_display = ", ".join(m.name for m in config.model_configs) if config.model_configs else "(not set)"
+    models_display = (
+        ", ".join(m.name for m in config.model_configs) if config.model_configs else "(not set)"
+    )
 
     print(f"  Provider:  {config.provider}")
     print(f"  Models:    {models_display}")

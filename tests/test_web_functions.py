@@ -15,7 +15,6 @@ def _context(session_id: str | None = None) -> AgentSessionContext:
 
 
 class TestWebSearch:
-
     def test_web_search_rejects_empty_query(self):
         result = web_search(_context(), "")
         assert result["success"] is False
@@ -83,7 +82,6 @@ class TestWebSearch:
 
 
 class TestWebCrawl:
-
     def test_web_crawl_rejects_empty_urls(self):
         result = web_crawl(_context(), [])
         assert result["success"] is False
@@ -102,8 +100,18 @@ class TestWebCrawl:
 
     def test_web_crawl_success(self):
         crawl_output = [
-            {"url": "https://example.com", "status": 200, "content": "<html>Test</html>", "success": True},
-            {"url": "https://test.com", "status": 200, "content": "<html>Test2</html>", "success": True},
+            {
+                "url": "https://example.com",
+                "status": 200,
+                "content": "<html>Test</html>",
+                "success": True,
+            },
+            {
+                "url": "https://test.com",
+                "status": 200,
+                "content": "<html>Test2</html>",
+                "success": True,
+            },
         ]
 
         async def mock_run(code, input=None, timeout=600):
@@ -125,8 +133,19 @@ class TestWebCrawl:
 
     def test_web_crawl_partial_failure(self):
         crawl_output = [
-            {"url": "https://example.com", "status": 200, "content": "<html>Test</html>", "success": True},
-            {"url": "https://bad.com", "status": None, "content": None, "success": False, "error": "Connection refused"},
+            {
+                "url": "https://example.com",
+                "status": 200,
+                "content": "<html>Test</html>",
+                "success": True,
+            },
+            {
+                "url": "https://bad.com",
+                "status": None,
+                "content": None,
+                "success": False,
+                "error": "Connection refused",
+            },
         ]
 
         async def mock_run(code, input=None, timeout=600):
@@ -173,7 +192,6 @@ class TestWebCrawl:
 
 
 class TestWebFunctionsRegistration:
-
     def test_web_functions_registered(self):
         from alphaseek.functions.manager import FunctionManager
 

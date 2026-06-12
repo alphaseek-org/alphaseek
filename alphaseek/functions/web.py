@@ -98,7 +98,7 @@ def web_search(
 
 
 CRAWL_BATCH_SIZE = 10
-CRAWL_SCRIPT_TEMPLATE = '''# /// script
+CRAWL_SCRIPT_TEMPLATE = """# /// script
 # dependencies = ["httpx"]
 # ///
 import asyncio
@@ -133,7 +133,7 @@ async def fetch_all(urls: list[str]) -> list[dict]:
 
 results = asyncio.run(fetch_all(URLS))
 print(json.dumps(results))
-'''
+"""
 
 
 def web_crawl(
@@ -178,7 +178,9 @@ def web_crawl(
         result = asyncio.run(sandbox.run(code, timeout=600))
 
         if result["status"] != 0:
-            logger.error(f"[web_crawl] Batch {i // CRAWL_BATCH_SIZE + 1} failed: {result['message']}")
+            logger.error(
+                f"[web_crawl] Batch {i // CRAWL_BATCH_SIZE + 1} failed: {result['message']}"
+            )
             return {
                 "success": False,
                 "error": result["message"],
