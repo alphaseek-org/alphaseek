@@ -308,10 +308,8 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
         provider_name = getattr(config, "provider", "")
         if provider_name == "kimi":
             prompt_parts.append("""
-
 **IMPORTANT FOR TOOL USAGE:**
-- When you need to use a function/tool, call it directly using tool_calls - don't describe what you'll do first
-- Don't say 'Let me check...' or 'I'll fetch...' - just call the tool immediately
+- When you need to use a function/tool, call it directly using tool_calls
 - After getting tool results, provide the final answer to the user
 - NEVER show tool call syntax or internal details to the user""")
 
