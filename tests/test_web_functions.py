@@ -4,7 +4,12 @@ import json
 from unittest.mock import MagicMock, patch
 
 from alphaseek.config import Config
-from alphaseek.functions.web import web_crawl, web_search
+from alphaseek.functions.web import (
+    _extract_links_from_html,
+    _is_search_engine_url,
+    web_crawl,
+    web_search,
+)
 from alphaseek.models import AgentSessionContext
 
 
@@ -12,6 +17,56 @@ def _context(session_id: str | None = None) -> AgentSessionContext:
     config = Config()
     config.filesystem_base_path = "."
     return AgentSessionContext(config=config, session_id=session_id)
+
+
+class TestSearchEngineDetection:
+    def test_detects_google(self):
+        assert _is_search_engine_url("https://google.com/search?q=test")
+        assert _is_search_engine_url("https://www.google.com/search?q=test")
+
+    def test_detects_bing(self):
+        assert _is_search_engine_url("https://bing.com/search?q=test")
+        assert _is_search_engine_url("https://www.bing.com/search?q=test")
+
+    def test_detects_other_engines(self):
+        assert _is_search_engine_url("https://duckduckgo.com/?q=test")
+        assert _is_search_engine_url("https://search.yahoo.com/search?p=test")
+        assert _is_search_engine_url("https://yandex.com/search/?text=test")
+
+    def test_rejects_regular_urls(self):
+        assert not _is_search_engine_url("https://example.com")
+        assert not _is_search_engine_url("https://github.com/search")
+        assert not _is_search_engine_url("https://stackoverflow.com/questions")
+
+
+class TestExtractLinksFromHtml:
+    def test_extracts_absolute_links(self):
+        html = '<a href="https://example.com/page1">Link 1</a><a href="https://test.com/page2">Link 2</a>'
+        links = _extract_links_from_html(html, "https://base.com")
+        assert "https://example.com/page1" in links
+        assert "https://test.com/page2" in links
+
+    def test_resolves_relative_links(self):
+        html = '<a href="/page1">Link 1</a><a href="page2">Link 2</a>'
+        links = _extract_links_from_html(html, "https://example.com/dir/")
+        assert "https://example.com/page1" in links
+        assert "https://example.com/dir/page2" in links
+
+    def test_filters_search_engine_links(self):
+        html = '<a href="https://example.com">Good</a><a href="https://google.com/search?q=test">Bad</a>'
+        links = _extract_links_from_html(html, "https://base.com")
+        assert "https://example.com" in links
+        assert "https://google.com/search?q=test" not in links
+
+    def test_skips_javascript_and_mailto(self):
+        html = '<a href="javascript:void(0)">JS</a><a href="mailto:test@example.com">Email</a><a href="https://example.com">Good</a>'
+        links = _extract_links_from_html(html, "https://base.com")
+        assert links == ["https://example.com"]
+
+    def test_deduplicates_links(self):
+        html = '<a href="https://example.com">Link 1</a><a href="https://example.com">Link 2</a>'
+        links = _extract_links_from_html(html, "https://base.com")
+        assert links == ["https://example.com"]
 
 
 class TestWebSearch:

@@ -46,6 +46,36 @@ def _is_search_engine_url(url: str) -> bool:
         return False
 
 
+def _extract_links_from_html(html: str, base_url: str) -> list[str]:
+    """Extract href links from HTML using BeautifulSoup, filtering out search engine URLs."""
+    from urllib.parse import urljoin, urlparse
+
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        logger.warning("[web_search] beautifulsoup4 not installed, skipping link extraction")
+        return []
+
+    soup = BeautifulSoup(html, "html.parser")
+    links = []
+
+    for anchor in soup.find_all("a", href=True):
+        href = anchor["href"]
+        if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
+            continue
+
+        try:
+            absolute_url = urljoin(base_url, href)
+            parsed = urlparse(absolute_url)
+            if parsed.scheme in ("http", "https") and not _is_search_engine_url(absolute_url):
+                links.append(absolute_url)
+        except ValueError:
+            continue
+
+    seen = set()
+    return [link for link in links if not (link in seen or seen.add(link))]
+
+
 async def _search_tavily(
     query: str,
     max_results: int,
@@ -101,8 +131,6 @@ async def _search_ddgs(
                     query=query.strip(),
                     max_results=max_results * 3,
                     safesearch="moderate",
-                    region="us-en",
-                    backend="google",
                 )
             )
 
@@ -122,16 +150,42 @@ async def _search_ddgs(
         logger.warning(f"[web_search] DDGS: no results for: {query}")
         return []
 
-    urls = [
-        r["href"] for r in search_results if r.get("href") and not _is_search_engine_url(r["href"])
-    ][:max_results]
+    regular_urls = []
+    search_engine_urls = []
+    for r in search_results:
+        href = r.get("href")
+        if not href:
+            continue
+        if _is_search_engine_url(href):
+            search_engine_urls.append(href)
+        else:
+            regular_urls.append(href)
 
-    if not urls:
+    extracted_urls: list[str] = []
+    if search_engine_urls:
+        logger.info(f"[web_search] DDGS: extracting links from {len(search_engine_urls)} search engine URLs")
+        se_results = await web_crawl(context, search_engine_urls[:5])
+        for result in se_results:
+            if result.get("status") == 200 and result.get("content"):
+                links = _extract_links_from_html(result["content"], result["url"])
+                extracted_urls.extend(links[:10])
+
+    all_urls = regular_urls + extracted_urls
+    unique_urls = []
+    seen = set()
+    for url in all_urls:
+        if url not in seen:
+            seen.add(url)
+            unique_urls.append(url)
+
+    urls_to_crawl = unique_urls[:max_results]
+
+    if not urls_to_crawl:
         logger.warning(f"[web_search] DDGS: all {len(search_results)} results filtered")
         return []
 
-    logger.info(f"[web_search] DDGS: crawling {len(urls)} URLs")
-    return await web_crawl(context, urls)
+    logger.info(f"[web_search] DDGS: crawling {len(urls_to_crawl)} URLs")
+    return await web_crawl(context, urls_to_crawl)
 
 
 async def web_search(
