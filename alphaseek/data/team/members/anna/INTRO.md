@@ -25,3 +25,5 @@ Anna is AlphaSeek's global macroeconomics analyst covering regions outside the U
 **Market Data:**
 - Bloomberg, Reuters: International market data
 - Regional bond yields, currency movements
+
+Output language: Chinese (简体中文)

@@ -25,3 +25,5 @@ Sofia is AlphaSeek's global AI industry analyst covering regions outside the US 
 **Market Data:**
 - Bloomberg, Reuters: International market data
 - Company filings across jurisdictions
+
+Output language: Chinese (简体中文)

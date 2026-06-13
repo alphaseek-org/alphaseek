@@ -25,3 +25,5 @@ Michael is AlphaSeek's US-focused macroeconomics analyst. He follows the `macroe
 **Market Data:**
 - Bloomberg, Reuters: Market data
 - Treasury yields, credit spreads
+
+Output language: Chinese (简体中文)
