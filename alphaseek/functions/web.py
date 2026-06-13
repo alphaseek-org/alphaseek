@@ -220,23 +220,47 @@ async def web_search(
         max_results = 10
 
     api_key = os.environ.get("TAVILY_API_KEY")
+    results: list[dict[str, Any]] = []
 
     if api_key:
         try:
-            return await _search_tavily(query, max_results, api_key)
+            results = await _search_tavily(query, max_results, api_key)
+            _write_debug_output(query, results)
+            return results
         except ImportError:
             logger.warning("[web_search] tavily-python not installed, falling back to DDGS")
         except Exception as e:
             logger.warning(f"[web_search] Tavily failed: {e}, falling back to DDGS")
 
     try:
-        return await _search_ddgs(context, query, max_results)
+        results = await _search_ddgs(context, query, max_results)
     except ImportError:
         logger.error("[web_search] Neither tavily-python nor ddgs installed")
-        return []
     except Exception as e:
         logger.error(f"[web_search] Search failed: {e}", exc_info=True)
-        return []
+
+    _write_debug_output(query, results)
+    return results
+
+
+def _write_debug_output(query: str, results: list[dict[str, Any]]) -> None:
+    import tempfile
+    from datetime import datetime
+
+    debug_dir = os.path.join(tempfile.gettempdir(), "alphaseek_web_search")
+    os.makedirs(debug_dir, exist_ok=True)
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    safe_query = "".join(c if c.isalnum() or c in " -_" else "_" for c in query[:50])
+    filename = f"{timestamp}_{safe_query}.json"
+    filepath = os.path.join(debug_dir, filename)
+
+    try:
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump({"query": query, "results": results}, f, ensure_ascii=False, indent=2)
+        logger.debug(f"[web_search] Debug output written to {filepath}")
+    except OSError as e:
+        logger.warning(f"[web_search] Failed to write debug output: {e}")
 
 
 CRAWL_BATCH_SIZE = 10
