@@ -47,7 +47,6 @@ def _is_search_engine_url(url: str) -> bool:
 
 
 def _extract_links_from_html(html: str, base_url: str) -> list[str]:
-    """Extract href links from HTML using BeautifulSoup, filtering out search engine URLs."""
     from urllib.parse import urljoin, urlparse
 
     try:
@@ -161,6 +160,7 @@ async def _search_ddgs(
         href = r.get("href")
         if not href:
             continue
+        logger.info(f"[web_search] DDGS result: {href}")
         if _is_search_engine_url(href):
             search_engine_urls.append(href)
         else:
@@ -200,7 +200,7 @@ async def web_search(
 ) -> list[dict[str, Any]]:
     """Search the web and return page contents.
 
-    Uses Tavily if TAVILY_API_KEY is set, otherwise falls back to DDGS + crawl.
+    Uses Tavily if TAVILY_API_KEY is set, otherwise falls back to DDGS + Selenium crawl.
 
     Args:
         context: Agent session context
@@ -263,56 +263,18 @@ def _write_debug_output(query: str, results: list[dict[str, Any]]) -> None:
         logger.warning(f"[web_search] Failed to write debug output: {e}")
 
 
-CRAWL_BATCH_SIZE = 10
-CRAWL_SCRIPT_TEMPLATE = """# /// script
-# dependencies = ["httpx"]
-# ///
-import json
-from concurrent.futures import ThreadPoolExecutor
-
-import httpx
-
-URLS = {urls_json}
-
-def item(url: str, content: str | None, status: int | None, message: str | None) -> dict:
-    return {{
-        "url": url,
-        "content": content,
-        "status": status,
-        "message": message,
-    }}
-
-def fetch_url(url: str) -> dict:
-    try:
-        with httpx.Client(timeout=30, follow_redirects=True) as client:
-            response = client.get(url)
-
-        status = response.status_code
-        if status != 200:
-            message = response.reason_phrase or f"HTTP status {{status}}"
-            return item(url, None, status, message)
-
-        return item(url, response.text[:50000], status, None)
-    except Exception as e:
-        return item(url, None, None, str(e))
-
-def fetch_all(urls: list[str]) -> list[dict]:
-    with ThreadPoolExecutor(max_workers=10) as executor:
-        return list(executor.map(fetch_url, urls))
-
-results = fetch_all(URLS)
-print(json.dumps(results))
-"""
-
-
 async def web_crawl(
     context: AgentSessionContext,
     urls: list[str],
 ) -> list[dict[str, Any]]:
-    """Crawl multiple URLs in parallel and return their content.
+    """Crawl multiple URLs using Selenium + trafilatura for JS-rendered content.
 
-    Uses Sandbox to execute a Python script that fetches all URLs
-    concurrently using httpx and asyncio.
+    Args:
+        context: Agent session context
+        urls: List of URLs to crawl (max 20)
+
+    Returns:
+        List of crawl results with url, content, status, and message fields.
     """
     if not urls:
         return []
@@ -339,9 +301,95 @@ async def web_crawl(
                 }
             ]
 
+    try:
+        from webhub.crawl import crawl_urls
+
+        logger.info(f"[web_crawl] Crawling {len(urls)} URLs with Selenium + trafilatura")
+
+        def do_crawl() -> list[dict[str, Any]]:
+            results = crawl_urls(urls, headless=True, timeout=30)
+            return [
+                {
+                    "url": r.url,
+                    "content": r.content,
+                    "status": 200 if r.status == "success" else None,
+                    "message": r.error,
+                }
+                for r in results
+            ]
+
+        return await asyncio.to_thread(do_crawl)
+
+    except ImportError:
+        logger.warning("[web_crawl] webhub.crawl not available, falling back to httpx")
+        return await _crawl_httpx(context, urls)
+    except Exception as e:
+        logger.error(f"[web_crawl] Selenium crawl failed: {e}, falling back to httpx")
+        return await _crawl_httpx(context, urls)
+
+
+async def _crawl_httpx(
+    context: AgentSessionContext,
+    urls: list[str],
+) -> list[dict[str, Any]]:
+    """Fallback crawler using httpx + trafilatura (no JS rendering)."""
     from alphaseek.functions.sandbox import Sandbox
 
-    logger.info(f"[web_crawl] Crawling {len(urls)} URLs in batches of {CRAWL_BATCH_SIZE}")
+    CRAWL_BATCH_SIZE = 10
+    CRAWL_SCRIPT_TEMPLATE = """# /// script
+# dependencies = ["httpx", "trafilatura"]
+# ///
+import json
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import trafilatura
+
+URLS = {urls_json}
+
+def item(url: str, content: str | None, status: int | None, message: str | None) -> dict:
+    return {{
+        "url": url,
+        "content": content,
+        "status": status,
+        "message": message,
+    }}
+
+def fetch_url(url: str) -> dict:
+    try:
+        with httpx.Client(timeout=30, follow_redirects=True) as client:
+            response = client.get(url)
+
+        status = response.status_code
+        if status != 200:
+            message = response.reason_phrase or f"HTTP status {{status}}"
+            return item(url, None, status, message)
+
+        html = response.text
+        content = trafilatura.extract(
+            html,
+            output_format="markdown",
+            include_comments=False,
+            include_tables=True,
+            include_links=True,
+            no_fallback=False,
+        )
+        if not content:
+            return item(url, None, status, "No content extracted")
+
+        return item(url, content, status, None)
+    except Exception as e:
+        return item(url, None, None, str(e))
+
+def fetch_all(urls: list[str]) -> list[dict]:
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        return list(executor.map(fetch_url, urls))
+
+results = fetch_all(URLS)
+print(json.dumps(results))
+"""
+
+    logger.info(f"[web_crawl] Crawling {len(urls)} URLs with httpx + trafilatura (fallback)")
 
     sandbox = Sandbox(ssn_id=getattr(context, "session_id", None))
     all_results: list[dict[str, Any]] = []
