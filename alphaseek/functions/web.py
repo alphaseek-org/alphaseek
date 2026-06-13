@@ -124,27 +124,32 @@ async def _search_ddgs(
 
     logger.info(f"[web_search] DDGS fallback: {query} (max_results={max_results})")
 
-    def search_text() -> list[dict[str, Any]]:
+    def search_text(backend: str) -> list[dict[str, Any]]:
         with DDGS(timeout=15) as ddgs:
             return list(
                 ddgs.text(
                     query=query.strip(),
                     max_results=max_results * 3,
                     safesearch="moderate",
+                    backend=backend,
                 )
             )
 
-    try:
-        search_results = await asyncio.to_thread(search_text)
-    except RatelimitException:
-        logger.warning("[web_search] DDGS rate limit exceeded")
-        return []
-    except TimeoutException:
-        logger.warning("[web_search] DDGS timeout")
-        return []
-    except DDGSException as e:
-        logger.warning(f"[web_search] DDGS error: {e}")
-        return []
+    search_results: list[dict[str, Any]] = []
+    backends = ["api", "html", "lite"]
+
+    for backend in backends:
+        try:
+            search_results = await asyncio.to_thread(search_text, backend)
+            if search_results:
+                logger.info(f"[web_search] DDGS: got {len(search_results)} results with backend={backend}")
+                break
+        except RatelimitException:
+            logger.warning(f"[web_search] DDGS rate limit exceeded (backend={backend})")
+        except TimeoutException:
+            logger.warning(f"[web_search] DDGS timeout (backend={backend})")
+        except DDGSException as e:
+            logger.warning(f"[web_search] DDGS error (backend={backend}): {e}")
 
     if not search_results:
         logger.warning(f"[web_search] DDGS: no results for: {query}")
