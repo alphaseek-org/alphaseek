@@ -241,20 +241,14 @@ async def web_search(
 
 CRAWL_BATCH_SIZE = 10
 CRAWL_SCRIPT_TEMPLATE = """# /// script
-# dependencies = ["httpx", "markitdown"]
+# dependencies = ["httpx"]
 # ///
 import json
-import os
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlparse
 
 import httpx
-from markitdown import MarkItDown
 
 URLS = {urls_json}
-md = MarkItDown(enable_plugins=False)
 
 def item(url: str, content: str | None, status: int | None, message: str | None) -> dict:
     return {{
@@ -263,27 +257,6 @@ def item(url: str, content: str | None, status: int | None, message: str | None)
         "status": status,
         "message": message,
     }}
-
-def convert_response(url: str, response: httpx.Response) -> str:
-    suffix = Path(urlparse(str(response.url)).path).suffix or ".html"
-    tmp_path = None
-    try:
-        with NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-            tmp.write(response.content)
-            tmp.flush()
-            tmp_path = tmp.name
-
-        result = md.convert(tmp_path)
-        content = result.text_content if result.text_content else response.text
-        return content[:50000]
-    except (OSError, ValueError, RuntimeError):
-        return response.text[:50000]
-    finally:
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
 
 def fetch_url(url: str) -> dict:
     try:
@@ -295,7 +268,7 @@ def fetch_url(url: str) -> dict:
             message = response.reason_phrase or f"HTTP status {{status}}"
             return item(url, None, status, message)
 
-        return item(url, convert_response(url, response), status, None)
+        return item(url, response.text[:50000], status, None)
     except Exception as e:
         return item(url, None, None, str(e))
 
