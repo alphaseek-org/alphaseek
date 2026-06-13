@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import tempfile
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlparse
@@ -31,13 +32,33 @@ USER_AGENT = (
 @contextmanager
 def get_driver(headless: bool = True) -> Generator[webdriver.Chrome, None, None]:
     options = Options()
-    if headless:
-        options.add_argument("--headless=new")
+
+    # Core stability options for Docker/Linux
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--disable-setuid-sandbox")
+
+    if headless:
+        options.add_argument("--headless=new")
+        options.add_argument("--disable-gpu")
+
+    # Fixes DevToolsActivePort issues
+    options.add_argument("--remote-debugging-port=9222")
+
+    # Additional stability
+    options.add_argument("--no-zygote")
+    options.add_argument("--disable-extensions")
+    options.add_argument("--disable-background-networking")
     options.add_argument("--window-size=1920,1080")
-    options.add_argument("--disable-gpu")
     options.add_argument(f"user-agent={USER_AGENT}")
+
+    # Isolated temp directories to prevent conflicts
+    options.add_argument(f"--user-data-dir={tempfile.mkdtemp()}")
+    options.add_argument(f"--disk-cache-dir={tempfile.mkdtemp()}")
+
+    # SSL handling
+    options.add_argument("--ignore-certificate-errors")
+    options.add_argument("--ignore-ssl-errors")
 
     driver = webdriver.Chrome(options=options)
 
