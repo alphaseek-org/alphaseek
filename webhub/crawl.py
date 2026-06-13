@@ -33,6 +33,9 @@ USER_AGENT = (
 def get_driver(headless: bool = True) -> Generator[webdriver.Chrome, None, None]:
     options = Options()
 
+    # Auto-download Chrome if not installed (Selenium 4.11+)
+    options.browser_version = "stable"
+
     # Core stability options for Docker/Linux
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
