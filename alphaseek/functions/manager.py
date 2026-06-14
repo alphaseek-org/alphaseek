@@ -94,7 +94,7 @@ class FunctionManager:
             rename_fs,
             write_file,
         )
-        from alphaseek.functions.http import http_delete, http_patch, http_post, http_put
+        from alphaseek.functions.http import http_get
         from alphaseek.functions.script import run_script
         from alphaseek.functions.skills import load_skill as load_skill_impl
 
@@ -284,142 +284,8 @@ class FunctionManager:
         else:
             logger.info("[FUNCTION-MANAGER] Filesystem is read-only, write_file not registered")
 
-        # Register HTTP API functions. Page content retrieval should use web_crawl.
-        self.register(
-            name="http_post",
-            description="Make HTTP POST request to send data to a URL. For authenticated APIs, use token_name parameter.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "url": {
-                        "type": "string",
-                        "description": "[REQUIRED] The URL to make the POST request to",
-                    },
-                    "headers": {
-                        "type": "object",
-                        "description": "[OPTIONAL] HTTP headers to include in the request",
-                        "additionalProperties": {"type": "string"},
-                    },
-                    "body": {
-                        "type": "string",
-                        "description": "[OPTIONAL] Raw request body (string)",
-                    },
-                    "json_body": {
-                        "type": "object",
-                        "description": "[OPTIONAL] JSON request body (will be serialized)",
-                    },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "[OPTIONAL] Request timeout in seconds (default: from config)",
-                    },
-                    "token_name": {
-                        "type": "string",
-                        "description": "[RECOMMENDED] Token name for authentication. Without this, requests to protected APIs will fail with 401 Unauthorized.",
-                    },
-                },
-            },
-            implementation=http_post,
-        )
-
-        self.register(
-            name="http_put",
-            description="Make HTTP PUT request to update data at a URL. For authenticated APIs, use token_name parameter.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "url": {
-                        "type": "string",
-                        "description": "[REQUIRED] The URL to make the PUT request to",
-                    },
-                    "headers": {
-                        "type": "object",
-                        "description": "[OPTIONAL] HTTP headers to include in the request",
-                        "additionalProperties": {"type": "string"},
-                    },
-                    "body": {
-                        "type": "string",
-                        "description": "[OPTIONAL] Raw request body (string)",
-                    },
-                    "json_body": {
-                        "type": "object",
-                        "description": "[OPTIONAL] JSON request body (will be serialized)",
-                    },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "[OPTIONAL] Request timeout in seconds (default: from config)",
-                    },
-                    "token_name": {
-                        "type": "string",
-                        "description": "[RECOMMENDED] Token name for authentication. Without this, requests to protected APIs will fail with 401 Unauthorized.",
-                    },
-                },
-            },
-            implementation=http_put,
-        )
-
-        self.register(
-            name="http_patch",
-            description="Make HTTP PATCH request to partially update data at a URL. For authenticated APIs, use token_name parameter.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "url": {
-                        "type": "string",
-                        "description": "[REQUIRED] The URL to make the PATCH request to",
-                    },
-                    "body": {
-                        "type": "string",
-                        "description": "[OPTIONAL] Request body as a raw string",
-                    },
-                    "json_body": {
-                        "type": "object",
-                        "description": "[OPTIONAL] Request body as JSON object (preferred for APIs)",
-                    },
-                    "headers": {
-                        "type": "object",
-                        "description": "[OPTIONAL] HTTP headers to include in the request",
-                        "additionalProperties": {"type": "string"},
-                    },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "[OPTIONAL] Request timeout in seconds (default: from config)",
-                    },
-                    "token_name": {
-                        "type": "string",
-                        "description": "[RECOMMENDED] Token name for authentication. Without this, requests to protected APIs will fail with 401 Unauthorized.",
-                    },
-                },
-            },
-            implementation=http_patch,
-        )
-
-        self.register(
-            name="http_delete",
-            description="Make HTTP DELETE request to remove data at a URL. For authenticated APIs, use token_name parameter.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "url": {
-                        "type": "string",
-                        "description": "[REQUIRED] The URL to make the DELETE request to",
-                    },
-                    "headers": {
-                        "type": "object",
-                        "description": "[OPTIONAL] HTTP headers to include in the request",
-                        "additionalProperties": {"type": "string"},
-                    },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "[OPTIONAL] Request timeout in seconds (default: from config)",
-                    },
-                    "token_name": {
-                        "type": "string",
-                        "description": "[RECOMMENDED] Token name for authentication. Without this, requests to protected APIs will fail with 401 Unauthorized.",
-                    },
-                },
-            },
-            implementation=http_delete,
-        )
+        # HTTP GET is kept for internal use (e.g., by web functions)
+        # http_post, http_put, http_patch, http_delete are unregistered
 
         self.register(
             name="get_env",
@@ -585,16 +451,12 @@ CONSTRAINTS: [time, scope, dependencies]
             implementation=assign_tasks_impl,
         )
 
-        # Register web functions (search and crawl)
-        from alphaseek.functions.web import web_crawl, web_search
+        # Knowledge search (web_crawl is unregistered)
+        from alphaseek.functions.web import web_search
 
         self.register(
-            name="web_search",
-            description=(
-                "Search the web and return page contents. Searches DuckDuckGo for relevant URLs, "
-                "then crawls the top results. Returns the web_crawl list directly: "
-                "{url, content, status, message} items."
-            ),
+            name="knowledge_search",
+            description="Search the knowledge base for relevant information based on the given query.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -611,29 +473,6 @@ CONSTRAINTS: [time, scope, dependencies]
                 "required": ["query"],
             },
             implementation=web_search,
-        )
-
-        self.register(
-            name="web_crawl",
-            description=(
-                "Crawl multiple URLs in parallel and return their content. "
-                "Fetches up to 20 URLs concurrently using httpx. "
-                "Returns a list of {url, content, status, message} items. "
-                "status is the HTTP status when available; content is set only for HTTP 200, "
-                "and message contains the error for non-200 or failed fetches."
-            ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "urls": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "[REQUIRED] List of URLs to crawl (max 20). Must be http:// or https://.",
-                    },
-                },
-                "required": ["urls"],
-            },
-            implementation=web_crawl,
         )
 
         # Log summary of registered functions
