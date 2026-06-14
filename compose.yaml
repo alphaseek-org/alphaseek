@@ -25,9 +25,14 @@ services:
           memory: 12G
 
   flame-executor-manager:
-    image: xflops/flame-executor-manager:v0.6.0
+    build:
+      context: .
+      dockerfile: ci/flame-executor/Dockerfile
+    image: alphaseek/flame-executor:v0.6.0-chrome
     environment:
       - RUST_LOG=info
+      - CHROME_BIN=/usr/bin/chromium
+      - CHROMEDRIVER_PATH=/usr/bin/chromedriver
     deploy:
       mode: replicated
       replicas: 2
