@@ -29,6 +29,7 @@ def _render_with_selenium(
     output_fmt: RenderOutputFormat = RenderOutputFormat.MARKDOWN,
     timeout: int = 30,
 ) -> dict[str, str | int | None]:
+    import os
     import shutil
     import tempfile
     import time
@@ -37,6 +38,7 @@ def _render_with_selenium(
     import trafilatura
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
+    from selenium.webdriver.chrome.service import Service
     from selenium.webdriver.support.ui import WebDriverWait
 
     temp_dir = tempfile.mkdtemp(prefix="webhub-chrome-")
@@ -64,7 +66,14 @@ def _render_with_selenium(
         options.add_argument(f"--user-agent={USER_AGENT}")
         options.add_argument(f"--user-data-dir={temp_dir}")
 
-        driver = webdriver.Chrome(options=options)
+        chrome_bin = os.environ.get("CHROME_BIN")
+        if chrome_bin:
+            options.binary_location = chrome_bin
+
+        chromedriver_path = os.environ.get("CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
+        service = Service(executable_path=chromedriver_path)
+
+        driver = webdriver.Chrome(service=service, options=options)
         driver.set_page_load_timeout(timeout)
         driver.get(url)
 

@@ -135,6 +135,52 @@ class QueryManager:
 
         return bool(removed)
 
+    async def replace_queries(self, mapping: dict[str, str]) -> int:
+        """Replace original queries with simplified versions.
+
+        Args:
+            mapping: Dict of original_query -> simplified_query
+
+        Returns:
+            Number of queries replaced
+        """
+        replaced = 0
+        for original, simplified in mapping.items():
+            if original == simplified:
+                continue
+
+            original_hash = self._query_hash(original)
+            original_meta_key = f"{QUERY_META_PREFIX}{original_hash}"
+
+            original_meta = await self._redis.hgetall(original_meta_key)
+            if not original_meta:
+                continue
+
+            simplified_hash = self._query_hash(simplified)
+            simplified_meta_key = f"{QUERY_META_PREFIX}{simplified_hash}"
+
+            if await self._redis.exists(simplified_meta_key):
+                await self._redis.lrem(QUERIES_LIST_KEY, 0, original)
+                await self._redis.delete(original_meta_key)
+                logger.debug(f"Removed duplicate: {original[:50]}... -> {simplified[:50]}...")
+                replaced += 1
+                continue
+
+            await self._redis.lrem(QUERIES_LIST_KEY, 0, original)
+            await self._redis.rpush(QUERIES_LIST_KEY, simplified)
+
+            decoded_meta = {self._decode(k): self._decode(v) for k, v in original_meta.items()}
+            decoded_meta["query"] = simplified
+            decoded_meta["original_query"] = original
+
+            await self._redis.delete(original_meta_key)
+            await self._redis.hset(simplified_meta_key, mapping=decoded_meta)
+
+            logger.debug(f"Simplified: {original[:40]}... -> {simplified[:40]}...")
+            replaced += 1
+
+        return replaced
+
     async def get_stats(self) -> dict[str, int]:
         queries = await self.get_all_queries()
         config_count = 0

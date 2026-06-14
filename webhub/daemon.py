@@ -34,6 +34,7 @@ class WebhubDaemon:
         self._running = False
         self._redis_client: Any = None
         self._query_manager: QueryManager | None = None
+        self._query_simplifier: Any = None
 
     async def _init_redis(self) -> Any:
         if self._redis_client is None:
@@ -55,6 +56,48 @@ class WebhubDaemon:
         if self._query_manager is None:
             self._query_manager = QueryManager(await self._init_redis())
         return self._query_manager
+
+    def _get_query_simplifier(self) -> Any:
+        if self._query_simplifier is None:
+            from webhub.simplify import QuerySimplifier
+
+            api_key = self.alphaseek_config.api_key
+            if not api_key:
+                return None
+
+            default_models = self.alphaseek_config.get_models_by_tags(["default"])
+            if not default_models:
+                return None
+
+            self._query_simplifier = QuerySimplifier(
+                api_key=api_key,
+                model_config=default_models[0],
+                base_url=self.alphaseek_config.base_url,
+            )
+        return self._query_simplifier
+
+    async def _simplify_queries(self, queries: list[str]) -> list[str]:
+        simplifier = self._get_query_simplifier()
+        if simplifier is None:
+            logger.debug("Query simplifier not available, skipping simplification")
+            return queries
+
+        if len(queries) <= 2:
+            return queries
+
+        try:
+            simplified, mapping = await simplifier.simplify_queries(queries)
+            if len(simplified) < len(queries):
+                query_manager = await self._get_query_manager()
+                replaced = await query_manager.replace_queries(mapping)
+                logger.info(
+                    f"Simplified {len(queries)} queries to {len(simplified)} unique queries "
+                    f"({replaced} updated in Redis)"
+                )
+            return simplified
+        except Exception as e:
+            logger.warning(f"Query simplification failed: {e}")
+            return queries
 
     def _build_crawl_task_config(self) -> CrawlTaskConfig:
         api_key = self.alphaseek_config.api_key
@@ -132,6 +175,10 @@ class WebhubDaemon:
     async def stop(self) -> None:
         self._running = False
 
+        if self._query_simplifier:
+            await self._query_simplifier.close()
+            self._query_simplifier = None
+
         if self._redis_client:
             await self._redis_client.aclose()
             self._redis_client = None
@@ -176,6 +223,8 @@ class WebhubDaemon:
 
         queries = await query_manager.get_all_queries()
         logger.info(f"Processing {len(queries)} queries")
+
+        queries = await self._simplify_queries(queries)
 
         candidates, processed_queries = await self._collect_crawl_candidates(queries)
 
