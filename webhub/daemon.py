@@ -78,8 +78,47 @@ class WebhubDaemon:
             base_url=self.alphaseek_config.base_url,
         )
 
+    async def _ensure_qdrant_collection(self) -> None:
+        """Ensure Qdrant collection exists before crawling."""
+        try:
+            from webhub.vector import VectorStore
+
+            embedding_models = self.alphaseek_config.get_models_by_tags(["embedding"])
+            if not embedding_models:
+                logger.warning(
+                    "No embedding model configured (tag 'embedding'), "
+                    "skipping Qdrant collection creation"
+                )
+                return
+
+            vector_size = embedding_models[0].vector_size or DEFAULT_VECTOR_SIZE
+            logger.info(
+                f"Ensuring Qdrant collection exists: {self.config.collection_name} "
+                f"(vector_size={vector_size})"
+            )
+
+            vector_store = VectorStore(
+                qdrant_url=self.config.qdrant_url,
+                collection_name=self.config.collection_name,
+                vector_size=vector_size,
+            )
+            try:
+                await vector_store.ensure_collection()
+                stats = await vector_store.get_stats()
+                logger.info(
+                    f"Qdrant collection ready: {self.config.collection_name} "
+                    f"(points={stats.get('points_count', 0)}, status={stats.get('status', 'unknown')})"
+                )
+            finally:
+                await vector_store.close()
+        except Exception as e:
+            logger.error(f"Failed to ensure Qdrant collection: {e}", exc_info=True)
+            raise RuntimeError(f"Qdrant collection initialization failed: {e}") from e
+
     async def start(self) -> None:
         await self._init_redis()
+        await self._ensure_qdrant_collection()
+
         query_manager = await self._get_query_manager()
 
         if self.config.seed_queries:
@@ -152,15 +191,26 @@ class WebhubDaemon:
             self._build_crawl_task_config(),
             timeout=30,
         )
-        self.stats.urls_crawled += sum(
-            1 for result in task_results if result.status == STATUS_COMPLETED
+
+        completed = [r for r in task_results if r.status == STATUS_COMPLETED]
+        failed = [r for r in task_results if r.status == STATUS_FAILED]
+
+        self.stats.urls_crawled += len(completed)
+        self.stats.urls_failed += len(failed)
+        self.stats.embeddings_generated += len(completed)
+
+        logger.info(
+            f"Crawl results: {len(completed)} completed, {len(failed)} failed, "
+            f"{len(task_results) - len(completed) - len(failed)} other"
         )
-        self.stats.urls_failed += sum(
-            1 for result in task_results if result.status == STATUS_FAILED
-        )
-        self.stats.embeddings_generated += sum(
-            1 for result in task_results if result.status == STATUS_COMPLETED
-        )
+
+        if failed:
+            for result in failed[:10]:
+                logger.warning(
+                    f"Crawl failed: {result.url[:80]}... - {result.message or 'no error message'}"
+                )
+            if len(failed) > 10:
+                logger.warning(f"... and {len(failed) - 10} more failures (not shown)")
 
         for query in processed_queries:
             await query_manager.mark_crawled(query)
