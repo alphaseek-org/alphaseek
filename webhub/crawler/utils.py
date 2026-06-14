@@ -47,11 +47,14 @@ def _render_with_selenium(
         if headless:
             options.add_argument("--headless=new")
         options.add_argument("--no-sandbox")
+        options.add_argument("--disable-setuid-sandbox")
         options.add_argument("--disable-dev-shm-usage")
         options.add_argument("--disable-gpu")
+        options.add_argument("--disable-software-rasterizer")
         options.add_argument("--disable-extensions")
         options.add_argument("--ignore-certificate-errors")
         options.add_argument("--window-size=1440,1200")
+        options.add_argument("--single-process")
         options.add_argument(f"--user-agent={USER_AGENT}")
         options.add_argument(f"--user-data-dir={temp_dir}")
 

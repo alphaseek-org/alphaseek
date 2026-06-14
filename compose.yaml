@@ -29,6 +29,7 @@ services:
       context: .
       dockerfile: ci/flame-executor/Dockerfile
     image: alphaseek/flame-executor:v0.6.0-chrome
+    shm_size: "4gb"
     environment:
       - RUST_LOG=info
       - CHROME_BIN=/usr/bin/chromium
