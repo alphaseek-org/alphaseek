@@ -3,48 +3,56 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 
 @dataclass
 class SearchResult:
-    """Single search result from DDGS."""
-
     title: str
     url: str
     body: str
     is_search_engine: bool = False
 
 
-@dataclass
-class CrawlResult:
-    """Result from crawling a single URL."""
-
+@dataclass(frozen=True)
+class CrawlCandidate:
     url: str
-    content: str | None = None
-    status: str = "pending"
-    error: str | None = None
+    query: str
+    title: str | None = None
 
 
 @dataclass
-class QueryResult:
-    """Complete result for a single query."""
+class WebhubConfig:
+    redis_url: str = "redis://localhost:6379"
+    qdrant_url: str = "http://localhost:6333"
+    collection_name: str = "alphaseek_knowledge"
+    crawl_interval_seconds: int = 3600
+    max_results_per_query: int = 10
+    score_threshold: float = 0.7
+    max_return_chars_per_result: int = 4000
+    seed_queries: list[str] = field(default_factory=list)
 
-    query: str
-    search_results: list[SearchResult] = field(default_factory=list)
-    extracted_links: list[str] = field(default_factory=list)
-    crawl_results: list[CrawlResult] = field(default_factory=list)
+
+@dataclass
+class WebhubStats:
+    queries_processed: int = 0
+    urls_crawled: int = 0
+    urls_failed: int = 0
+    embeddings_generated: int = 0
+    errors: int = 0
+    last_crawl_time: datetime | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "query": self.query,
-            "search_results": [
-                {"title": r.title, "url": r.url, "body": r.body, "is_search_engine": r.is_search_engine}
-                for r in self.search_results
-            ],
-            "extracted_links": self.extracted_links,
-            "crawl_results": [
-                {"url": r.url, "content": r.content, "status": r.status, "error": r.error}
-                for r in self.crawl_results
-            ],
+            "queries_processed": self.queries_processed,
+            "urls_crawled": self.urls_crawled,
+            "urls_failed": self.urls_failed,
+            "embeddings_generated": self.embeddings_generated,
+            "errors": self.errors,
+            "last_crawl_time": (
+                self.last_crawl_time.isoformat()
+                if self.last_crawl_time and isinstance(self.last_crawl_time, datetime)
+                else self.last_crawl_time
+            ),
         }

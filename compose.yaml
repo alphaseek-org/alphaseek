@@ -58,6 +58,31 @@ services:
     stdin_open: true
     tty: true
 
+  redis:
+    image: redis:8.6.4-alpine
+    container_name: alphaseek-redis
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+    volumes:
+      - ./work/redis:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - flame-net
+
+  qdrant:
+    image: qdrant/qdrant:v1.18.2
+    container_name: alphaseek-qdrant
+    volumes:
+      - ./work/qdrant:/qdrant/storage
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    networks:
+      - flame-net
+
   alphaseek:
     build:
       context: .
@@ -98,6 +123,48 @@ services:
       - flame-session-manager
       - flame-object-cache
       - flame-executor-manager
+      - redis
+      - qdrant
+
+  webhub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: alphaseek/alphaseek:dev
+    pull_policy: build
+    container_name: alphaseek-webhub
+    env_file:
+      - .env
+    deploy:
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+    environment:
+      - ALPHASEEK_LOG_LEVEL=${ALPHASEEK_LOG_LEVEL:-INFO}
+      - PYTHONUNBUFFERED=1
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$DEEPSEEK_API_KEY$$CUSTOM_API_KEY$$ALPHASEEK_API_KEY$$OPENAI_API_KEY$$KIMI_API_KEY" ]; then
+          exec webhub
+        fi
+        echo "No API key configured. Set DEEPSEEK_API_KEY, CUSTOM_API_KEY, ALPHASEEK_API_KEY, OPENAI_API_KEY, or KIMI_API_KEY in .env."
+        exit 1
+    volumes:
+      - alphaseek-data:/root/.alphaseek
+      - ./ci/alphaseek-config.toml:/root/.alphaseek/config.toml:ro
+      - ./ci/flame.yaml:/root/.flame/flame.yaml:ro
+    networks:
+      - flame-net
+    depends_on:
+      - flame-session-manager
+      - flame-object-cache
+      - flame-executor-manager
+      - redis
+      - qdrant
 
   jekyll:
     build:

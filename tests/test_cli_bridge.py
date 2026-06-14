@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-import re
 import sys
 from argparse import Namespace
 from datetime import UTC, datetime
@@ -41,14 +39,6 @@ class FakeExecutor:
 
     async def send_message(self, content: str, member: str | None = None):
         assert "daily AI industry analysis report" in content
-        assert "role `macroeco`" in content
-        assert "role `aiindustry`" in content
-        assert "role `quant`" in content
-        assert "数据来源" in content
-        assert "source URLs" in content
-        assert "Step 1" in content
-        assert "Step 2" in content
-        assert "Step 3" in content
         yield (
             0,
             (
@@ -156,14 +146,10 @@ def test_prompt_requests_content_only(tmp_path: Path):
     prompt = bridge._build_prompt(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
     assert "daily AI industry analysis report" in prompt
-    assert "role `macroeco`" in prompt
-    assert "role `aiindustry`" in prompt
-    assert "role `quant`" in prompt
-    assert "Step 1" in prompt
-    assert "Step 2" in prompt
-    assert "Step 3" in prompt
-    assert "数据来源" in prompt
-    assert "source URLs" in prompt
+    assert "role `macroeco`" not in prompt
+    assert "role `aiindustry`" not in prompt
+    assert "role `quant`" not in prompt
+    assert "source URLs" not in prompt
     assert "2026-06-10" in prompt
 
 

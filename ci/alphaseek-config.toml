@@ -32,6 +32,22 @@ model = "nvidia/deepseek-ai/deepseek-v4-pro"
 endpoint = "/v1/chat/completions"
 tags = ["reasoning", "coding"]
 
+[[agent.models]]
+name = "Qwen3 Embedding 0.6B"
+model = "nvidia/qwen/qwen3-embedding-0.6b"
+endpoint = "/v1/embeddings"
+tags = ["embedding"]
+vector_size = 1024
+
+[rag]
+redis_url = "redis://redis:6379"
+qdrant_url = "http://qdrant:6333"
+collection_name = "alphaseek_knowledge"
+crawl_interval_seconds = 3600
+max_results_per_query = 10
+score_threshold = 0.7
+max_return_chars_per_result = 4000
+
 [skills]
 discovery_paths = [
     "./skills",

@@ -284,11 +284,11 @@ class TestFunctionManager:
         config = Config()
         context = AgentSessionContext(config=config)
         manager = FunctionManager(context)
-        # Check that HTTP functions are registered
+        # Check that direct HTTP functions are not exposed as model tools.
         assert not manager.has_function("http_get")
-        assert manager.has_function("http_post")
-        assert manager.has_function("http_put")
-        assert manager.has_function("http_delete")
+        assert not manager.has_function("http_post")
+        assert not manager.has_function("http_put")
+        assert not manager.has_function("http_delete")
 
         # Check function info
         assert manager.get_function_info("http_get") is None

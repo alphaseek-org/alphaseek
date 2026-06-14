@@ -100,8 +100,7 @@ Notes:
 | **HTTP** | `http_post` | HTTP POST request | No |
 | | `http_put` | HTTP PUT request | No |
 | | `http_delete` | HTTP DELETE request | No |
-| **Web** | `web_search` | Search and crawl discovered pages | No |
-| | `web_crawl` | Crawl page content from URLs | No |
+| **Knowledge** | `knowledge_search` | Search the RAG cache | No |
 | **Shell** | `get_env` | Get environment variable | No |
 | **GitHub** | `github_list_comments` | List issue/PR comments | No |
 | | `github_get_comments` | Alias for list_comments | No |
@@ -112,7 +111,7 @@ Notes:
 | **Team** | `intro_member` | Load team member intro | Only if `team_enabled=True` |
 | | `assign_task` | Assign task to member | Only if `team_enabled=True` |
 
-**Total: 16 functions** (13 always available, 3 conditional)
+**Total: 15 functions** (12 always available, 3 conditional)
 
 ### Filesystem Functions
 
@@ -137,11 +136,10 @@ http_delete(url: str, headers: dict = None, timeout: int = None) -> dict
 # Returns: {"success": True, "status_code": int, "headers": dict, "body": str|dict, "body_type": str}
 ```
 
-### Web Functions
+### Knowledge Functions
 
 ```python
-web_search(query: str, max_results: int = 5) -> list[dict]
-web_crawl(urls: list[str]) -> list[dict]
+knowledge_search(query: str, max_results: int = 5) -> list[dict]
 # Each item: {"url": str, "content": str|None, "status": int|None, "message": str|None}
 ```
 

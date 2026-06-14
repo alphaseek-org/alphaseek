@@ -94,7 +94,6 @@ class FunctionManager:
             rename_fs,
             write_file,
         )
-        from alphaseek.functions.http import http_get
         from alphaseek.functions.script import run_script
         from alphaseek.functions.skills import load_skill as load_skill_impl
 
@@ -284,8 +283,7 @@ class FunctionManager:
         else:
             logger.info("[FUNCTION-MANAGER] Filesystem is read-only, write_file not registered")
 
-        # HTTP GET is kept for internal use (e.g., by web functions)
-        # http_post, http_put, http_patch, http_delete are unregistered
+        # HTTP helpers are kept for direct internal imports, not exposed as model tools.
 
         self.register(
             name="get_env",
@@ -451,8 +449,8 @@ CONSTRAINTS: [time, scope, dependencies]
             implementation=assign_tasks_impl,
         )
 
-        # Knowledge search (web_crawl is unregistered)
-        from alphaseek.functions.web import web_search
+        # Knowledge search
+        from alphaseek.functions.web import knowledge_search
 
         self.register(
             name="knowledge_search",
@@ -466,13 +464,13 @@ CONSTRAINTS: [time, scope, dependencies]
                     },
                     "max_results": {
                         "type": "integer",
-                        "description": "[OPTIONAL] Maximum number of pages to crawl (default: 5, max: 10).",
+                        "description": "[OPTIONAL] Maximum number of cached RAG results to return (default: 5, max: 10).",
                         "default": 5,
                     },
                 },
                 "required": ["query"],
             },
-            implementation=web_search,
+            implementation=knowledge_search,
         )
 
         # Log summary of registered functions

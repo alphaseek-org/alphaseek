@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 
 COPY pyproject.toml README.md ./
 COPY alphaseek/ alphaseek/
+COPY webhub/ webhub/
 
 RUN uv pip install --system --no-cache .
 
@@ -20,9 +21,11 @@ WORKDIR /app
 
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin/alphaseek /usr/local/bin/alphaseek
+COPY --from=builder /usr/local/bin/webhub /usr/local/bin/webhub
 
 COPY pyproject.toml README.md ./
 COPY alphaseek/ alphaseek/
+COPY webhub/ webhub/
 
 RUN mkdir -p /root/.alphaseek/sessions /root/.alphaseek/logs
 

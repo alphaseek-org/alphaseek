@@ -1,0 +1,214 @@
+"""Webhub daemon for scheduled web crawling and knowledge base management."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from webhub.crawl import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    CrawlTaskConfig,
+    crawl_urls,
+    extract_links_from_search_engines,
+)
+from webhub.models import CrawlCandidate, WebhubConfig, WebhubStats
+from webhub.query import QueryManager
+from webhub.rag import DEFAULT_VECTOR_SIZE
+from webhub.search import search_ddgs
+
+if TYPE_CHECKING:
+    from alphaseek.config import Config
+
+logger = logging.getLogger(__name__)
+
+
+class WebhubDaemon:
+    def __init__(self, config: WebhubConfig, alphaseek_config: Config):
+        self.config = config
+        self.alphaseek_config = alphaseek_config
+        self.stats = WebhubStats()
+        self._running = False
+        self._redis_client: Any = None
+        self._query_manager: QueryManager | None = None
+
+    async def _init_redis(self) -> Any:
+        if self._redis_client is None:
+            try:
+                import redis.asyncio as redis
+
+                self._redis_client = redis.from_url(self.config.redis_url)
+                await self._redis_client.ping()
+                logger.info(f"Connected to Redis at {self.config.redis_url}")
+            except ImportError as e:
+                raise ImportError(
+                    "redis is required for webhub daemon. Install with: pip install redis"
+                ) from e
+            except Exception as e:
+                raise RuntimeError(f"Failed to connect to Redis: {e}") from e
+        return self._redis_client
+
+    async def _get_query_manager(self) -> QueryManager:
+        if self._query_manager is None:
+            self._query_manager = QueryManager(await self._init_redis())
+        return self._query_manager
+
+    def _build_crawl_task_config(self) -> CrawlTaskConfig:
+        api_key = self.alphaseek_config.api_key
+        if not api_key:
+            raise RuntimeError("API key required for webhub embeddings")
+
+        embedding_models = self.alphaseek_config.get_models_by_tags(["embedding"])
+        if not embedding_models:
+            raise RuntimeError(
+                "No embedding model configured. Add a model with tag 'embedding' to config."
+            )
+
+        model_config = embedding_models[0]
+        return CrawlTaskConfig(
+            redis_url=self.config.redis_url,
+            qdrant_url=self.config.qdrant_url,
+            collection_name=self.config.collection_name,
+            api_key=api_key,
+            embedding_model=model_config.model,
+            vector_size=model_config.vector_size or DEFAULT_VECTOR_SIZE,
+            base_url=self.alphaseek_config.base_url,
+        )
+
+    async def start(self) -> None:
+        await self._init_redis()
+        query_manager = await self._get_query_manager()
+
+        if self.config.seed_queries:
+            seeded = await query_manager.seed_queries(self.config.seed_queries)
+            if seeded > 0:
+                logger.info(f"Seeded {seeded} queries from config")
+
+        self._running = True
+        logger.info("Webhub daemon started")
+
+    async def stop(self) -> None:
+        self._running = False
+
+        if self._redis_client:
+            await self._redis_client.aclose()
+            self._redis_client = None
+
+        logger.info("Webhub daemon stopped")
+
+    async def run_once(self) -> None:
+        logger.info("Starting crawl cycle")
+        try:
+            await self._crawl_cycle()
+            self.stats.last_crawl_time = datetime.now(UTC)
+        except Exception as e:
+            logger.error(f"Crawl cycle failed: {e}", exc_info=True)
+            self.stats.errors += 1
+            raise
+
+    async def run_forever(self) -> None:
+        loop = asyncio.get_running_loop()
+
+        def handle_signal(signum: int) -> None:
+            logger.info(f"Received signal {signum}, stopping...")
+            self._running = False
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, handle_signal, sig)
+
+        while self._running:
+            try:
+                await self.run_once()
+            except Exception as e:
+                logger.error(f"Crawl cycle error: {e}")
+
+            if self._running:
+                logger.info(f"Sleeping for {self.config.crawl_interval_seconds} seconds...")
+                for _ in range(self.config.crawl_interval_seconds):
+                    if not self._running:
+                        break
+                    await asyncio.sleep(1)
+
+    async def _crawl_cycle(self) -> None:
+        query_manager = await self._get_query_manager()
+
+        queries = await query_manager.get_all_queries()
+        logger.info(f"Processing {len(queries)} queries")
+
+        candidates, processed_queries = await self._collect_crawl_candidates(queries)
+
+        if not candidates:
+            logger.info("No links found for this crawl cycle")
+            for query in processed_queries:
+                await query_manager.mark_crawled(query)
+            return
+
+        logger.info(f"Dispatching {len(candidates)} crawl candidates to runner tasks")
+        task_results = await crawl_urls(
+            candidates,
+            self._build_crawl_task_config(),
+            timeout=30,
+        )
+        self.stats.urls_crawled += sum(
+            1 for result in task_results if result.status == STATUS_COMPLETED
+        )
+        self.stats.urls_failed += sum(
+            1 for result in task_results if result.status == STATUS_FAILED
+        )
+        self.stats.embeddings_generated += sum(
+            1 for result in task_results if result.status == STATUS_COMPLETED
+        )
+
+        for query in processed_queries:
+            await query_manager.mark_crawled(query)
+
+    async def _collect_crawl_candidates(
+        self,
+        queries: list[str],
+    ) -> tuple[list[CrawlCandidate], list[str]]:
+        candidates: list[CrawlCandidate] = []
+        processed_queries: list[str] = []
+
+        for query in queries:
+            try:
+                logger.info(f"Searching query: {query[:80]}...")
+                search_results = await search_ddgs(
+                    query, max_results=self.config.max_results_per_query
+                )
+                self.stats.queries_processed += 1
+                processed_queries.append(query)
+
+                if not search_results:
+                    logger.warning(f"No search results for query: {query[:50]}...")
+                    continue
+
+                for result in search_results:
+                    if result.is_search_engine:
+                        continue
+                    candidates.append(
+                        CrawlCandidate(url=result.url, query=query, title=result.title or None)
+                    )
+
+                search_engine_urls = [
+                    result.url for result in search_results if result.is_search_engine
+                ]
+                if search_engine_urls:
+                    extracted_links = await extract_links_from_search_engines(search_engine_urls)
+                    candidates.extend(
+                        CrawlCandidate(url=url, query=query) for url in extracted_links
+                    )
+            except Exception as e:
+                logger.error(f"Failed to search query '{query[:50]}...': {e}")
+                self.stats.errors += 1
+
+        return candidates, processed_queries
+
+    async def add_query(self, query: str) -> bool:
+        query_manager = await self._get_query_manager()
+        return await query_manager.add_query(query, source="agent")
+
+    def get_statistics(self) -> WebhubStats:
+        return self.stats

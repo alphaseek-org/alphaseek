@@ -1,16 +1,14 @@
-"""Tests for web search and crawl functions."""
+"""Tests for web search functions."""
 
-import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from alphaseek.config import Config
 from alphaseek.functions.web import (
-    _extract_links_from_html,
     _is_search_engine_url,
-    web_crawl,
+    knowledge_search,
     web_search,
 )
-from alphaseek.models import AgentSessionContext
+from alphaseek.models import AgentSessionContext, ModelConfig
 
 
 def _context(session_id: str | None = None) -> AgentSessionContext:
@@ -39,36 +37,6 @@ class TestSearchEngineDetection:
         assert not _is_search_engine_url("https://stackoverflow.com/questions")
 
 
-class TestExtractLinksFromHtml:
-    def test_extracts_absolute_links(self):
-        html = '<a href="https://example.com/page1">Link 1</a><a href="https://test.com/page2">Link 2</a>'
-        links = _extract_links_from_html(html, "https://base.com")
-        assert "https://example.com/page1" in links
-        assert "https://test.com/page2" in links
-
-    def test_resolves_relative_links(self):
-        html = '<a href="/page1">Link 1</a><a href="page2">Link 2</a>'
-        links = _extract_links_from_html(html, "https://example.com/dir/")
-        assert "https://example.com/page1" in links
-        assert "https://example.com/dir/page2" in links
-
-    def test_filters_search_engine_links(self):
-        html = '<a href="https://example.com">Good</a><a href="https://google.com/search?q=test">Bad</a>'
-        links = _extract_links_from_html(html, "https://base.com")
-        assert "https://example.com" in links
-        assert "https://google.com/search?q=test" not in links
-
-    def test_skips_javascript_and_mailto(self):
-        html = '<a href="javascript:void(0)">JS</a><a href="mailto:test@example.com">Email</a><a href="https://example.com">Good</a>'
-        links = _extract_links_from_html(html, "https://base.com")
-        assert links == ["https://example.com"]
-
-    def test_deduplicates_links(self):
-        html = '<a href="https://example.com">Link 1</a><a href="https://example.com">Link 2</a>'
-        links = _extract_links_from_html(html, "https://base.com")
-        assert links == ["https://example.com"]
-
-
 class TestWebSearch:
     async def test_web_search_rejects_empty_query(self):
         result = await web_search(_context(), "")
@@ -90,24 +58,17 @@ class TestWebSearch:
             {"title": "Test", "href": "https://example.com", "body": "Test"},
         ]
 
-        crawl_output = [
-            {"url": "https://example.com", "status": 200, "content": "Content", "message": None},
+        expected = [
+            {"url": "https://example.com", "status": 200, "content": "Test", "message": None}
         ]
-
-        async def mock_run(code, input=None, timeout=600):
-            return {"output": json.dumps(crawl_output), "status": 0, "message": None}
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
 
         with (
             patch.dict("os.environ", {}, clear=True),
             patch("ddgs.DDGS", return_value=mock_ddgs),
-            patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
         ):
             result = await web_search(_context(), "test query")
 
-        assert result == crawl_output
+        assert result == expected
         mock_ddgs.text.assert_called_once()
 
     async def test_web_search_fallback_to_ddgs_when_tavily_fails(self):
@@ -121,25 +82,18 @@ class TestWebSearch:
             {"title": "Test", "href": "https://example.com", "body": "Test"},
         ]
 
-        crawl_output = [
-            {"url": "https://example.com", "status": 200, "content": "Content", "message": None},
+        expected = [
+            {"url": "https://example.com", "status": 200, "content": "Test", "message": None}
         ]
-
-        async def mock_run(code, input=None, timeout=600):
-            return {"output": json.dumps(crawl_output), "status": 0, "message": None}
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
 
         with (
             patch.dict("os.environ", {"TAVILY_API_KEY": "test-key"}),
             patch("tavily.TavilyClient", return_value=mock_client),
             patch("ddgs.DDGS", return_value=mock_ddgs),
-            patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox),
         ):
             result = await web_search(_context(), "test query")
 
-        assert result == crawl_output
+        assert result == expected
 
     async def test_web_search_caps_max_results_at_10(self):
         mock_client = MagicMock()
@@ -239,145 +193,82 @@ class TestWebSearch:
         assert result == []
 
 
-class TestWebCrawl:
-    async def test_web_crawl_rejects_empty_urls(self):
-        result = await web_crawl(_context(), [])
-        assert result == []
-
-    async def test_web_crawl_rejects_too_many_urls(self):
-        urls = [f"https://example{i}.com" for i in range(25)]
-        result = await web_crawl(_context(), urls)
-        assert len(result) == 25
-        assert all(item["content"] is None for item in result)
-        assert all(item["status"] is None for item in result)
-        assert all("20" in item["message"] for item in result)
-
-    async def test_web_crawl_rejects_invalid_url_scheme(self):
-        result = await web_crawl(_context(), ["ftp://example.com"])
-        assert result == [
-            {
-                "url": "ftp://example.com",
-                "content": None,
-                "status": None,
-                "message": "Invalid URL scheme. Only http:// and https:// allowed: ftp://example.com",
-            }
-        ]
-
-    async def test_web_crawl_success(self):
-        crawl_output = [
-            {
-                "url": "https://example.com",
-                "status": 200,
-                "content": "<html>Test</html>",
-                "message": None,
-            },
-            {
-                "url": "https://test.com",
-                "status": 200,
-                "content": "<html>Test2</html>",
-                "message": None,
-            },
-        ]
-
-        async def mock_run(code, input=None, timeout=600):
-            return {"output": json.dumps(crawl_output), "status": 0, "message": None}
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
-
-        with patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox):
-            result = await web_crawl(_context(), ["https://example.com", "https://test.com"])
-
-        assert result == crawl_output
-
-    async def test_web_crawl_partial_failure(self):
-        crawl_output = [
-            {
-                "url": "https://example.com",
-                "status": 200,
-                "content": "<html>Test</html>",
-                "message": None,
-            },
-            {
-                "url": "https://bad.com",
-                "status": 404,
-                "content": None,
-                "message": "Not Found",
-            },
-        ]
-
-        async def mock_run(code, input=None, timeout=600):
-            return {"output": json.dumps(crawl_output), "status": 0, "message": None}
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
-
-        with patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox):
-            result = await web_crawl(_context(), ["https://example.com", "https://bad.com"])
-
-        assert result == crawl_output
-
-    async def test_web_crawl_sandbox_error(self):
-        async def mock_run(code, input=None, timeout=600):
-            return {"output": "", "status": 1, "message": "Flame error"}
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
-
-        with patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox):
-            result = await web_crawl(_context(), ["https://example.com"])
-
-        assert result == [
-            {
-                "url": "https://example.com",
-                "content": None,
-                "status": None,
-                "message": "Flame error",
-            }
-        ]
-
-    async def test_web_crawl_invalid_json_output(self):
-        async def mock_run(code, input=None, timeout=600):
-            return {"output": "not valid json", "status": 0, "message": None}
-
-        mock_sandbox = MagicMock()
-        mock_sandbox.run = mock_run
-
-        with patch("alphaseek.functions.sandbox.Sandbox", return_value=mock_sandbox):
-            result = await web_crawl(_context(), ["https://example.com"])
-
-        assert result[0]["url"] == "https://example.com"
-        assert result[0]["content"] is None
-        assert result[0]["status"] is None
-        assert "parse" in result[0]["message"].lower()
-
-
 class TestWebFunctionsRegistration:
     async def test_web_functions_registered(self):
         from alphaseek.functions.manager import FunctionManager
 
         manager = FunctionManager(_context())
-        assert manager.has_function("web_search")
-        assert manager.has_function("web_crawl")
+        assert manager.has_function("knowledge_search")
 
-    async def test_web_search_schema(self):
+    async def test_knowledge_search_schema(self):
         from alphaseek.functions.manager import FunctionManager
 
         manager = FunctionManager(_context())
-        info = manager.get_function_info("web_search")
+        info = manager.get_function_info("knowledge_search")
 
         assert info is not None
         assert "query" in info["parameters"]["properties"]
         assert "max_results" in info["parameters"]["properties"]
         assert info["parameters"]["required"] == ["query"]
 
-    async def test_web_crawl_schema(self):
-        from alphaseek.functions.manager import FunctionManager
+    async def test_knowledge_search_uses_rag_cached_results(self):
+        config = Config()
+        config.api_key = "sk-test"
+        config.model_configs = [
+            ModelConfig(
+                name="Embedding",
+                model="text-embedding-3-small",
+                endpoint="/v1/embeddings",
+                tags=["embedding"],
+                vector_size=3,
+            )
+        ]
+        config.rag.max_return_chars_per_result = 7
 
-        manager = FunctionManager(_context())
-        info = manager.get_function_info("web_crawl")
+        fake_redis = MagicMock()
+        fake_redis.aclose = AsyncMock()
 
-        assert info is not None
-        assert "urls" in info["parameters"]["properties"]
-        assert info["parameters"]["properties"]["urls"]["type"] == "array"
-        assert info["parameters"]["required"] == ["urls"]
+        fake_embedding = MagicMock()
+        fake_embedding.vector_size = 3
+        fake_embedding.embed = AsyncMock(return_value=[0.1, 0.2, 0.3])
+        fake_embedding.close = AsyncMock()
+
+        fake_vector = MagicMock()
+        fake_vector.search = AsyncMock(
+            return_value=[
+                {
+                    "url": "https://cached.example",
+                    "content": "cached content",
+                    "score": 0.91,
+                }
+            ]
+        )
+        fake_vector.close = AsyncMock()
+
+        with (
+            patch("redis.asyncio.from_url", return_value=fake_redis),
+            patch("webhub.query.QueryManager.add_query", new=AsyncMock(return_value=True)),
+            patch("webhub.embedding.EmbeddingService", return_value=fake_embedding),
+            patch("webhub.vector.VectorStore", return_value=fake_vector),
+        ):
+            result = await knowledge_search(
+                AgentSessionContext(config=config),
+                "test query",
+                max_results=1,
+            )
+
+        assert result == [
+            {
+                "url": "https://cached.example",
+                "content": "cached ",
+                "status": 200,
+                "message": None,
+                "score": 0.91,
+            }
+        ]
+
+    async def test_knowledge_search_returns_empty_when_rag_unavailable(self):
+        with patch("redis.asyncio.from_url", side_effect=RuntimeError("redis down")):
+            result = await knowledge_search(_context(), "test query", max_results=3)
+
+        assert result == []

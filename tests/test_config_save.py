@@ -213,6 +213,45 @@ def test_config_max_tool_turns_round_trip_and_provider_config(monkeypatch):
     assert env_config.max_tool_turns == 44
 
 
+def test_config_rag_round_trip_and_env_overrides(monkeypatch):
+    """Test RAG/Webhub runtime config is saved, loaded, and env-overridden."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config_path = Path(tmpdir) / "config.toml"
+
+        config = Config()
+        config.rag.redis_url = "redis://redis.internal:6379"
+        config.rag.qdrant_url = "http://qdrant.internal:6333"
+        config.rag.collection_name = "custom_knowledge"
+        config.rag.crawl_interval_seconds = 120
+        config.rag.max_results_per_query = 7
+        config.rag.score_threshold = 0.8
+        config.rag.max_return_chars_per_result = 1234
+        config.rag.queries = ["AI industry news", "semiconductor policy China"]
+
+        assert config.save(config_path)
+
+        loaded = Config.load(config_path)
+        assert loaded.rag.redis_url == "redis://redis.internal:6379"
+        assert loaded.rag.qdrant_url == "http://qdrant.internal:6333"
+        assert loaded.rag.collection_name == "custom_knowledge"
+        assert loaded.rag.crawl_interval_seconds == 120
+        assert loaded.rag.max_results_per_query == 7
+        assert loaded.rag.score_threshold == 0.8
+        assert loaded.rag.max_return_chars_per_result == 1234
+        assert loaded.rag.queries == ["AI industry news", "semiconductor policy China"]
+
+        restored = Config.from_dict(loaded.to_serializable_dict())
+        assert restored.rag.redis_url == loaded.rag.redis_url
+        assert restored.rag.queries == loaded.rag.queries
+
+    monkeypatch.setenv("ALPHASEEK_RAG_REDIS_URL", "redis://env-redis:6379")
+    monkeypatch.setenv("ALPHASEEK_RAG_QDRANT_URL", "http://env-qdrant:6333")
+    env_config = Config()
+    env_config._apply_env_vars()
+    assert env_config.rag.redis_url == "redis://env-redis:6379"
+    assert env_config.rag.qdrant_url == "http://env-qdrant:6333"
+
+
 def test_config_get_models_by_tags():
     """Test filtering models by tags."""
     config = Config()

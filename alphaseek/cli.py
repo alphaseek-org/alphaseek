@@ -720,22 +720,31 @@ def cmd_clean_logs(args: argparse.Namespace) -> int:
 
 
 def cmd_run_bridge(args: argparse.Namespace) -> int:
-    """Run the specified bridge.
+    """Run the specified bridge(s).
 
-    This is the main entry point for starting a bridge. The bridge type
-    is determined by the --bridge argument (default: cli).
+    This is the main entry point for starting bridge(s). The bridge type(s)
+    are determined by the --bridge argument (default: cli).
+    Supports comma-separated values for multiple bridges: --bridge cli,feishu
     """
-    bridge_type = getattr(args, "bridge", "cli") or "cli"
+    bridge_arg = getattr(args, "bridge", "cli") or "cli"
+    bridge_types = [b.strip() for b in bridge_arg.split(",") if b.strip()]
     config = Config.load()
 
-    if bridge_type == "cli":
-        return _run_cli_bridge(args, config)
-    elif bridge_type == "feishu":
-        return _run_feishu_bridge(args, config)
-    else:
-        print(f"{CROSS} Unknown bridge type: {bridge_type}")
-        print("Available bridges: cli, feishu")
+    valid_bridges = {"cli", "feishu"}
+    invalid = [b for b in bridge_types if b not in valid_bridges]
+    if invalid:
+        print(f"{CROSS} Unknown bridge type(s): {', '.join(invalid)}")
+        print(f"Available bridges: {', '.join(sorted(valid_bridges))}")
         return 1
+
+    if len(bridge_types) == 1:
+        bridge_type = bridge_types[0]
+        if bridge_type == "cli":
+            return _run_cli_bridge(args, config)
+        elif bridge_type == "feishu":
+            return _run_feishu_bridge(args, config)
+
+    return _run_multi_bridge(args, config, bridge_types)
 
 
 def _run_cli_bridge(args: argparse.Namespace, config: Config) -> int:
@@ -752,6 +761,100 @@ def _run_cli_bridge(args: argparse.Namespace, config: Config) -> int:
             if pid_file.exists():
                 pid_file.unlink()
                 logger.info("PID file removed")
+
+
+def _run_multi_bridge(args: argparse.Namespace, config: Config, bridge_types: list[str]) -> int:
+    daemon_mode = getattr(args, "daemon", False)
+    if daemon_mode and not _daemonize(config):
+        return 1
+
+    bridge_manager = BridgeManager(config.bridge_data_dir)
+    bridge_configs = config.get_bridge_configs()
+
+    for bridge_type in bridge_types:
+        try:
+            if bridge_type == "cli":
+                msg = "CLI bridge cannot run in multi-bridge mode (use --bridge cli alone)"
+                if daemon_mode:
+                    logger.warning(msg)
+                else:
+                    print(f"{CROSS} {msg}")
+                continue
+
+            elif bridge_type == "feishu":
+                from alphaseek.bridges.feishu import FeishuBridge, FeishuBridgeConfig
+
+                feishu_configs = [c for c in bridge_configs if c.get("bridge_type") == "feishu"]
+                if not feishu_configs:
+                    print(f"{CROSS} No Feishu bridges configured, skipping")
+                    continue
+
+                for fc in feishu_configs:
+                    feishu_config = FeishuBridgeConfig(
+                        name=fc["name"],
+                        app_id=os.getenv("FEISHU_APP_ID") or fc.get("app_id", ""),
+                        app_secret=os.getenv("FEISHU_APP_SECRET") or fc.get("app_secret", ""),
+                        bot_name=fc.get("bot_name", "Alphaseek Bot"),
+                        verification_token=os.getenv("FEISHU_VERIFICATION_TOKEN")
+                        or fc.get("verification_token"),
+                        encrypt_key=fc.get("encrypt_key"),
+                        auto_reply=fc.get("auto_reply", True),
+                        reply_in_thread=fc.get("reply_in_thread", True),
+                        idle_timeout_hours=fc.get("idle_timeout_hours", 24),
+                    )
+                    bridge = FeishuBridge(
+                        config=feishu_config,
+                        alphaseek_config=config,
+                        data_dir=config.bridge_data_dir,
+                        check_interval=fc.get("check_interval", 5),
+                    )
+                    bridge_manager.register_bridge(f"feishu-{feishu_config.name}", bridge)
+                    if daemon_mode:
+                        logger.info(f"Registered Feishu bridge: {feishu_config.name}")
+                    else:
+                        print(f"{CHECK} Registered Feishu bridge: {feishu_config.name}")
+
+        except Exception as e:
+            msg = f"Failed to register {bridge_type} bridge: {e}"
+            if daemon_mode:
+                logger.error(msg)
+            else:
+                print(f"{CROSS} {msg}")
+            return 1
+
+    if not bridge_manager.list_bridges():
+        print(f"{CROSS} No bridges were registered")
+        return 1
+
+    try:
+        bridge_manager.start_all()
+        if daemon_mode:
+            logger.info(f"Started {len(bridge_manager.list_bridges())} bridges in daemon mode")
+        else:
+            print(f"\n{CHECK} Started {len(bridge_manager.list_bridges())} bridges")
+            print("Press Ctrl+C to stop...")
+        bridge_manager.wait()
+    except KeyboardInterrupt:
+        if not daemon_mode:
+            print("\n\nStopping bridges...")
+        logger.info("Received interrupt signal, stopping bridges...")
+        bridge_manager.stop_all()
+        if daemon_mode:
+            logger.info("All bridges stopped")
+        else:
+            print(f"{CHECK} All bridges stopped")
+    except Exception as e:
+        logger.error(f"Bridge error: {e}", exc_info=True)
+        if not daemon_mode:
+            print(f"{CROSS} Bridge error: {e}")
+        return 1
+    finally:
+        if daemon_mode:
+            pid_file = config.bridge_data_dir / "bridge.pid"
+            if pid_file.exists():
+                pid_file.unlink()
+                logger.info("PID file removed")
+    return 0
 
 
 def _run_feishu_bridge(args: argparse.Namespace, config: Config) -> int:
@@ -1032,9 +1135,9 @@ Examples:
 
     parser.add_argument(
         "--bridge",
-        choices=["cli", "feishu"],
+        type=str,
         default="cli",
-        help="Bridge to use: cli (default, daily analysis daemon), feishu (Feishu chat)",
+        help="Bridge(s) to use, comma-separated: cli, feishu (e.g., --bridge cli,feishu)",
     )
 
     # Configuration commands

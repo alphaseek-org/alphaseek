@@ -63,21 +63,26 @@ class ModelConfig:
         model: Model ID for API calls (e.g., "gpt-4-turbo")
         endpoint: API endpoint path (e.g., "/v1/chat/completions" or "/v1/responses")
         tags: Capability tags for filtering (e.g., ["coding", "reasoning"])
+        vector_size: For embedding models, the output vector dimensions (e.g., 1024)
     """
 
     name: str
     model: str
     endpoint: str
     tags: list[str] = field(default_factory=list)
+    vector_size: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize model config to dictionary."""
-        return {
+        result = {
             "name": self.name,
             "model": self.model,
             "endpoint": self.endpoint,
             "tags": self.tags,
         }
+        if self.vector_size is not None:
+            result["vector_size"] = self.vector_size
+        return result
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ModelConfig:
@@ -89,6 +94,7 @@ class ModelConfig:
                 "endpoint", data.get("url", "/v1/chat/completions")
             ),  # Support legacy 'url' field
             tags=data.get("tags", []),
+            vector_size=data.get("vector_size"),
         )
 
 

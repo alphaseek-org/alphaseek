@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import json
+import asyncio
 import logging
 import sys
-from pathlib import Path
 
 from webhub import __version__
-from webhub.crawl import crawl_urls, extract_links_from_search_engines
-from webhub.models import QueryResult
-from webhub.search import search_ddgs
+from webhub.models import WebhubConfig
 
 logger = logging.getLogger(__name__)
 
@@ -23,100 +20,76 @@ def setup_logging(verbose: bool = False) -> None:
     )
 
 
-def read_queries(query_file: Path) -> list[str]:
-    if not query_file.exists():
-        logger.error(f"Query file not found: {query_file}")
-        return []
+def run_daemon(args: argparse.Namespace) -> int:
+    from alphaseek.config import Config
+    from webhub.daemon import WebhubDaemon
 
-    queries = []
-    with open(query_file, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#"):
-                queries.append(line)
+    alphaseek_config = Config.load()
+    rag_config = alphaseek_config.rag
+    seed_queries = list(rag_config.queries)
+    if args.seed_queries:
+        seed_queries.extend(args.seed_queries)
 
-    logger.info(f"Loaded {len(queries)} queries from {query_file}")
-    return queries
+    webhub_config = WebhubConfig(
+        redis_url=args.redis_url or rag_config.redis_url,
+        qdrant_url=args.qdrant_url or rag_config.qdrant_url,
+        collection_name=args.collection or rag_config.collection_name,
+        crawl_interval_seconds=args.interval or rag_config.crawl_interval_seconds,
+        max_results_per_query=args.max_results or rag_config.max_results_per_query,
+        score_threshold=rag_config.score_threshold,
+        max_return_chars_per_result=rag_config.max_return_chars_per_result,
+        seed_queries=seed_queries,
+    )
 
+    daemon = WebhubDaemon(config=webhub_config, alphaseek_config=alphaseek_config)
 
-def process_query(
-    query: str,
-    max_search_results: int = 10,
-    max_links_per_search_engine: int = 10,
-    headless: bool = True,
-) -> QueryResult:
-    result = QueryResult(query=query)
+    async def run() -> int:
+        try:
+            await daemon.start()
 
-    search_results = search_ddgs(query, max_results=max_search_results)
-    result.search_results = search_results
+            if args.once:
+                await daemon.run_once()
+            else:
+                logger.info("Running in daemon mode (Ctrl+C to stop)...")
+                await daemon.run_forever()
 
-    if not search_results:
-        logger.warning(f"No search results for query: {query}")
-        return result
+            return 0
+        except KeyboardInterrupt:
+            logger.info("Interrupted by user")
+            return 0
+        except Exception as e:
+            logger.error(f"Daemon error: {e}", exc_info=args.verbose)
+            return 1
+        finally:
+            await daemon.stop()
 
-    search_engine_urls = [r.url for r in search_results if r.is_search_engine]
-    regular_urls = [r.url for r in search_results if not r.is_search_engine]
-
-    if search_engine_urls:
-        extracted = extract_links_from_search_engines(search_engine_urls, headless=headless)
-        result.extracted_links = extracted[:max_links_per_search_engine * len(search_engine_urls)]
-
-    all_urls = regular_urls + result.extracted_links
-    seen: set[str] = set()
-    unique_urls = [url for url in all_urls if not (url in seen or seen.add(url))]
-
-    if unique_urls:
-        crawl_results = crawl_urls(unique_urls, headless=headless)
-        result.crawl_results = crawl_results
-
-    return result
+    return asyncio.run(run())
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="webhub",
-        description="Web search and crawling CLI with JavaScript support",
+        description="Webhub RAG daemon for web search, crawling, and knowledge indexing",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  webhub                          Search queries from ./query.txt
-  webhub -f queries.txt           Use custom query file
-  webhub -o results.json          Output results to JSON file
-  webhub --max-results 20         Increase search results per query
-  webhub --no-headless            Show browser window (for debugging)
+  webhub                          Run as daemon with Redis/Qdrant
+  webhub --once                   Run single crawl cycle then exit
+  webhub --redis-url redis://localhost:6379
+  webhub --qdrant-url http://localhost:6333
+  webhub --seed "AI news" --seed "ML trends"
         """,
     )
 
     parser.add_argument(
-        "-f", "--file",
-        type=Path,
-        default=Path("./query.txt"),
-        help="Query file path (default: ./query.txt)",
-    )
-    parser.add_argument(
-        "-o", "--output",
-        type=Path,
-        help="Output JSON file path (default: stdout)",
-    )
-    parser.add_argument(
         "--max-results",
         type=int,
-        default=10,
-        help="Maximum search results per query (default: 10)",
+        default=None,
+        help="Maximum search results per query (default: rag.max_results_per_query)",
     )
     parser.add_argument(
-        "--max-links",
-        type=int,
-        default=10,
-        help="Maximum links to extract per search engine result (default: 10)",
-    )
-    parser.add_argument(
-        "--no-headless",
-        action="store_true",
-        help="Disable headless mode (show browser window)",
-    )
-    parser.add_argument(
-        "-v", "--verbose",
+        "-v",
+        "--verbose",
         action="store_true",
         help="Enable verbose logging (DEBUG level)",
     )
@@ -126,6 +99,42 @@ Examples:
         version=f"%(prog)s {__version__}",
     )
 
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run single crawl cycle then exit",
+    )
+    parser.add_argument(
+        "--redis-url",
+        type=str,
+        default=None,
+        help="Redis connection URL (default: rag.redis_url)",
+    )
+    parser.add_argument(
+        "--qdrant-url",
+        type=str,
+        default=None,
+        help="Qdrant connection URL (default: rag.qdrant_url)",
+    )
+    parser.add_argument(
+        "--collection",
+        type=str,
+        default=None,
+        help="Qdrant collection name (default: rag.collection_name)",
+    )
+    parser.add_argument(
+        "--interval",
+        type=int,
+        default=None,
+        help="Crawl interval in seconds (default: rag.crawl_interval_seconds)",
+    )
+    parser.add_argument(
+        "--seed",
+        dest="seed_queries",
+        action="append",
+        help="Seed query to add to Redis (can be repeated)",
+    )
+
     return parser.parse_args()
 
 
@@ -133,43 +142,7 @@ def main() -> int:
     args = parse_args()
     setup_logging(verbose=args.verbose)
 
-    queries = read_queries(args.file)
-    if not queries:
-        logger.error("No queries to process")
-        return 1
-
-    headless = not args.no_headless
-    all_results: list[dict] = []
-
-    for i, query in enumerate(queries, 1):
-        logger.info(f"[{i}/{len(queries)}] Processing query: {query}")
-        try:
-            result = process_query(
-                query=query,
-                max_search_results=args.max_results,
-                max_links_per_search_engine=args.max_links,
-                headless=headless,
-            )
-            all_results.append(result.to_dict())
-
-            success_count = sum(1 for r in result.crawl_results if r.status == "success")
-            total_count = len(result.crawl_results)
-            logger.info(f"  -> Crawled {success_count}/{total_count} URLs successfully")
-        except Exception as e:
-            logger.error(f"Error processing query '{query}': {e}", exc_info=args.verbose)
-            all_results.append({"query": query, "error": str(e)})
-
-    output_data = {"queries": all_results}
-
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        with open(args.output, "w", encoding="utf-8") as f:
-            json.dump(output_data, f, ensure_ascii=False, indent=2)
-        logger.info(f"Results written to {args.output}")
-    else:
-        print(json.dumps(output_data, ensure_ascii=False, indent=2))
-
-    return 0
+    return run_daemon(args)
 
 
 if __name__ == "__main__":

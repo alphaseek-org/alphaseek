@@ -726,16 +726,16 @@ def run_cmd(
 
 **Workflow:**
 
-1. LLM crawls external weather page content (no auth needed):
+1. LLM queries cached public weather context (no auth needed):
    ```python
-   web_crawl(urls=["https://weather.example.com/current?city=SF"])
+   knowledge_search(query="current San Francisco weather")
    ```
 2. LLM calls Gitea API (auth needed):
    ```python
    http_post(url="http://gitea:3000/api/v1/.../comments", json_body={...}, token_name="gitea")
    ```
 
-**Expected Outcome:** The page crawl returns content without auth, and the API request uses the Gitea token.
+**Expected Outcome:** Public knowledge lookup runs without auth, and the API request uses the Gitea token.
 
 ### Use Case 6: Token Not Found Error
 

@@ -34,6 +34,66 @@ except ImportError:
 
 
 @dataclass
+class RagConfig:
+    """Shared RAG/Webhub runtime configuration."""
+
+    redis_url: str = "redis://localhost:6379"
+    qdrant_url: str = "http://localhost:6333"
+    collection_name: str = "alphaseek_knowledge"
+    crawl_interval_seconds: int = 3600
+    max_results_per_query: int = 10
+    score_threshold: float = 0.7
+    max_return_chars_per_result: int = 4000
+    queries: list[str] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> RagConfig:
+        if not data:
+            return cls()
+
+        raw_queries = data.get("queries", [])
+        queries: list[str] = []
+        if isinstance(raw_queries, list):
+            for item in raw_queries:
+                if isinstance(item, str):
+                    query = item
+                elif isinstance(item, dict):
+                    query = item.get("query", "")
+                else:
+                    continue
+                query = query.strip()
+                if query:
+                    queries.append(query)
+
+        return cls(
+            redis_url=data.get("redis_url", cls.redis_url),
+            qdrant_url=data.get("qdrant_url", cls.qdrant_url),
+            collection_name=data.get("collection_name", cls.collection_name),
+            crawl_interval_seconds=int(
+                data.get("crawl_interval_seconds", cls.crawl_interval_seconds)
+            ),
+            max_results_per_query=int(data.get("max_results_per_query", cls.max_results_per_query)),
+            score_threshold=float(data.get("score_threshold", cls.score_threshold)),
+            max_return_chars_per_result=int(
+                data.get("max_return_chars_per_result", cls.max_return_chars_per_result)
+            ),
+            queries=queries,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "redis_url": self.redis_url,
+            "qdrant_url": self.qdrant_url,
+            "collection_name": self.collection_name,
+            "crawl_interval_seconds": self.crawl_interval_seconds,
+            "max_results_per_query": self.max_results_per_query,
+            "score_threshold": self.score_threshold,
+            "max_return_chars_per_result": self.max_return_chars_per_result,
+            "queries": [{"query": query} for query in self.queries],
+        }
+
+
+@dataclass
 class Config:
     """Alphaseek configuration."""
 
@@ -108,6 +168,9 @@ class Config:
     # Note: bridge_enabled removed - bridges are always enabled when configured
     bridge_check_interval: int = 300
     bridge_data_dir: Path = field(default_factory=lambda: Path.home() / ".alphaseek" / "bridges")
+
+    # RAG/Webhub settings
+    rag: RagConfig = field(default_factory=RagConfig)
 
     # Internal: bridge configs passed through session context (not loaded from file)
     _bridge_configs: list[dict] = field(default_factory=list)
@@ -341,6 +404,10 @@ class Config:
             if "data_dir" in bridge:
                 self.bridge_data_dir = Path(bridge["data_dir"]).expanduser()
 
+        # RAG/Webhub settings
+        if "rag" in data:
+            self.rag = RagConfig.from_dict(data["rag"])
+
     def _apply_env_vars(self) -> None:
         """Apply environment variable overrides."""
         # Provider-specific API keys (highest priority)
@@ -452,6 +519,16 @@ class Config:
         if bridge_data_dir := os.getenv("ALPHASEEK_BRIDGE_DATA_DIR"):
             self.bridge_data_dir = Path(bridge_data_dir).expanduser()
 
+        if rag_redis_url := os.getenv("ALPHASEEK_RAG_REDIS_URL") or os.getenv(
+            "ALPHASEEK_REDIS_URL"
+        ):
+            self.rag.redis_url = rag_redis_url
+
+        if rag_qdrant_url := os.getenv("ALPHASEEK_RAG_QDRANT_URL") or os.getenv(
+            "ALPHASEEK_QDRANT_URL"
+        ):
+            self.rag.qdrant_url = rag_qdrant_url
+
     def save(self, config_path: Path | None = None) -> bool:
         """Save configuration to TOML file.
 
@@ -522,6 +599,7 @@ class Config:
                 "check_interval": self.bridge_check_interval,
                 "data_dir": str(self.bridge_data_dir),
             },
+            "rag": self.rag.to_dict(),
         }
 
         if self.api_key:
@@ -726,6 +804,7 @@ class Config:
                 "check_interval": self.bridge_check_interval,
                 "data_dir": str(self.bridge_data_dir),
             },
+            "rag": self.rag.to_dict(),
         }
 
     def to_serializable_dict(self) -> dict[str, Any]:
@@ -757,6 +836,7 @@ class Config:
             "filesystem_read_only": self.filesystem_read_only,
             "http_allowed_domains": self.http_allowed_domains,
             "http_timeout": self.http_timeout,
+            "rag": self.rag.to_dict(),
             "bridge_configs": self._bridge_configs,
             "token_registry": self._token_registry,
         }
@@ -801,6 +881,7 @@ class Config:
 
         config.http_allowed_domains = data.get("http_allowed_domains", config.http_allowed_domains)
         config.http_timeout = data.get("http_timeout", config.http_timeout)
+        config.rag = RagConfig.from_dict(data.get("rag"))
 
         config._bridge_configs = data.get("bridge_configs", [])
         config._token_registry = data.get("token_registry", {})

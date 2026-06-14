@@ -21,7 +21,7 @@ All providers use the **OpenAI Agents SDK** for unified tool calling and streami
 Built-in functions that work with **all providers**:
 - **Filesystem Functions** - `read_file`, `read_dir`, `write_file`, `append_file`, `delete_file`, `rename_fs`, `delete_dirs`, `create_dirs`
 - **HTTP API Functions** - `http_post`, `http_put`, `http_patch`, `http_delete`
-- **Web Content Functions** - `web_search`, `web_crawl`
+- **Knowledge Search Function** - `knowledge_search`
 - **Script Functions** - `get_env`, `run_script` for Flame-backed script execution
 - **Token Functions** - `list_tokens` for authentication token management
 - **Skills Functions** - `load_skill` for dynamic skill loading
@@ -662,12 +662,12 @@ alphaseek --show-logs
 ### Built-in Functions
 - **8** Filesystem functions (`read_file`, `read_dir`, `write_file`, `append_file`, `delete_file`, `rename_fs`, `delete_dirs`, `create_dirs`) — 2 always, 6 write-enabled
 - **4** HTTP API functions (`http_post`, `http_put`, `http_patch`, `http_delete`)
-- **2** Web content functions (`web_search`, `web_crawl`)
+- **1** Knowledge/RAG function (`knowledge_search`)
 - **2** Environment/script functions (`get_env`, `run_script`)
 - **1** Token function (`list_tokens`)
 - **1** Skills function (`load_skill`)
 - **2** Team functions (`intro_member`, `assign_tasks`)
-- **20 total functions** (14 always available, 6 conditional on write access)
+- **19 total functions** (13 always available, 6 conditional on write access)
 
 ### Skills
 - **Weather skill** - Real-time weather data via Open-Meteo API
