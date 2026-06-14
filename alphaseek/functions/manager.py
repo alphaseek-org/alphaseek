@@ -456,7 +456,7 @@ CONSTRAINTS: [time, scope, dependencies]
 
         self.register(
             name="knowledge_search",
-            description="Search the knowledge base for relevant information based on the given query.",
+            description="Search the knowledge base for relevant information, including latest news, government policies, and strategies.",
             parameters={
                 "type": "object",
                 "properties": {
