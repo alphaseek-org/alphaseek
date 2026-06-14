@@ -11,37 +11,36 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SIMPLIFY_SYSTEM_PROMPT = """You are a search query optimizer. Your task is to:
-1. Simplify verbose queries into concise search terms
-2. Identify semantically similar queries and merge them
-3. Remove redundant or duplicate queries
+SIMPLIFY_SYSTEM_PROMPT = """You are a search query deduplication expert. Your PRIMARY goal is to AGGRESSIVELY reduce the number of queries by merging similar ones.
 
-Rules:
-- Keep queries focused on the core search intent
-- Preserve important keywords, dates, and specific terms
-- Remove filler words and unnecessary context
-- Merge queries that would return the same search results
-- Output valid JSON only"""
+CRITICAL RULES:
+1. MERGE queries about the same topic even if wording differs
+2. MERGE queries about the same country/market/index into ONE query
+3. MERGE queries about the same time period (Q1 2026, first quarter 2026, etc.)
+4. SIMPLIFY to short, keyword-focused search terms (5-10 words max)
+5. REMOVE all filler words, questions formats, verbose phrasing
+6. If 5 queries are about "China economy 2026", output ONLY ONE: "China economy 2026"
 
-SIMPLIFY_USER_PROMPT = """Given these search queries, simplify and deduplicate them.
+Example transformations:
+- "What is China's GDP growth rate in Q1 2026?" → "China GDP Q1 2026"
+- "How is the Chinese economy performing in early 2026?" → "China GDP Q1 2026" (SAME as above!)
+- "China economic growth first quarter" → "China GDP Q1 2026" (SAME as above!)
 
-Input queries:
+Your output MUST have FEWER queries than input. If you return the same count, you have FAILED."""
+
+SIMPLIFY_USER_PROMPT = """DEDUPLICATE these {count} queries into as FEW as possible:
+
 {queries}
 
-Return a JSON object with:
-- "simplified": list of unique, optimized search queries
-- "mapping": object mapping each original query to its simplified version
+Rules:
+- Output should have SIGNIFICANTLY fewer queries than input
+- Merge ALL variations of the same topic
+- Use short keyword format (5-10 words)
 
-Example output:
-{{
-  "simplified": ["China GDP Q1 2026", "PBOC monetary policy 2026"],
-  "mapping": {{
-    "What is the GDP growth rate of China in Q1 2026?": "China GDP Q1 2026",
-    "China's economic growth first quarter 2026": "China GDP Q1 2026"
-  }}
-}}
+Return JSON:
+{{"simplified": ["query1", "query2", ...], "mapping": {{"original": "simplified", ...}}}}
 
-Return ONLY valid JSON, no markdown or explanation."""
+JSON only, no explanation:"""
 
 
 class QuerySimplifier:
@@ -76,14 +75,11 @@ class QuerySimplifier:
     async def simplify_queries(
         self,
         queries: list[str],
-        *,
-        max_queries_per_batch: int = 50,
     ) -> tuple[list[str], dict[str, str]]:
         """Simplify and deduplicate queries using LLM.
 
         Args:
             queries: List of search queries to process
-            max_queries_per_batch: Maximum queries to process in one LLM call
 
         Returns:
             Tuple of (simplified_queries, original_to_simplified_mapping)
@@ -94,28 +90,12 @@ class QuerySimplifier:
         if len(queries) <= 2:
             return queries, {q: q for q in queries}
 
-        all_simplified: list[str] = []
-        all_mapping: dict[str, str] = {}
-
-        for i in range(0, len(queries), max_queries_per_batch):
-            batch = queries[i : i + max_queries_per_batch]
-            try:
-                simplified, mapping = await self._simplify_batch(batch)
-                all_simplified.extend(simplified)
-                all_mapping.update(mapping)
-            except Exception as e:
-                logger.warning(f"Failed to simplify query batch: {e}")
-                all_simplified.extend(batch)
-                all_mapping.update({q: q for q in batch})
-
-        seen: set[str] = set()
-        unique_simplified = []
-        for q in all_simplified:
-            if q not in seen:
-                seen.add(q)
-                unique_simplified.append(q)
-
-        return unique_simplified, all_mapping
+        try:
+            simplified, mapping = await self._simplify_batch(queries)
+            return simplified, mapping
+        except Exception as e:
+            logger.warning(f"Failed to simplify queries: {e}")
+            return queries, {q: q for q in queries}
 
     async def _simplify_batch(
         self, queries: list[str]
@@ -123,7 +103,7 @@ class QuerySimplifier:
         client = self._get_client()
 
         queries_text = "\n".join(f"- {q}" for q in queries)
-        user_prompt = SIMPLIFY_USER_PROMPT.format(queries=queries_text)
+        user_prompt = SIMPLIFY_USER_PROMPT.format(count=len(queries), queries=queries_text)
 
         response = await client.chat.completions.create(
             model=self._model_config.model,
@@ -131,8 +111,8 @@ class QuerySimplifier:
                 {"role": "system", "content": SIMPLIFY_SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
-            temperature=0.3,
-            max_tokens=2000,
+            temperature=0.1,
+            max_tokens=8000,
         )
 
         content = response.choices[0].message.content or "{}"
