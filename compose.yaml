@@ -32,7 +32,7 @@ services:
     shm_size: "4gb"
     environment:
       - RUST_LOG=info
-      - CHROME_BIN=/usr/bin/chromium
+      - CHROME_BIN=/usr/bin/google-chrome
       - CHROMEDRIVER_PATH=/usr/bin/chromedriver
     deploy:
       mode: replicated
