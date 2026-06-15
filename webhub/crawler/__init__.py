@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from webhub.crawler.runner import FlameRunnerDispatcher
+from webhub.crawler.task import crawl_and_save
 from webhub.crawler.utils import (
     MAX_LINKS_PER_SEARCH_ENGINE_PAGE,
     MAX_SEARCH_ENGINE_PAGES,
@@ -112,7 +113,6 @@ __all__ = [
     "CompletedLinkState",
     "CrawlTaskConfig",
     "CrawlTaskOutcome",
-    "CrawlURLTask",
     "CrawlingLinkState",
     "FailedLinkState",
     "FlameRunnerDispatcher",
@@ -128,6 +128,7 @@ __all__ = [
     "build_pending_state",
     "build_saving_state",
     "build_skipped_state",
+    "crawl_and_save",
     "extract_links_from_html",
     "extract_links_from_search_engines",
     "crawl_urls",
@@ -218,7 +219,7 @@ def _crawl_url_payloads(
         }
 
     return FlameRunnerDispatcher().run(
-        CrawlURLTask.run,
+        crawl_and_save,
         candidates,
         args=(config,),
         kwargs={"headless": headless, "timeout": timeout},

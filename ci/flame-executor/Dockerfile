@@ -1,10 +1,10 @@
 FROM xflops/flame-executor-manager:v0.6.0
 
 ENV DEBIAN_FRONTEND=noninteractive
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     wget \
-    unzip \
     ca-certificates \
     gnupg \
     dbus \
@@ -37,29 +37,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xdg-utils \
     && rm -rf /var/lib/apt/lists/*
 
-ARG CHROME_VERSION=stable
-RUN set -ex \
-    && if [ "$CHROME_VERSION" = "stable" ]; then \
-         CHROME_VERSION=$(wget -qO- https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_STABLE); \
-       fi \
-    && ARCH=$(dpkg --print-architecture) \
-    && if [ "$ARCH" = "amd64" ]; then PLATFORM="linux64"; else PLATFORM="linux-arm64"; fi \
-    && wget -q "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${PLATFORM}/chrome-${PLATFORM}.zip" \
-    && unzip -q chrome-${PLATFORM}.zip \
-    && mv chrome-${PLATFORM} /opt/chrome \
-    && ln -sf /opt/chrome/chrome /usr/bin/google-chrome \
-    && ln -sf /opt/chrome/chrome /usr/bin/chromium \
-    && rm chrome-${PLATFORM}.zip \
-    && wget -q "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${PLATFORM}/chromedriver-${PLATFORM}.zip" \
-    && unzip -q chromedriver-${PLATFORM}.zip \
-    && mv chromedriver-${PLATFORM}/chromedriver /usr/bin/chromedriver \
-    && chmod +x /usr/bin/chromedriver \
-    && rm -rf chromedriver-${PLATFORM}* \
-    && mkdir -p /tmp/.X11-unix \
-    && chmod 1777 /tmp/.X11-unix
+RUN pip install --no-cache-dir playwright>=1.40.0 \
+    && playwright install chromium --with-deps \
+    && playwright install-deps chromium
 
-RUN google-chrome --version && chromedriver --version
-
-ENV CHROME_BIN=/usr/bin/google-chrome
-ENV CHROMEDRIVER_PATH=/usr/bin/chromedriver
 ENV DBUS_SESSION_BUS_ADDRESS=/dev/null

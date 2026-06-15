@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 RUNNER_NAME = "webhub-crawler"
 RUNNER_DEPENDENCIES = [
-    "selenium>=4.20.0",
+    "playwright>=1.40.0",
     "trafilatura>=1.12.0",
     "beautifulsoup4>=4.12.0",
     "redis>=5.0.0",
