@@ -222,7 +222,11 @@ class WebhubDaemon:
         query_manager = await self._get_query_manager()
 
         queries = await query_manager.get_all_queries()
-        logger.info(f"Processing {len(queries)} queries")
+        if self.config.max_queries > 0:
+            queries = queries[: self.config.max_queries]
+            logger.info(f"Limited to {len(queries)} queries (max_queries={self.config.max_queries})")
+        else:
+            logger.info(f"Processing {len(queries)} queries")
 
         queries = await self._simplify_queries(queries)
 

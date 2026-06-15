@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,12 @@ RUNNER_DEPENDENCIES = [
     "qdrant-client>=1.7.0",
     "openai>=1.0.0",
 ]
+
+_cached_runner: Any = None
+
+
+def _get_debug_keep_runner() -> bool:
+    return os.environ.get("WEBHUB_DEBUG_KEEP_RUNNER", "").lower() in ("1", "true", "yes")
 
 
 class FlameRunnerDispatcher:
@@ -39,6 +46,8 @@ class FlameRunnerDispatcher:
         error_result: Callable[[Any, str], dict[str, Any]],
         log_message: str,
     ) -> list[dict[str, Any]]:
+        global _cached_runner
+
         if not items:
             return []
 
@@ -50,13 +59,30 @@ class FlameRunnerDispatcher:
 
         logger.info(log_message)
         call_kwargs = kwargs or {}
+        keep_runner = _get_debug_keep_runner()
 
         try:
-            with Runner(
+            if keep_runner and _cached_runner is not None:
+                runner = _cached_runner
+                service = runner.service(task, autoscale=True)
+                futures = [service(item, *args, **call_kwargs) for item in items]
+                return runner.get(futures)
+
+            runner = Runner(
                 self.name,
                 dependencies=self.dependencies,
                 python_version=self.python_version,
-            ) as runner:
+            )
+
+            if keep_runner:
+                runner.__enter__()
+                _cached_runner = runner
+                logger.info("DEBUG: Keeping runner open for reuse")
+                service = runner.service(task, autoscale=True)
+                futures = [service(item, *args, **call_kwargs) for item in items]
+                return runner.get(futures)
+
+            with runner:
                 service = runner.service(task, autoscale=True)
                 futures = [service(item, *args, **call_kwargs) for item in items]
                 return runner.get(futures)

@@ -45,6 +45,7 @@ class RagConfig:
     score_threshold: float = 0.7
     max_return_chars_per_result: int = 4000
     queries: list[str] = field(default_factory=list)
+    max_queries: int = 0
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> RagConfig:
@@ -78,6 +79,7 @@ class RagConfig:
                 data.get("max_return_chars_per_result", cls.max_return_chars_per_result)
             ),
             queries=queries,
+            max_queries=int(data.get("max_queries", cls.max_queries)),
         )
 
     def to_dict(self) -> dict[str, Any]:

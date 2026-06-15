@@ -39,6 +39,7 @@ def run_daemon(args: argparse.Namespace) -> int:
         score_threshold=rag_config.score_threshold,
         max_return_chars_per_result=rag_config.max_return_chars_per_result,
         seed_queries=seed_queries,
+        max_queries=rag_config.max_queries,
     )
 
     daemon = WebhubDaemon(config=webhub_config, alphaseek_config=alphaseek_config)

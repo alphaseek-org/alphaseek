@@ -32,6 +32,7 @@ class WebhubConfig:
     score_threshold: float = 0.7
     max_return_chars_per_result: int = 4000
     seed_queries: list[str] = field(default_factory=list)
+    max_queries: int = 0
 
 
 @dataclass
