@@ -454,13 +454,13 @@ CONSTRAINTS: [time, scope, dependencies]
 
         self.register(
             name="knowledge_search",
-            description="Search the knowledge base for relevant information, including latest news, government policies, and strategies.",
+            description="Search the knowledge base for text-based information: news articles, government policies, industry reports, blog posts, research papers, and similar textual content. NOT for numerical market data - use other tools for stock prices, financial metrics, and real-time quotes.",
             parameters={
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "[REQUIRED] Search query string.",
+                        "description": "[REQUIRED] Search query string for text content (news, policies, blogs, reports).",
                     },
                     "max_results": {
                         "type": "integer",

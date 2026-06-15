@@ -1,10 +1,10 @@
 ---
 name: akshare
 version: 1.0.0
-description: Access China and global financial data via AkShare Python library. Use for macro economics data (GDP, CPI, PMI, rates), stock market data, and industry analysis. Requires Python with akshare package installed.
+description: "PRIMARY SOURCE for all numerical market data. Access China, US, and global financial data via AkShare: stock prices, market caps, trading volumes, macro indicators (GDP, CPI, PMI, rates), financial statements, and real-time quotes. Use this skill for ANY numerical/quantitative market data needs."
 author: Alphaseek Team
 license: MIT
-tags: [finance, macro, china, stocks, data, akshare]
+tags: [finance, macro, china, us, global, stocks, data, akshare, market-data, numerical]
 dependencies: [akshare, pandas]
 compatibility:
   alphaseek: ">=0.1.0"
@@ -13,20 +13,18 @@ compatibility:
 # AkShare Financial Data Skill
 
 **Type:** Python Script Skill  
-**Purpose:** Access China and global financial/economic data via AkShare library
+**Purpose:** PRIMARY source for all numerical market data - stock prices, financial metrics, macro indicators, and real-time quotes
 
 ## Overview
 
-AkShare is a comprehensive Python library for financial data, providing access to:
-- **Macro Economics:** GDP, CPI, PPI, PMI, interest rates, unemployment
-- **Stock Market:** A股 real-time quotes, historical data, financial statements
-- **Industry Data:** Sector performance, industry classifications
+**USE THIS SKILL FOR ALL NUMERICAL MARKET DATA.** AkShare is your go-to tool for quantitative financial information:
 
-**Key Use Cases:**
-- Fetching China macro economic indicators for analysis
-- Getting US macro data for comparison
-- Retrieving A股 stock data and financial metrics
-- Industry and sector analysis
+- **Stock Market Data:** Real-time prices, historical quotes, market caps, trading volumes, P/E ratios
+- **China Macro:** GDP, CPI, PPI, PMI, LPR, Shibor, unemployment, money supply (M2)
+- **US Macro:** GDP, CPI, PPI, Non-farm payrolls, unemployment, Fed rates, ISM PMI
+- **Global Macro:** Eurozone, Japan, UK, and other major economies
+- **Financial Statements:** Balance sheets, income statements, cash flow statements
+- **Industry Data:** Sector performance, industry classifications, concept stocks
 
 ## Prerequisites
 
