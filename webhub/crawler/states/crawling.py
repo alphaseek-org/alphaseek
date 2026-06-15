@@ -12,7 +12,7 @@ from webhub.crawler import (
     STATUS_SAVING,
     LinkState,
 )
-from webhub.crawler.utils import RenderOutputFormat, _render_with_selenium
+from webhub.crawler.utils import RenderOutputFormat, _render_with_playwright
 
 
 def _decode_redis_value(value: Any) -> str:
@@ -55,7 +55,7 @@ def _render_content(state: CrawlingLinkState) -> tuple[str | None, str | None]:
     if state.handler is None:
         return None, "Link state has no crawl handler"
 
-    rendered = _render_with_selenium(
+    rendered = _render_with_playwright(
         state.url,
         headless=state.handler.headless,
         output_fmt=RenderOutputFormat.MARKDOWN,

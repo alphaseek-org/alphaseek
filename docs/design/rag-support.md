@@ -224,7 +224,7 @@ Webhub is a standalone process and is not started through the Alphaseek bridge C
 | `VectorStore` | `webhub/vector.py` | Qdrant collection management, upserts, and search |
 | `EmbeddingService` | `webhub/embedding.py` | OpenAI-compatible embedding generation from shared config |
 | `CrawlTaskConfig` / runner URL task | `webhub/crawl.py` | Per-candidate runner task configuration, Redis link state machine, page extraction, embedding generation, Qdrant upserts, and Redis link status updates |
-| `webhub.crawl` | `webhub/crawl.py` | Flame runner dispatch for URL crawl tasks, local Selenium search-engine link extraction, and trafilatura page extraction helper |
+| `webhub.crawl` | `webhub/crawl.py` | Flame runner dispatch for URL crawl tasks, local Playwright search-engine link extraction, and trafilatura page extraction helper |
 | `knowledge_search` | `alphaseek/functions/web.py` | Agent-facing RAG-only cached search |
 
 ### Data Structures
@@ -371,7 +371,7 @@ def runner_url_task(candidate, task_config):
         return {"url": candidate.url, "status": "skipped"}
 
     try:
-        page = render_with_selenium_and_extract(candidate.url)
+        page = render_with_playwright_and_extract(candidate.url)
     except Exception as exc:
         redis.set_link_status(candidate.url, "failed", error=str(exc))
         return {"url": candidate.url, "status": "failed"}
@@ -409,7 +409,7 @@ async def crawl_candidates_with_runner(candidates, task_config):
     with Runner(
         "webhub-crawler",
         dependencies=[
-            "selenium",
+            "playwright",
             "trafilatura",
             "beautifulsoup4",
             "redis",
@@ -426,7 +426,7 @@ async def crawl_candidates_with_runner(candidates, task_config):
         return [future.get() for future in futures]
 
 
-def render_with_selenium(url):
+def render_with_playwright(url):
     driver.get(url)
     html = driver.page_source
     content = trafilatura.extract(html, output_format="markdown", url=url)
@@ -486,7 +486,7 @@ qdrant-client>=1.7
 openai>=1.0
 ddgs>=9.0
 flamepy>=0.6
-selenium>=4.20
+playwright>=1.40.0
 trafilatura>=1.12
 beautifulsoup4>=4.12
 ```
@@ -495,7 +495,7 @@ beautifulsoup4>=4.12
 
 - `webhub.cli` - standalone Webhub CLI entry point
 - `webhub.daemon` - RAG daemon orchestration
-- `webhub.crawl` - Flame runner URL tasks, local Selenium search-engine link extraction, and trafilatura page extraction
+- `webhub.crawl` - Flame runner URL tasks, local Playwright search-engine link extraction, and trafilatura page extraction
 - `webhub.search` - DuckDuckGo search
 - `alphaseek.config` - shared provider/API/model configuration
 - `alphaseek.functions.web` - RAG-only `knowledge_search`
@@ -535,10 +535,10 @@ beautifulsoup4>=4.12
 4. Every interval, Webhub:
    - Reads query strings from Redis list key `alphaseek:queries`
    - Searches each query with DDGS
-   - Uses locally rendered Selenium search-engine result pages to extract real outbound links without daemon-side deduplication
+   - Uses locally rendered Playwright search-engine result pages to extract real outbound links without daemon-side deduplication
    - Passes the full link candidate stream to Flame runner tasks
    - Each URL task uses the Redis-backed link state machine to skip, claim, complete, or fail the URL
-   - Each URL task crawls with Selenium and trafilatura
+   - Each URL task crawls with Playwright and trafilatura
    - Each URL task generates embeddings with the shared embedding model
    - Each URL task stores vectors and payloads in Qdrant
    - Each URL task marks URL status in Redis as `completed` or `failed`

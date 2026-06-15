@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from enum import StrEnum
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
@@ -15,6 +16,28 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 )
 
+BROWSER_ARGS = [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-gpu",
+    "--disable-software-rasterizer",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-breakpad",
+    "--disable-default-apps",
+    "--disable-hang-monitor",
+    "--disable-ipc-flooding-protection",
+    "--disable-popup-blocking",
+    "--disable-sync",
+    "--disable-renderer-backgrounding",
+    "--metrics-recording-only",
+    "--no-first-run",
+    "--ignore-certificate-errors",
+    "--mute-audio",
+]
+
 
 class RenderOutputFormat(StrEnum):
     HTML = "html"
@@ -22,155 +45,86 @@ class RenderOutputFormat(StrEnum):
     TEXT = "text"
 
 
-def _render_with_selenium(
+async def _render_with_playwright_async(
     url: str,
     *,
     headless: bool = True,
     output_fmt: RenderOutputFormat = RenderOutputFormat.MARKDOWN,
     timeout: int = 30,
 ) -> dict[str, str | int | None]:
-    import os
-    import shutil
-    import subprocess
-    import tempfile
-    import time
-    from contextlib import suppress
-
-    import trafilatura
-    from selenium import webdriver
-    from selenium.webdriver.chrome.options import Options
-    from selenium.webdriver.chrome.service import Service
-    from selenium.webdriver.support.ui import WebDriverWait
-
-    chromedriver_path = os.environ.get("CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
-    chrome_bin = os.environ.get("CHROME_BIN")
-
-    if not os.path.exists(chromedriver_path):
-        return {
-            "url": url,
-            "content": None,
-            "status": None,
-            "message": f"chromedriver not found at {chromedriver_path}",
-        }
+    from playwright.async_api import async_playwright
 
     try:
-        version_output = subprocess.run(
-            [chromedriver_path, "--version"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if version_output.returncode != 0:
-            return {
-                "url": url,
-                "content": None,
-                "status": None,
-                "message": f"chromedriver version check failed: {version_output.stderr}",
-            }
-    except Exception as e:
-        return {
-            "url": url,
-            "content": None,
-            "status": None,
-            "message": f"chromedriver pre-check failed: {e}",
-        }
-
-    temp_dir = tempfile.mkdtemp(prefix="webhub-chrome-")
-    driver = None
-
-    try:
-        options = Options()
-        if headless:
-            options.add_argument("--headless=new")
-        options.add_argument("--no-sandbox")
-        options.add_argument("--disable-setuid-sandbox")
-        options.add_argument("--disable-dev-shm-usage")
-        options.add_argument("--disable-gpu")
-        options.add_argument("--disable-software-rasterizer")
-        options.add_argument("--disable-extensions")
-        options.add_argument("--ignore-certificate-errors")
-        options.add_argument("--window-size=1440,1200")
-        options.add_argument("--remote-debugging-port=0")
-        options.add_argument("--disable-background-networking")
-        options.add_argument("--disable-default-apps")
-        options.add_argument("--disable-sync")
-        options.add_argument("--disable-translate")
-        options.add_argument("--metrics-recording-only")
-        options.add_argument("--no-first-run")
-        options.add_argument("--no-zygote")
-        options.add_argument("--single-process")
-        options.add_argument("--disable-site-isolation-trials")
-        options.add_argument("--disable-features=VizDisplayCompositor,IsolateOrigins,site-per-process")
-        options.add_argument("--disable-crash-reporter")
-        options.add_argument("--disable-breakpad")
-        options.add_argument(f"--user-agent={USER_AGENT}")
-        options.add_argument(f"--user-data-dir={temp_dir}")
-
-        if chrome_bin:
-            options.binary_location = chrome_bin
-
-        service = Service(executable_path=chromedriver_path)
-
-        driver = webdriver.Chrome(service=service, options=options)
-        driver.set_page_load_timeout(timeout)
-        driver.get(url)
-
-        with suppress(Exception):
-            WebDriverWait(driver, min(timeout, 20)).until(
-                lambda d: (
-                    d.execute_script("return document.readyState") in ("interactive", "complete")
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=headless, args=BROWSER_ARGS)
+            try:
+                context = await browser.new_context(
+                    user_agent=USER_AGENT,
+                    viewport={"width": 1440, "height": 1200},
+                    ignore_https_errors=True,
                 )
+                page = await context.new_page()
+
+                await page.goto(url, timeout=timeout * 1000, wait_until="domcontentloaded")
+
+                try:
+                    await page.wait_for_load_state("networkidle", timeout=min(timeout, 10) * 1000)
+                except Exception:
+                    pass
+
+                html = await page.content()
+                await context.close()
+            finally:
+                await browser.close()
+
+            if not html:
+                return {"url": url, "content": None, "status": None, "message": "Empty page content"}
+
+            if output_fmt == RenderOutputFormat.HTML:
+                return {"url": url, "content": html, "status": 200, "message": None}
+
+            import trafilatura
+            trafilatura_output_fmt = "txt" if output_fmt == RenderOutputFormat.TEXT else output_fmt.value
+            content = trafilatura.extract(
+                html,
+                output_format=trafilatura_output_fmt,
+                include_comments=False,
+                include_tables=True,
+                include_links=True,
+                no_fallback=False,
+                url=url,
             )
 
-        time.sleep(1)
-        html = driver.page_source or ""
-        if output_fmt == RenderOutputFormat.HTML:
-            return {
-                "url": url,
-                "content": html,
-                "status": 200,
-                "message": None,
-            }
+            if not content:
+                return {"url": url, "content": None, "status": None, "message": "No content extracted"}
 
-        trafilatura_output_fmt = (
-            "txt" if output_fmt == RenderOutputFormat.TEXT else output_fmt.value
-        )
-        content = trafilatura.extract(
-            html,
-            output_format=trafilatura_output_fmt,
-            include_comments=False,
-            include_tables=True,
-            include_links=True,
-            no_fallback=False,
-            url=url,
-        )
+            return {"url": url, "content": content, "status": 200, "message": None}
 
-        if not content:
-            return {
-                "url": url,
-                "content": None,
-                "status": None,
-                "message": "No content extracted",
-            }
-
-        return {
-            "url": url,
-            "content": content,
-            "status": 200,
-            "message": None,
-        }
     except Exception as e:
-        return {
-            "url": url,
-            "content": None,
-            "status": None,
-            "message": str(e),
-        }
-    finally:
-        if driver is not None:
-            with suppress(Exception):
-                driver.quit()
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        return {"url": url, "content": None, "status": None, "message": str(e)}
+
+
+def _render_with_playwright(
+    url: str,
+    *,
+    headless: bool = True,
+    output_fmt: RenderOutputFormat = RenderOutputFormat.MARKDOWN,
+    timeout: int = 30,
+) -> dict[str, str | int | None]:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    coro = _render_with_playwright_async(url, headless=headless, output_fmt=output_fmt, timeout=timeout)
+
+    if loop is not None:
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            future = pool.submit(asyncio.run, coro)
+            return future.result()
+    else:
+        return asyncio.run(coro)
 
 
 def _decode_search_redirect(url: str) -> str:

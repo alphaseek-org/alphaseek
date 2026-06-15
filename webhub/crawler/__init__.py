@@ -11,7 +11,7 @@ from webhub.crawler.utils import (
     MAX_LINKS_PER_SEARCH_ENGINE_PAGE,
     MAX_SEARCH_ENGINE_PAGES,
     RenderOutputFormat,
-    _render_with_selenium,
+    _render_with_playwright,
     extract_links_from_html,
 )
 from webhub.models import CrawlCandidate
@@ -113,6 +113,7 @@ __all__ = [
     "CompletedLinkState",
     "CrawlTaskConfig",
     "CrawlTaskOutcome",
+    "CrawlURLTask",
     "CrawlingLinkState",
     "FailedLinkState",
     "FlameRunnerDispatcher",
@@ -268,11 +269,11 @@ async def extract_links_from_search_engines(
 
     _ = session_id
     pages = urls[:MAX_SEARCH_ENGINE_PAGES]
-    logger.info(f"Extracting links from {len(pages)} search engine pages with local Selenium")
+    logger.info(f"Extracting links from {len(pages)} search engine pages with Playwright")
 
     def render_pages() -> list[dict[str, str | int | None]]:
         return [
-            _render_with_selenium(
+            _render_with_playwright(
                 url,
                 headless=headless,
                 output_fmt=RenderOutputFormat.HTML,
