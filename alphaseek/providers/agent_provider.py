@@ -151,7 +151,7 @@ except ImportError:
     logger.warning("openai-agents package not available")
 
 # Provider-specific configurations
-PROVIDER_CONFIGS = {
+PROVIDER_CONFIGS: dict[str, dict[str, Any]] = {
     "openai": {
         "base_url": "https://api.openai.com/v1",
         "default_model": "gpt-4o",
@@ -287,6 +287,7 @@ class AgentProvider(BaseProvider):
         Returns:
             OpenAIChatCompletionsModel or OpenAIResponsesModel instance
         """
+        assert self._client is not None
         if self._is_responses_endpoint(config):
             set_default_openai_api("responses")
             return OpenAIResponsesModel(
@@ -355,7 +356,7 @@ class AgentProvider(BaseProvider):
 
             logger.info(f"[AGENT-PROVIDER] Tool call: {name}({args})")
 
-            # Execute through FunctionManager (uses context)
+            assert self.function_manager is not None
             result = await self.function_manager.execute(name, args)
             result = _truncate_tool_result(result, max_chars=MAX_TOOL_RESULT_CHARS)
 
@@ -420,8 +421,9 @@ class AgentProvider(BaseProvider):
 
                     if item_type == "MessageOutputItem" and hasattr(item, "raw_item"):
                         raw = item.raw_item
-                        if hasattr(raw, "content") and raw.content:
-                            for content_block in raw.content:
+                        raw_content = getattr(raw, "content", None)
+                        if raw_content:
+                            for content_block in raw_content:
                                 if hasattr(content_block, "text"):
                                     yield (0, content_block.text)
 
@@ -432,7 +434,6 @@ class AgentProvider(BaseProvider):
 
         except Exception as e:
             logger.error(f"[AGENT-PROVIDER] Streaming error: {e}", exc_info=True)
-            raise
             raise
 
     def _build_input_from_messages(self, messages: list[Message]) -> str:

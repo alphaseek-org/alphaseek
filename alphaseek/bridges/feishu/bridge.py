@@ -21,7 +21,7 @@ try:
         ReplyMessageRequestBody,
     )
 except ImportError:
-    lark = None  # type: ignore
+    lark = None
 
 from alphaseek.agent import AgentExecutor
 from alphaseek.bridges.base import BaseBridge
@@ -344,11 +344,14 @@ Rules:
             self.stats.active_chats += 1
             messages_ref = None
         else:
+            assert chat_state_data is not None
             chat_state = ChatState.from_dict(chat_state_data)
 
             session_id = chat_state.session_id
-            session = self.session_manager.load_session(session_id) if session_id else None
-            if not session:
+            loaded_session = self.session_manager.load_session(session_id) if session_id else None
+            if loaded_session:
+                session = loaded_session
+            else:
                 self.logger.warning(f"Session {session_id} not found, creating new")
                 session = self.session_manager.create_session()
                 chat_state.session_id = session.id

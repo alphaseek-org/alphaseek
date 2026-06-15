@@ -57,7 +57,6 @@ def _render_content(state: CrawlingLinkState) -> tuple[str | None, str | None]:
 
     rendered = _render_with_playwright(
         state.url,
-        headless=state.handler.headless,
         output_fmt=RenderOutputFormat.MARKDOWN,
         timeout=state.handler.timeout,
     )

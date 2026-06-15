@@ -9,7 +9,6 @@ from webhub.search import is_search_engine_url
 
 logger = logging.getLogger(__name__)
 
-MAX_SEARCH_ENGINE_PAGES = 5
 MAX_LINKS_PER_SEARCH_ENGINE_PAGE = 20
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -48,7 +47,6 @@ class RenderOutputFormat(StrEnum):
 async def _render_with_playwright_async(
     url: str,
     *,
-    headless: bool = True,
     output_fmt: RenderOutputFormat = RenderOutputFormat.MARKDOWN,
     timeout: int = 30,
 ) -> dict[str, str | int | None]:
@@ -56,7 +54,7 @@ async def _render_with_playwright_async(
 
     try:
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=headless, args=BROWSER_ARGS)
+            browser = await p.chromium.launch(headless=True, args=BROWSER_ARGS)
             try:
                 context = await browser.new_context(
                     user_agent=USER_AGENT,
@@ -107,7 +105,6 @@ async def _render_with_playwright_async(
 def _render_with_playwright(
     url: str,
     *,
-    headless: bool = True,
     output_fmt: RenderOutputFormat = RenderOutputFormat.MARKDOWN,
     timeout: int = 30,
 ) -> dict[str, str | int | None]:
@@ -116,7 +113,7 @@ def _render_with_playwright(
     except RuntimeError:
         loop = None
 
-    coro = _render_with_playwright_async(url, headless=headless, output_fmt=output_fmt, timeout=timeout)
+    coro = _render_with_playwright_async(url, output_fmt=output_fmt, timeout=timeout)
 
     if loop is not None:
         import concurrent.futures
@@ -143,7 +140,7 @@ def _decode_search_redirect(url: str) -> str:
     return url
 
 
-def extract_links_from_html(html: str, base_url: str) -> list[str]:
+def _extract_links_from_html(html: str, base_url: str) -> list[str]:
     try:
         from bs4 import BeautifulSoup
     except ImportError:
@@ -168,3 +165,21 @@ def extract_links_from_html(html: str, base_url: str) -> list[str]:
             continue
 
     return links
+
+
+def _extract_links_from_search_engine(url: str, query: str) -> list[dict[str, str | None]]:
+    result = _render_with_playwright(
+        url,
+        output_fmt=RenderOutputFormat.HTML,
+        timeout=30,
+    )
+    html = result.get("content")
+    if not isinstance(html, str) or not html:
+        return []
+
+    links = _extract_links_from_html(html, url)
+    logger.info(f"Extracted {len(links)} links from search engine: {url}")
+    return [
+        {"url": link, "query": query, "title": None}
+        for link in links[:MAX_LINKS_PER_SEARCH_ENGINE_PAGE]
+    ]

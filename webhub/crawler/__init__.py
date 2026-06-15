@@ -7,13 +7,7 @@ from typing import Any
 
 from webhub.crawler.runner import FlameRunnerDispatcher
 from webhub.crawler.task import crawl_and_save
-from webhub.crawler.utils import (
-    MAX_LINKS_PER_SEARCH_ENGINE_PAGE,
-    MAX_SEARCH_ENGINE_PAGES,
-    RenderOutputFormat,
-    _render_with_playwright,
-    extract_links_from_html,
-)
+from webhub.crawler.utils import RenderOutputFormat
 from webhub.models import CrawlCandidate
 
 logger = logging.getLogger(__name__)
@@ -130,8 +124,6 @@ __all__ = [
     "build_saving_state",
     "build_skipped_state",
     "crawl_and_save",
-    "extract_links_from_html",
-    "extract_links_from_search_engines",
     "crawl_urls",
 ]
 
@@ -140,7 +132,6 @@ __all__ = [
 class CrawlURLTask:
     candidate: dict[str, Any]
     config: dict[str, Any]
-    headless: bool
     timeout: int
 
     @classmethod
@@ -149,13 +140,11 @@ class CrawlURLTask:
         candidate: dict[str, Any],
         config: dict[str, Any],
         *,
-        headless: bool,
         timeout: int,
     ) -> dict[str, str | None]:
         return cls(
             candidate=candidate,
             config=config,
-            headless=headless,
             timeout=timeout,
         ).execute()
 
@@ -208,7 +197,6 @@ def _crawl_url_payloads(
     candidates: list[dict[str, Any]],
     config: dict[str, Any],
     *,
-    headless: bool,
     timeout: int,
 ) -> list[dict[str, str | None]]:
     def crawl_error(candidate: dict[str, Any], message: str) -> dict[str, str | None]:
@@ -223,9 +211,8 @@ def _crawl_url_payloads(
         crawl_and_save,
         candidates,
         args=(config,),
-        kwargs={"headless": headless, "timeout": timeout},
+        kwargs={"timeout": timeout},
         error_result=crawl_error,
-        log_message=f"Dispatching {len(candidates)} URL crawl tasks using flamepy.runner",
     )
 
 
@@ -234,7 +221,6 @@ async def crawl_urls(
     config: CrawlTaskConfig,
     *,
     timeout: int = 30,
-    headless: bool = True,
 ) -> list[CrawlTaskOutcome]:
     payloads = [
         {"url": candidate.url, "query": candidate.query, "title": candidate.title}
@@ -244,7 +230,6 @@ async def crawl_urls(
         _crawl_url_payloads,
         payloads,
         asdict(config),
-        headless=headless,
         timeout=timeout,
     )
 
@@ -257,43 +242,3 @@ async def crawl_urls(
         )
         for result in raw_results
     ]
-
-
-async def extract_links_from_search_engines(
-    urls: list[str],
-    session_id: str | None = None,
-    headless: bool = True,
-) -> list[str]:
-    if not urls:
-        return []
-
-    _ = session_id
-    pages = urls[:MAX_SEARCH_ENGINE_PAGES]
-    logger.info(f"Extracting links from {len(pages)} search engine pages with Playwright")
-
-    def render_pages() -> list[dict[str, str | int | None]]:
-        return [
-            _render_with_playwright(
-                url,
-                headless=headless,
-                output_fmt=RenderOutputFormat.HTML,
-                timeout=30,
-            )
-            for url in pages
-        ]
-
-    raw_results = await asyncio.to_thread(render_pages)
-
-    all_links: list[str] = []
-    for raw in raw_results:
-        html = raw.get("content")
-        url = str(raw.get("url") or "")
-        if not isinstance(html, str) or not html:
-            continue
-
-        links = extract_links_from_html(html, url)
-        logger.info(f"Extracted {len(links)} links from {url}")
-        all_links.extend(links[:MAX_LINKS_PER_SEARCH_ENGINE_PAGE])
-
-    logger.info(f"Total links extracted: {len(all_links)}")
-    return all_links

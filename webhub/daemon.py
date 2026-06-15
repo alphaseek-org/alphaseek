@@ -13,7 +13,6 @@ from webhub.crawl import (
     STATUS_FAILED,
     CrawlTaskConfig,
     crawl_urls,
-    extract_links_from_search_engines,
 )
 from webhub.models import CrawlCandidate, WebhubConfig, WebhubStats
 from webhub.query import QueryManager
@@ -304,20 +303,10 @@ class WebhubDaemon:
                     logger.warning(f"No search results for query: {query[:50]}...")
                     continue
 
+                # Send ALL candidates directly - runner will handle search engine detection
                 for result in search_results:
-                    if result.is_search_engine:
-                        continue
                     candidates.append(
                         CrawlCandidate(url=result.url, query=query, title=result.title or None)
-                    )
-
-                search_engine_urls = [
-                    result.url for result in search_results if result.is_search_engine
-                ]
-                if search_engine_urls:
-                    extracted_links = await extract_links_from_search_engines(search_engine_urls)
-                    candidates.extend(
-                        CrawlCandidate(url=url, query=query) for url in extracted_links
                     )
             except Exception as e:
                 logger.error(f"Failed to search query '{query[:50]}...': {e}")

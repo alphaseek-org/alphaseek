@@ -21,11 +21,9 @@ from webhub.crawl import (
     PendingLinkState,
     RenderOutputFormat,
     SavingLinkState,
-    crawl_and_save,
     crawl_urls,
-    extract_links_from_html,
-    extract_links_from_search_engines,
 )
+from webhub.crawler.utils import _extract_links_from_html
 from webhub.daemon import WebhubDaemon
 from webhub.embedding import EmbeddingService
 from webhub.models import CrawlCandidate, SearchResult, WebhubConfig
@@ -172,26 +170,26 @@ def test_webhub_link_extraction_preserves_duplicates_before_runner_tasks() -> No
         '<a href="https://google.com/search?q=skip">Search engine</a>'
     )
 
-    assert extract_links_from_html(html, "https://search.example") == [
+    assert _extract_links_from_html(html, "https://search.example") == [
         "https://example.com/article",
         "https://example.com/article",
     ]
 
 
-async def test_search_engine_extraction_renders_locally_without_runner(monkeypatch) -> None:
+def test_runner_extracts_links_from_search_engine_url(monkeypatch) -> None:
+    from webhub.crawler.utils import _extract_links_from_search_engine
+
     calls: list[dict[str, Any]] = []
 
     def fake_render(
         url: str,
         *,
-        headless: bool,
         output_fmt: RenderOutputFormat,
         timeout: int,
     ) -> dict[str, Any]:
         calls.append(
             {
                 "url": url,
-                "headless": headless,
                 "output_fmt": output_fmt,
                 "timeout": timeout,
             }
@@ -203,29 +201,21 @@ async def test_search_engine_extraction_renders_locally_without_runner(monkeypat
             "message": None,
         }
 
-    class FailRunner:
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            raise AssertionError("search-engine extraction should not use flamepy.runner")
+    monkeypatch.setattr("webhub.crawler.utils._render_with_playwright", fake_render)
 
-    runner_module = ModuleType("flamepy.runner")
-    runner_module.Runner = FailRunner
-    monkeypatch.setitem(sys.modules, "flamepy.runner", runner_module)
-    monkeypatch.setattr("webhub.crawl._render_with_selenium", fake_render)
-
-    links = await extract_links_from_search_engines(
-        ["https://google.com/search?q=industry"],
-        headless=False,
+    results = _extract_links_from_search_engine(
+        "https://google.com/search?q=industry",
+        query="test query",
     )
 
     assert calls == [
         {
             "url": "https://google.com/search?q=industry",
-            "headless": False,
             "output_fmt": RenderOutputFormat.HTML,
             "timeout": 30,
         }
     ]
-    assert links == ["https://example.com/article"]
+    assert results == [{"url": "https://example.com/article", "query": "test query", "title": None}]
 
 
 def test_link_state_machine_executes_new_link_to_completed(monkeypatch) -> None:
@@ -482,10 +472,6 @@ async def test_daemon_dispatches_full_candidate_stream_to_runner_tasks(monkeypat
             ]
         return [SearchResult(title="Article C", url="https://c.example", body="")]
 
-    async def fake_extract(urls: list[str]) -> list[str]:
-        events.append(("extract", tuple(urls)))
-        return ["https://b.example", "https://a.example"]
-
     async def fake_crawl_urls(
         candidates: list[CrawlCandidate],
         config: CrawlTaskConfig,
@@ -504,7 +490,6 @@ async def test_daemon_dispatches_full_candidate_stream_to_runner_tasks(monkeypat
         ]
 
     monkeypatch.setattr("webhub.daemon.search_ddgs", fake_search)
-    monkeypatch.setattr("webhub.daemon.extract_links_from_search_engines", fake_extract)
     monkeypatch.setattr("webhub.daemon.crawl_urls", fake_crawl_urls)
 
     alphaseek_config = Config()
@@ -527,21 +512,19 @@ async def test_daemon_dispatches_full_candidate_stream_to_runner_tasks(monkeypat
 
     assert events == [
         ("search", "query one"),
-        ("extract", ("https://google.com/search?q=industry",)),
         ("search", "query two"),
         (
             "dispatch",
             [
                 "https://a.example",
-                "https://b.example",
-                "https://a.example",
+                "https://google.com/search?q=industry",
                 "https://c.example",
             ],
         ),
     ]
     assert query_manager.marked == ["query one", "query two"]
-    assert daemon.stats.urls_crawled == 4
-    assert daemon.stats.embeddings_generated == 4
+    assert daemon.stats.urls_crawled == 3
+    assert daemon.stats.embeddings_generated == 3
 
 
 async def test_crawl_urls_passes_one_payload_per_candidate(monkeypatch) -> None:
@@ -551,12 +534,10 @@ async def test_crawl_urls_passes_one_payload_per_candidate(monkeypatch) -> None:
         candidates: list[dict[str, Any]],
         config: dict[str, Any],
         *,
-        headless: bool,
         timeout: int,
     ) -> list[dict[str, str | None]]:
         captured["candidates"] = candidates
         captured["config"] = config
-        captured["headless"] = headless
         captured["timeout"] = timeout
         return [
             {"url": candidate["url"], "status": STATUS_COMPLETED, "message": None}
@@ -579,7 +560,6 @@ async def test_crawl_urls_passes_one_payload_per_candidate(monkeypatch) -> None:
             vector_size=3,
         ),
         timeout=42,
-        headless=False,
     )
 
     assert captured["candidates"] == [
@@ -587,7 +567,6 @@ async def test_crawl_urls_passes_one_payload_per_candidate(monkeypatch) -> None:
         {"url": "https://b.example", "query": "query", "title": None},
     ]
     assert captured["config"]["redis_url"] == "redis://redis.example"
-    assert captured["headless"] is False
     assert captured["timeout"] == 42
     assert results == [
         CrawlTaskOutcome(url="https://a.example", status=STATUS_COMPLETED),
@@ -658,7 +637,6 @@ def test_crawl_url_payloads_dispatches_one_runner_future_per_candidate(monkeypat
             {"url": "https://b.example", "query": "query", "title": None},
         ],
         {"redis_url": "redis://redis.example"},
-        headless=False,
         timeout=30,
     )
 
@@ -667,7 +645,7 @@ def test_crawl_url_payloads_dispatches_one_runner_future_per_candidate(monkeypat
         "https://a.example",
         "https://b.example",
     ]
-    assert all(call["kwargs"] == {"headless": False, "timeout": 30} for call in service_calls)
+    assert all(call["kwargs"] == {"timeout": 30} for call in service_calls)
     assert calls[-1] == {"future_count": 2}
     assert results == [
         {"url": "https://a.example", "status": STATUS_COMPLETED},
@@ -792,7 +770,6 @@ def test_runner_task_checks_status_crawls_embeds_and_upserts(monkeypatch) -> Non
     rendered_content = first_chunk + second_chunk
 
     def fake_render(state: CrawlingLinkState) -> tuple[str | None, str | None]:
-        assert state.handler.headless is True
         assert state.handler.timeout == 30
         return rendered_content, None
 
@@ -809,7 +786,6 @@ def test_runner_task_checks_status_crawls_embeds_and_upserts(monkeypatch) -> Non
             "vector_size": 3,
             "base_url": "https://api.example/v1",
         },
-        headless=True,
         timeout=30,
     )
 
@@ -868,7 +844,6 @@ def test_runner_task_skips_already_crawling_url(monkeypatch) -> None:
     result = CrawlURLTask.run(
         {"url": "https://article.example", "query": "query", "title": "Article"},
         {"redis_url": "redis://redis.example"},
-        headless=True,
         timeout=30,
     )
 

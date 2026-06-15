@@ -74,7 +74,7 @@ class ModelConfig:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize model config to dictionary."""
-        result = {
+        result: dict[str, Any] = {
             "name": self.name,
             "model": self.model,
             "endpoint": self.endpoint,

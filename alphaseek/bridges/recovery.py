@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from alphaseek.models import Message, Session
 
@@ -13,6 +13,20 @@ if TYPE_CHECKING:
     from alphaseek.session import SessionManager
 
 logger = logging.getLogger(__name__)
+
+
+class IssueStateProtocol(Protocol):
+    """Protocol for issue state objects."""
+
+    session_id: str | None
+    messages_ref: Any
+    team_assignment: Any
+
+
+class StateWithIssuesProtocol(Protocol):
+    """Protocol for state objects that have an issues dict."""
+
+    issues: dict[int, IssueStateProtocol]
 
 
 class BaseSessionRecoveryStrategy[TIssue, TState](ABC):
@@ -29,7 +43,9 @@ class BaseSessionRecoveryStrategy[TIssue, TState](ABC):
         """Attempt to recover or create session."""
 
 
-class BaseStateRecoveryStrategy[TIssue, TState](BaseSessionRecoveryStrategy[TIssue, TState]):
+class BaseStateRecoveryStrategy[TIssue](
+    BaseSessionRecoveryStrategy[TIssue, StateWithIssuesProtocol]
+):
     """Strategy: Recover session from state if session_id exists."""
 
     @abstractmethod
@@ -39,7 +55,7 @@ class BaseStateRecoveryStrategy[TIssue, TState](BaseSessionRecoveryStrategy[TIss
     def recover(
         self,
         issue: TIssue,
-        state: TState,
+        state: StateWithIssuesProtocol,
         session_manager: SessionManager,
         **kwargs: Any,
     ) -> Session | None:
@@ -68,7 +84,9 @@ class BaseStateRecoveryStrategy[TIssue, TState](BaseSessionRecoveryStrategy[TIss
         return None
 
 
-class BaseMessagesRefRecoveryStrategy[TIssue, TState](BaseSessionRecoveryStrategy[TIssue, TState]):
+class BaseMessagesRefRecoveryStrategy[TIssue](
+    BaseSessionRecoveryStrategy[TIssue, StateWithIssuesProtocol]
+):
     """Strategy: Recover session using messages_ref from IssueState."""
 
     def __init__(self, platform_name: str):
@@ -85,7 +103,7 @@ class BaseMessagesRefRecoveryStrategy[TIssue, TState](BaseSessionRecoveryStrateg
     def recover(
         self,
         issue: TIssue,
-        state: TState,
+        state: StateWithIssuesProtocol,
         session_manager: SessionManager,
         **kwargs: Any,
     ) -> Session | None:

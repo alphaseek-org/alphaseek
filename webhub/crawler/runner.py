@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import logging
-import os
+from collections import deque
 from collections.abc import Callable
 from typing import Any
+
+from webhub.crawler.utils import _extract_links_from_search_engine
+from webhub.search import is_search_engine_url
 
 logger = logging.getLogger(__name__)
 
@@ -16,12 +19,6 @@ RUNNER_DEPENDENCIES = [
     "qdrant-client>=1.7.0",
     "openai>=1.0.0",
 ]
-
-_cached_runner: Any = None
-
-
-def _get_debug_keep_runner() -> bool:
-    return os.environ.get("WEBHUB_DEBUG_KEEP_RUNNER", "").lower() in ("1", "true", "yes")
 
 
 class FlameRunnerDispatcher:
@@ -44,10 +41,7 @@ class FlameRunnerDispatcher:
         args: tuple[Any, ...] = (),
         kwargs: dict[str, Any] | None = None,
         error_result: Callable[[Any, str], dict[str, Any]],
-        log_message: str,
     ) -> list[dict[str, Any]]:
-        global _cached_runner
-
         if not items:
             return []
 
@@ -57,34 +51,36 @@ class FlameRunnerDispatcher:
             error = f"flamepy.runner is required for Webhub crawling: {e}"
             return [error_result(item, error) for item in items]
 
-        logger.info(log_message)
         call_kwargs = kwargs or {}
-        keep_runner = _get_debug_keep_runner()
+
+        runner = Runner(
+            self.name,
+            dependencies=self.dependencies,
+            python_version=self.python_version,
+        )
 
         try:
-            if keep_runner and _cached_runner is not None:
-                runner = _cached_runner
-                service = runner.service(task, autoscale=True)
-                futures = [service(item, *args, **call_kwargs) for item in items]
-                return runner.get(futures)
-
-            runner = Runner(
-                self.name,
-                dependencies=self.dependencies,
-                python_version=self.python_version,
-            )
-
-            if keep_runner:
-                runner.__enter__()
-                _cached_runner = runner
-                logger.info("DEBUG: Keeping runner open for reuse")
-                service = runner.service(task, autoscale=True)
-                futures = [service(item, *args, **call_kwargs) for item in items]
-                return runner.get(futures)
-
             with runner:
                 service = runner.service(task, autoscale=True)
-                futures = [service(item, *args, **call_kwargs) for item in items]
-                return runner.get(futures)
+                queue: deque[Any] = deque(items)
+                futures: list[Any] = []
+                search_engine_count = 0
+
+                while queue:
+                    item = queue.popleft()
+                    url = item.get("url", "") if isinstance(item, dict) else str(item)
+
+                    if is_search_engine_url(url):
+                        search_engine_count += 1
+                        query = item.get("query", "") if isinstance(item, dict) else ""
+                        extracted = _extract_links_from_search_engine(url, query)
+                        queue.extend(extracted)
+                    else:
+                        futures.append(service(item, *args, **call_kwargs))
+
+                if search_engine_count > 0:
+                    logger.info(f"Processed {search_engine_count} search engine URLs, {len(futures)} tasks submitted")
+
+                return runner.get(futures) if futures else []
         except Exception as e:
             return [error_result(item, str(e)) for item in items]

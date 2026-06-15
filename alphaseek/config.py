@@ -18,9 +18,9 @@ try:
     import tomllib  # Python 3.11+
 except ImportError:
     try:
-        import tomli as tomllib  # Fallback for Python < 3.11
+        import tomli as tomllib  # type: ignore[no-redef]
     except ImportError:
-        tomllib = None  # type: ignore
+        tomllib = None  # type: ignore[assignment]
 
 try:
     import tomli_w
@@ -75,9 +75,7 @@ class RagConfig:
             ),
             max_results_per_query=int(data.get("max_results_per_query", cls.max_results_per_query)),
             score_threshold=float(data.get("score_threshold", cls.score_threshold)),
-            max_return_chars_per_result=int(
-                data.get("max_return_chars_per_result", cls.max_result_size)
-            ),
+            max_result_size=int(data.get("max_return_chars_per_result", cls.max_result_size)),
             queries=queries,
             max_queries=int(data.get("max_queries", cls.max_queries)),
         )
@@ -553,7 +551,7 @@ class Config:
             logger.debug(f"Creating config directory: {config_path.parent}")
         config_path.parent.mkdir(parents=True, exist_ok=True)
 
-        toml_data = {
+        toml_data: dict[str, Any] = {
             "session": {
                 "data_dir": str(self.data_dir),
                 "format": self.session_format,

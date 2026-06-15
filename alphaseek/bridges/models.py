@@ -128,6 +128,12 @@ class BridgeStats:
     errors: int = 0
     last_check: datetime | None = None
     uptime_seconds: float = 0.0
+    # Feishu-specific stats
+    direct_messages: int = 0
+    group_messages: int = 0
+    mentions_received: int = 0
+    total_chats: int = 0
+    active_chats: int = 0
 
     def to_dict(self) -> dict:
         """Convert to dictionary for JSON serialization."""

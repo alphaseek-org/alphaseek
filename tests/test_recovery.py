@@ -36,12 +36,12 @@ class MockState:
     issues: dict[int, MockIssueState] = field(default_factory=dict)
 
 
-class ConcreteStateRecoveryStrategy(BaseStateRecoveryStrategy[MockIssue, MockState]):
+class ConcreteStateRecoveryStrategy(BaseStateRecoveryStrategy[MockIssue]):
     def get_issue_number(self, issue: MockIssue) -> int:
         return issue.number
 
 
-class ConcreteMessagesRefRecoveryStrategy(BaseMessagesRefRecoveryStrategy[MockIssue, MockState]):
+class ConcreteMessagesRefRecoveryStrategy(BaseMessagesRefRecoveryStrategy[MockIssue]):
     def get_issue_number(self, issue: MockIssue) -> int:
         return issue.number
 

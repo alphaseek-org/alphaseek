@@ -408,7 +408,7 @@ You are now responding as **{member_obj.metadata.name}** ({member_obj.metadata.r
 
         # Create provider config with the model and endpoint URL
         provider_config = ProviderConfig(
-            provider=config.provider,  # type: ignore
+            provider=config.provider,
             model=model_config.model,
             api_key=config.api_key,
             base_url=config.base_url,
