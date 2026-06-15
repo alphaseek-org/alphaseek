@@ -97,6 +97,8 @@ def _render_with_selenium(
         options.add_argument("--disable-translate")
         options.add_argument("--metrics-recording-only")
         options.add_argument("--no-first-run")
+        options.add_argument("--no-zygote")
+        options.add_argument("--disable-features=VizDisplayCompositor")
         options.add_argument(f"--user-agent={USER_AGENT}")
         options.add_argument(f"--user-data-dir={temp_dir}")
 
