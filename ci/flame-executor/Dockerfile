@@ -37,8 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xdg-utils \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir playwright>=1.40.0 \
-    && playwright install chromium --with-deps \
-    && playwright install-deps chromium
+RUN pip install --no-cache-dir --break-system-packages playwright>=1.40.0 \
+    && playwright install chromium --with-deps
 
 ENV DBUS_SESSION_BUS_ADDRESS=/dev/null
