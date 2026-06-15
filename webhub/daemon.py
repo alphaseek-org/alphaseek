@@ -247,14 +247,22 @@ class WebhubDaemon:
 
         completed = [r for r in task_results if r.status == STATUS_COMPLETED]
         failed = [r for r in task_results if r.status == STATUS_FAILED]
+        other = [r for r in task_results if r.status not in (STATUS_COMPLETED, STATUS_FAILED)]
 
         self.stats.urls_crawled += len(completed)
         self.stats.urls_failed += len(failed)
         self.stats.embeddings_generated += len(completed)
 
+        other_breakdown = ""
+        if other:
+            status_counts: dict[str, int] = {}
+            for r in other:
+                status_counts[r.status] = status_counts.get(r.status, 0) + 1
+            other_breakdown = " (" + ", ".join(f"{s}: {c}" for s, c in sorted(status_counts.items())) + ")"
+
         logger.info(
             f"Crawl results: {len(completed)} completed, {len(failed)} failed, "
-            f"{len(task_results) - len(completed) - len(failed)} other"
+            f"{len(other)} other{other_breakdown}"
         )
 
         if failed:
@@ -264,6 +272,14 @@ class WebhubDaemon:
                 )
             if len(failed) > 10:
                 logger.warning(f"... and {len(failed) - 10} more failures (not shown)")
+
+        if other:
+            for result in other[:5]:
+                logger.info(
+                    f"Crawl {result.status}: {result.url[:80]}... - {result.message or 'no message'}"
+                )
+            if len(other) > 5:
+                logger.info(f"... and {len(other) - 5} more '{other[0].status}' results (not shown)")
 
         for query in processed_queries:
             await query_manager.mark_crawled(query)

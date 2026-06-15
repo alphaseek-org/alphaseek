@@ -31,6 +31,7 @@ def _render_with_selenium(
 ) -> dict[str, str | int | None]:
     import os
     import shutil
+    import subprocess
     import tempfile
     import time
     from contextlib import suppress
@@ -40,6 +41,39 @@ def _render_with_selenium(
     from selenium.webdriver.chrome.options import Options
     from selenium.webdriver.chrome.service import Service
     from selenium.webdriver.support.ui import WebDriverWait
+
+    chromedriver_path = os.environ.get("CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
+    chrome_bin = os.environ.get("CHROME_BIN")
+
+    if not os.path.exists(chromedriver_path):
+        return {
+            "url": url,
+            "content": None,
+            "status": None,
+            "message": f"chromedriver not found at {chromedriver_path}",
+        }
+
+    try:
+        version_output = subprocess.run(
+            [chromedriver_path, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if version_output.returncode != 0:
+            return {
+                "url": url,
+                "content": None,
+                "status": None,
+                "message": f"chromedriver version check failed: {version_output.stderr}",
+            }
+    except Exception as e:
+        return {
+            "url": url,
+            "content": None,
+            "status": None,
+            "message": f"chromedriver pre-check failed: {e}",
+        }
 
     temp_dir = tempfile.mkdtemp(prefix="webhub-chrome-")
     driver = None
@@ -66,11 +100,9 @@ def _render_with_selenium(
         options.add_argument(f"--user-agent={USER_AGENT}")
         options.add_argument(f"--user-data-dir={temp_dir}")
 
-        chrome_bin = os.environ.get("CHROME_BIN")
         if chrome_bin:
             options.binary_location = chrome_bin
 
-        chromedriver_path = os.environ.get("CHROMEDRIVER_PATH", "/usr/bin/chromedriver")
         service = Service(executable_path=chromedriver_path)
 
         driver = webdriver.Chrome(service=service, options=options)
