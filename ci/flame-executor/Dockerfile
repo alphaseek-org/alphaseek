@@ -28,7 +28,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /tmp/.X11-unix \
     && chmod 1777 /tmp/.X11-unix \
     && ln -sf /usr/bin/chromium /usr/bin/google-chrome \
-    && ln -sf /usr/bin/chromium /usr/bin/chrome
+    && ln -sf /usr/bin/chromium /usr/bin/chrome \
+    && rm -f /usr/bin/chromedriver \
+    && ln -sf /usr/lib/chromium/chromedriver /usr/bin/chromedriver
 
 ENV CHROME_BIN=/usr/bin/chromium
 ENV CHROMEDRIVER_PATH=/usr/bin/chromedriver
