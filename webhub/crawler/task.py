@@ -175,8 +175,11 @@ def crawl_and_save(
         return hashlib.sha256(content.encode()).hexdigest()[:16]
 
     def build_document_id(u: str, chunk_index: int = 0) -> str:
-        base = hashlib.sha256(u.encode()).hexdigest()[:24]
-        return f"{base}-{chunk_index:04d}"
+        import uuid
+        base = hashlib.sha256(u.encode()).hexdigest()[:32]
+        chunk_hex = f"{chunk_index:08x}"
+        combined = base[:24] + chunk_hex
+        return str(uuid.UUID(combined))
 
     def split_document_content(content: str, max_chunk_size: int = 1000) -> list[str]:
         if not content:
