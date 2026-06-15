@@ -98,7 +98,11 @@ def _render_with_selenium(
         options.add_argument("--metrics-recording-only")
         options.add_argument("--no-first-run")
         options.add_argument("--no-zygote")
-        options.add_argument("--disable-features=VizDisplayCompositor")
+        options.add_argument("--single-process")
+        options.add_argument("--disable-site-isolation-trials")
+        options.add_argument("--disable-features=VizDisplayCompositor,IsolateOrigins,site-per-process")
+        options.add_argument("--disable-crash-reporter")
+        options.add_argument("--disable-breakpad")
         options.add_argument(f"--user-agent={USER_AGENT}")
         options.add_argument(f"--user-data-dir={temp_dir}")
 
