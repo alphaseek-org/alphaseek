@@ -223,7 +223,7 @@ class TestWebFunctionsRegistration:
                 vector_size=3,
             )
         ]
-        config.rag.max_return_chars_per_result = 7
+        config.rag.max_result_size = 7
 
         fake_redis = MagicMock()
         fake_redis.aclose = AsyncMock()

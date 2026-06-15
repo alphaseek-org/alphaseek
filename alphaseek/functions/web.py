@@ -281,7 +281,7 @@ async def knowledge_search(
                 else:
                     close()
 
-        max_chars = max(1, rag_config.max_return_chars_per_result)
+        max_chars = max(1, rag_config.max_result_size)
         cached_results = [
             {
                 "url": item.get("url", ""),

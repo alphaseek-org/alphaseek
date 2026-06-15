@@ -225,7 +225,7 @@ def test_config_rag_round_trip_and_env_overrides(monkeypatch):
         config.rag.crawl_interval_seconds = 120
         config.rag.max_results_per_query = 7
         config.rag.score_threshold = 0.8
-        config.rag.max_return_chars_per_result = 1234
+        config.rag.max_result_size = 1234
         config.rag.queries = ["AI industry news", "semiconductor policy China"]
 
         assert config.save(config_path)
@@ -237,7 +237,7 @@ def test_config_rag_round_trip_and_env_overrides(monkeypatch):
         assert loaded.rag.crawl_interval_seconds == 120
         assert loaded.rag.max_results_per_query == 7
         assert loaded.rag.score_threshold == 0.8
-        assert loaded.rag.max_return_chars_per_result == 1234
+        assert loaded.rag.max_result_size == 1234
         assert loaded.rag.queries == ["AI industry news", "semiconductor policy China"]
 
         restored = Config.from_dict(loaded.to_serializable_dict())

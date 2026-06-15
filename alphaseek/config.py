@@ -43,7 +43,7 @@ class RagConfig:
     crawl_interval_seconds: int = 3600
     max_results_per_query: int = 10
     score_threshold: float = 0.7
-    max_return_chars_per_result: int = 4000
+    max_result_size: int = 4000
     queries: list[str] = field(default_factory=list)
     max_queries: int = 0
 
@@ -76,7 +76,7 @@ class RagConfig:
             max_results_per_query=int(data.get("max_results_per_query", cls.max_results_per_query)),
             score_threshold=float(data.get("score_threshold", cls.score_threshold)),
             max_return_chars_per_result=int(
-                data.get("max_return_chars_per_result", cls.max_return_chars_per_result)
+                data.get("max_return_chars_per_result", cls.max_result_size)
             ),
             queries=queries,
             max_queries=int(data.get("max_queries", cls.max_queries)),
@@ -90,7 +90,7 @@ class RagConfig:
             "crawl_interval_seconds": self.crawl_interval_seconds,
             "max_results_per_query": self.max_results_per_query,
             "score_threshold": self.score_threshold,
-            "max_return_chars_per_result": self.max_return_chars_per_result,
+            "max_return_chars_per_result": self.max_result_size,
             "queries": [{"query": query} for query in self.queries],
         }
 

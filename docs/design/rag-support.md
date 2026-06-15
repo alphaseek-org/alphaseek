@@ -65,7 +65,7 @@ collection_name = "alphaseek_knowledge"
 crawl_interval_seconds = 3600
 max_results_per_query = 10
 score_threshold = 0.7
-max_return_chars_per_result = 4000
+max_result_size = 4000
 
 # Seed queries are loaded into Redis idempotently at daemon startup.
 # Once loaded, Redis becomes the authoritative source.

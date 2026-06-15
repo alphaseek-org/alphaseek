@@ -30,7 +30,7 @@ class WebhubConfig:
     crawl_interval_seconds: int = 3600
     max_results_per_query: int = 10
     score_threshold: float = 0.7
-    max_return_chars_per_result: int = 4000
+    max_result_size: int = 4000
     seed_queries: list[str] = field(default_factory=list)
     max_queries: int = 0
 

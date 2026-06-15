@@ -37,7 +37,7 @@ def run_daemon(args: argparse.Namespace) -> int:
         crawl_interval_seconds=args.interval or rag_config.crawl_interval_seconds,
         max_results_per_query=args.max_results or rag_config.max_results_per_query,
         score_threshold=rag_config.score_threshold,
-        max_return_chars_per_result=rag_config.max_return_chars_per_result,
+        max_return_chars_per_result=rag_config.max_result_size,
         seed_queries=seed_queries,
         max_queries=rag_config.max_queries,
     )
