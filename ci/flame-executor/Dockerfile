@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     gnupg \
     dbus \
+    dumb-init \
     fonts-liberation \
     libasound2t64 \
     libatk-bridge2.0-0 \
@@ -41,3 +42,6 @@ RUN pip install --no-cache-dir --break-system-packages playwright>=1.40.0 \
     && playwright install chromium --with-deps
 
 ENV DBUS_SESSION_BUS_ADDRESS=/dev/null
+
+ENTRYPOINT ["/usr/bin/dumb-init", "--"]
+CMD ["/usr/local/flame/bin/flame-executor-manager"]
