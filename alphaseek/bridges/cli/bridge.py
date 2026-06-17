@@ -9,6 +9,7 @@ import os
 import re
 import signal
 import threading
+import time
 from datetime import datetime, timedelta
 from datetime import time as datetime_time
 from pathlib import Path
@@ -28,7 +29,11 @@ DAILY_REPORT_MINUTE = 5
 DAILY_REPORT_AUTHOR = "AlphaSeek Research"
 DAILY_REPORT_NOTES = "AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。"
 DAILY_REPORT_PROMPT_TEMPLATE = "daily_stock_report.md.j2"
+DAILY_POST_TEMPLATE = "daily_post.md.j2"
 DAILY_REPORT_MIN_TOOL_TURNS = 40
+QUANT_REPORT_FILENAME = "quant_strategy.md"
+QUANT_REPORT_POLL_INTERVAL = 10  # seconds
+QUANT_REPORT_MAX_WAIT = 1800  # 30 minutes
 SOURCE_SECTION_RE = re.compile(r"(?im)^#{2,3}\s*(数据来源|资料来源|来源|data sources|sources)\b")
 SOURCE_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
 PROMPT_TEMPLATE_ENV = Environment(
@@ -106,8 +111,13 @@ class CliBridge:
                 return None
 
         logger.info("Generating daily AI industry analysis for %s", current_time.date())
-        report_body = self._generate_report(current_time)
-        post_content = self._build_post_content(current_time, report_body)
+        self._drive_pm_workflow(current_time)
+
+        quant_report_path = self._quant_report_path(current_time)
+        if not self._wait_for_quant_report(quant_report_path):
+            raise RuntimeError(f"Quant report not found after PM workflow: {quant_report_path}")
+
+        post_content = self._build_post_content(current_time, quant_report_path)
         self._write_post(post_path, post_content)
         logger.info("Published daily AI industry analysis: %s", post_path)
         return post_path
@@ -120,7 +130,12 @@ class CliBridge:
             logger.error("Daily AI industry analysis failed: %s", e, exc_info=True)
             return max(float(self.config.bridge_check_interval), 300.0)
 
-    def _generate_report(self, now: datetime) -> str:
+    def _drive_pm_workflow(self, now: datetime) -> None:
+        """Drive the PM to orchestrate report generation.
+
+        The PM delegates to specialists who write files to _data/reports/{date}/.
+        We don't expect meaningful content from the PM response itself.
+        """
         session_manager = self.session_manager_cls(self.config)
         session = session_manager.create_session(title=f"AI 行业分析日报 {now.date().isoformat()}")
 
@@ -160,15 +175,12 @@ class CliBridge:
             if close:
                 close()
 
-        report_body = "".join(response_parts).strip()
-        if not report_body:
-            raise RuntimeError("agent returned an empty report")
-
-        self._validate_report_sources(report_body)
+        pm_response = "".join(response_parts).strip()
+        logger.info("PM workflow completed: %s", pm_response[:200] if pm_response else "(no response)")
 
         session.add_message(
             "assistant",
-            report_body,
+            pm_response or "(PM workflow completed)",
             metadata={
                 "bridge": "cli",
                 "workflow": "daily_ai_industry_analysis",
@@ -176,7 +188,28 @@ class CliBridge:
         )
         session_manager.save_session(session)
 
-        return report_body
+    def _quant_report_path(self, now: datetime) -> Path:
+        return self._reports_dir(now) / QUANT_REPORT_FILENAME
+
+    def _reports_dir(self, now: datetime) -> Path:
+        return self.markdown_dir.parent / "_data" / "reports" / now.date().isoformat()
+
+    def _wait_for_quant_report(self, quant_report_path: Path, timeout: float | None = None) -> bool:
+        """Wait for the quant report file to appear.
+
+        Returns True if file exists, False if timeout exceeded.
+        """
+        timeout = timeout or QUANT_REPORT_MAX_WAIT
+        elapsed = 0.0
+        while elapsed < timeout:
+            if quant_report_path.exists():
+                logger.info("Found quant report: %s", quant_report_path)
+                return True
+            time.sleep(QUANT_REPORT_POLL_INTERVAL)
+            elapsed += QUANT_REPORT_POLL_INTERVAL
+            logger.debug("Waiting for quant report... (%.0fs elapsed)", elapsed)
+        logger.error("Timeout waiting for quant report: %s", quant_report_path)
+        return False
 
     def _find_pm_member(self, executor: Any) -> str | None:
         """Find the team member with the PM role.
@@ -217,34 +250,24 @@ class CliBridge:
         template = PROMPT_TEMPLATE_ENV.get_template(DAILY_REPORT_PROMPT_TEMPLATE)
         return template.render(report_date=report_date)
 
-    def _build_post_content(self, now: datetime, report_body: str) -> str:
+    def _build_post_content(self, now: datetime, quant_report_path: Path) -> str:
+        quant_content = quant_report_path.read_text(encoding="utf-8").strip()
+        quant_content = self._normalize_report_body(quant_content, "")
+        self._validate_report_sources(quant_content)
+
         title = f"AI 行业分析日报 - {now.year}年{now.month}月{now.day}日"
-        body = self._normalize_report_body(report_body, title)
-        self._validate_report_sources(body)
         edition = f"{now:%A, %B} {now.day}, {now.year}"
-        front_matter = "\n".join(
-            [
-                "---",
-                f'title: "{title}"',
-                f"date: {now.strftime('%Y-%m-%d %H:%M:%S %z').strip()}",
-                f'author: "{DAILY_REPORT_AUTHOR}"',
-                f'edition: "{edition}"',
-                f'notes: "{DAILY_REPORT_NOTES}"',
-                "categories: [blog]",
-                "tags: [ai, industry-analysis, agents]",
-                "---",
-                "",
-            ]
+
+        template = PROMPT_TEMPLATE_ENV.get_template(DAILY_POST_TEMPLATE)
+        return template.render(
+            title=title,
+            date=now.strftime("%Y-%m-%d %H:%M:%S %z").strip(),
+            author=DAILY_REPORT_AUTHOR,
+            edition=edition,
+            notes=DAILY_REPORT_NOTES,
+            report_date=now.date().isoformat(),
+            quant_content=quant_content,
         )
-        metadata_block = "\n".join(
-            [
-                f"**声明：** {DAILY_REPORT_NOTES}",
-                "",
-                "---",
-                "",
-            ]
-        )
-        return f"{front_matter}{metadata_block}{body.rstrip()}\n"
 
     def _normalize_report_body(self, report_body: str, title: str) -> str:
         body = self._strip_markdown_wrapper(self._strip_front_matter(report_body)).strip()

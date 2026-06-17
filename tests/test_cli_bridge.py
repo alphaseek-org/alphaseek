@@ -11,7 +11,11 @@ import pytest
 
 import alphaseek.cli as cli_module
 from alphaseek.bridges.cli import CliBridge
-from alphaseek.bridges.cli.bridge import DAILY_REPORT_MIN_TOOL_TURNS, DAILY_REPORT_PROMPT_TEMPLATE
+from alphaseek.bridges.cli.bridge import (
+    DAILY_REPORT_MIN_TOOL_TURNS,
+    DAILY_REPORT_PROMPT_TEMPLATE,
+    QUANT_REPORT_FILENAME,
+)
 from alphaseek.config import Config
 from alphaseek.models import DEFAULT_MODEL_TAG, ModelConfig, Session
 
@@ -38,37 +42,11 @@ class FakeExecutor:
         FakeExecutor.instances.append(self)
 
     async def send_message(self, content: str, member: str | None = None):
-        assert "daily AI industry analysis report" in content
-        yield (
-            0,
-            (
-                "---\ntitle: ignored\n---\n"
-                "## Market Signals\n\nAI industry update.\n\n"
-                "## 数据来源\n\n"
-                "- [FRED GDPC1](https://fred.stlouisfed.org/series/GDPC1): "
-                "US GDP, 2026-06-10 observation context.\n"
-            ),
-            False,
-        )
+        yield (0, "Daily report workflow complete. quant_strategy.md saved.", False)
         yield (0, "", True)
 
     def close(self) -> None:
         self.closed = True
-
-
-class FakeExecutorWithoutSourceUrls(FakeExecutor):
-    async def send_message(self, content: str, member: str | None = None):
-        assert member is None
-        yield (
-            0,
-            (
-                "## Market Signals\n\nMacro report without usable source URLs.\n\n"
-                "## 数据来源\n\n"
-                "- FRED GDPC1: US GDP.\n"
-            ),
-            False,
-        )
-        yield (0, "", True)
 
 
 class FakeSessionManager:
@@ -99,9 +77,26 @@ def make_config() -> Config:
     return config
 
 
+def setup_quant_report(tmp_path: Path, date_str: str) -> Path:
+    """Create the expected quant_strategy.md file that PM would generate."""
+    reports_dir = tmp_path.parent / "_data" / "reports" / date_str
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    quant_report = reports_dir / QUANT_REPORT_FILENAME
+    quant_report.write_text(
+        "## 量化策略简报\n\n"
+        "### 市场环境\n\nAI industry update.\n\n"
+        "## 数据来源\n\n"
+        "- [FRED GDPC1](https://fred.stlouisfed.org/series/GDPC1): "
+        "US GDP, 2026-06-10 observation context.\n",
+        encoding="utf-8",
+    )
+    return quant_report
+
+
 def test_run_once_writes_daily_post(tmp_path: Path):
     FakeExecutor.instances.clear()
     FakeSessionManager.saved_sessions.clear()
+    setup_quant_report(tmp_path, "2026-06-10")
 
     bridge = CliBridge(
         make_config(),
@@ -119,23 +114,17 @@ def test_run_once_writes_daily_post(tmp_path: Path):
     assert 'edition: "Wednesday, June 10, 2026"' in content
     assert 'notes: "AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。"' in content
     assert "categories: [blog]" in content
-    assert "title: ignored" not in content
-    assert "# AI 行业分析日报 - 2026年6月10日" not in content
     assert "**声明：** AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。" in content
-    assert "**Edition:**" not in content
-    assert "**Author:**" not in content
-    assert "## Market Signals" in content
+    assert "## 量化策略简报" in content
     assert "## 数据来源" in content
     assert "https://fred.stlouisfed.org/series/GDPC1" in content
 
     assert len(FakeExecutor.instances) == 1
     assert FakeExecutor.instances[0].closed is True
-    # Session is saved twice: once after user message, once after assistant response
     assert len(FakeSessionManager.saved_sessions) == 2
-    assert len(FakeSessionManager.saved_sessions[-1].messages) == 2
 
 
-def test_prompt_requests_content_only(tmp_path: Path):
+def test_prompt_instructs_pm_to_orchestrate(tmp_path: Path):
     bridge = CliBridge(
         make_config(),
         markdown_dir=tmp_path,
@@ -145,11 +134,9 @@ def test_prompt_requests_content_only(tmp_path: Path):
 
     prompt = bridge._build_prompt(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
-    assert "daily AI industry analysis report" in prompt
-    assert "role `macroeco`" not in prompt
-    assert "role `aiindustry`" not in prompt
-    assert "role `quant`" not in prompt
-    assert "source URLs" not in prompt
+    assert "Project Manager" in prompt
+    assert "orchestrate" in prompt.lower()
+    assert "Do NOT return the report content" in prompt
     assert "2026-06-10" in prompt
 
 
@@ -159,7 +146,7 @@ def test_prompt_template_lives_under_cli_bridge_prompts():
     assert template_path.is_file()
     template = template_path.read_text(encoding="utf-8")
     assert "{{ report_date }}" in template
-    assert "daily AI industry analysis report" in template
+    assert "orchestrate" in template.lower()
 
 
 def test_cli_bridge_uses_daily_report_tool_turn_budget(tmp_path: Path):
@@ -195,10 +182,19 @@ def test_cli_bridge_preserves_higher_configured_tool_turn_budget(tmp_path: Path)
 def test_run_once_rejects_report_without_source_urls(tmp_path: Path):
     FakeExecutor.instances.clear()
     FakeSessionManager.saved_sessions.clear()
+    reports_dir = tmp_path.parent / "_data" / "reports" / "2026-06-10"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    quant_report = reports_dir / QUANT_REPORT_FILENAME
+    quant_report.write_text(
+        "## 量化策略简报\n\nReport without usable source URLs.\n\n"
+        "## 数据来源\n\n- FRED GDPC1: US GDP.\n",
+        encoding="utf-8",
+    )
+
     bridge = CliBridge(
         make_config(),
         markdown_dir=tmp_path,
-        executor_cls=FakeExecutorWithoutSourceUrls,
+        executor_cls=FakeExecutor,
         session_manager_cls=FakeSessionManager,
     )
 
@@ -206,8 +202,23 @@ def test_run_once_rejects_report_without_source_urls(tmp_path: Path):
         bridge.run_once(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
     assert not (tmp_path / "2026-06-10-ai-industry-analysis.md").exists()
-    # Session is saved before validation, so one session exists with only user message
-    assert len(FakeSessionManager.saved_sessions) == 1
+
+
+def test_run_once_raises_when_quant_report_missing(tmp_path: Path, monkeypatch):
+    FakeExecutor.instances.clear()
+    FakeSessionManager.saved_sessions.clear()
+
+    bridge = CliBridge(
+        make_config(),
+        markdown_dir=tmp_path,
+        executor_cls=FakeExecutor,
+        session_manager_cls=FakeSessionManager,
+    )
+
+    monkeypatch.setattr(bridge, "_wait_for_quant_report", lambda path, timeout=None: False)
+
+    with pytest.raises(RuntimeError, match="Quant report not found"):
+        bridge.run_once(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
 
 def test_run_once_skips_existing_post(tmp_path: Path):
@@ -232,6 +243,7 @@ def test_run_once_skips_existing_post(tmp_path: Path):
 def test_run_once_debug_mode_regenerates_existing_post(tmp_path: Path):
     FakeExecutor.instances.clear()
     FakeSessionManager.saved_sessions.clear()
+    setup_quant_report(tmp_path, "2026-06-10")
     existing = tmp_path / "2026-06-10-ai-industry-analysis.md"
     existing.write_text("existing", encoding="utf-8")
 
@@ -248,22 +260,29 @@ def test_run_once_debug_mode_regenerates_existing_post(tmp_path: Path):
     assert post_path == existing
     content = existing.read_text(encoding="utf-8")
     assert content != "existing"
-    assert "## Market Signals" in content
+    assert "## 量化策略简报" in content
     assert len(FakeExecutor.instances) == 1
-    # Session is saved twice: once after user message, once after assistant response
     assert len(FakeSessionManager.saved_sessions) == 2
 
 
 def test_run_once_debug_mode_preserves_existing_post_when_new_report_invalid(tmp_path: Path):
     FakeExecutor.instances.clear()
     FakeSessionManager.saved_sessions.clear()
+    reports_dir = tmp_path.parent / "_data" / "reports" / "2026-06-10"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    quant_report = reports_dir / QUANT_REPORT_FILENAME
+    quant_report.write_text(
+        "## 量化策略简报\n\nReport without source URLs.\n\n"
+        "## 数据来源\n\n- No URLs here.\n",
+        encoding="utf-8",
+    )
     existing = tmp_path / "2026-06-10-ai-industry-analysis.md"
     existing.write_text("existing", encoding="utf-8")
 
     bridge = CliBridge(
         make_config(),
         markdown_dir=tmp_path,
-        executor_cls=FakeExecutorWithoutSourceUrls,
+        executor_cls=FakeExecutor,
         session_manager_cls=FakeSessionManager,
         debug_mode=True,
     )
@@ -272,8 +291,29 @@ def test_run_once_debug_mode_preserves_existing_post_when_new_report_invalid(tmp
         bridge.run_once(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
     assert existing.read_text(encoding="utf-8") == "existing"
-    # Session is saved before validation, so one session exists with only user message
-    assert len(FakeSessionManager.saved_sessions) == 1
+
+
+def test_wait_for_quant_report_finds_existing_file(tmp_path: Path):
+    reports_dir = tmp_path / "_data" / "reports" / "2026-06-10"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    quant_report = reports_dir / QUANT_REPORT_FILENAME
+    quant_report.write_text("test content", encoding="utf-8")
+
+    bridge = CliBridge(make_config(), markdown_dir=tmp_path / "_posts")
+    result = bridge._wait_for_quant_report(quant_report, timeout=1.0)
+
+    assert result is True
+
+
+def test_wait_for_quant_report_times_out(tmp_path: Path):
+    reports_dir = tmp_path / "_data" / "reports" / "2026-06-10"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    quant_report = reports_dir / QUANT_REPORT_FILENAME
+
+    bridge = CliBridge(make_config(), markdown_dir=tmp_path / "_posts")
+    result = bridge._wait_for_quant_report(quant_report, timeout=0.1)
+
+    assert result is False
 
 
 def test_parse_args_accepts_debug_flag(monkeypatch):
