@@ -454,7 +454,7 @@ CONSTRAINTS: [time, scope, dependencies]
 
         self.register(
             name="knowledge_search",
-            description="Search the knowledge base for text-based information: news articles, government policies, industry reports, blog posts, research papers, and similar textual content. NOT for numerical market data - use other tools for stock prices, financial metrics, and real-time quotes.",
+            description="Search the knowledge base for text-based information: news articles, government policies, industry reports, blog posts, research papers, and similar textual content. NOT for numerical market data - use other tools or skills for GDP, CPI, PMI, interest rates, stock prices, financial metrics, and real-time quotes.",
             parameters={
                 "type": "object",
                 "properties": {
