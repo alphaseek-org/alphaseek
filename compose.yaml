@@ -34,6 +34,11 @@ services:
       - RUST_LOG=info
       - CHROME_BIN=/usr/bin/google-chrome
       - CHROMEDRIVER_PATH=/usr/bin/chromedriver
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"
     deploy:
       mode: replicated
       replicas: 2
