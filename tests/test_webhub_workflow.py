@@ -21,12 +21,11 @@ from webhub.crawl import (
     PendingLinkState,
     RenderOutputFormat,
     SavingLinkState,
-    crawl_urls,
 )
 from webhub.crawler.utils import _extract_links_from_html
 from webhub.daemon import WebhubDaemon
 from webhub.embedding import EmbeddingService
-from webhub.models import CrawlCandidate, SearchResult, WebhubConfig
+from webhub.models import SearchResult, WebhubConfig
 from webhub.query import QUERIES_LIST_KEY, QUERY_META_PREFIX, QueryManager
 from webhub.rag import MAX_EMBEDDING_CHARS, build_content_hash, split_document_content
 from webhub.vector import VectorStore
@@ -458,27 +457,14 @@ def test_pending_state_skips_unknown_status() -> None:
 async def test_daemon_dispatches_full_candidate_stream_to_runner_tasks(monkeypatch) -> None:
     events: list[tuple[str, Any]] = []
 
-    async def fake_search(query: str, max_results: int) -> list[SearchResult]:
-        events.append(("search", query))
-        if query == "query one":
-            return [
-                SearchResult(title="Article A", url="https://a.example", body=""),
-                SearchResult(
-                    title="Search",
-                    url="https://google.com/search?q=industry",
-                    body="",
-                    is_search_engine=True,
-                ),
-            ]
-        return [SearchResult(title="Article C", url="https://c.example", body="")]
-
-    async def fake_crawl_urls(
-        candidates: list[CrawlCandidate],
+    async def fake_search_and_crawl(
+        queries: list[str],
         config: CrawlTaskConfig,
         *,
+        max_results_per_query: int,
         timeout: int,
     ) -> list[CrawlTaskOutcome]:
-        events.append(("dispatch", [candidate.url for candidate in candidates]))
+        events.append(("search_and_crawl", queries))
         assert config.redis_url == "redis://localhost:6379"
         assert config.qdrant_url == "http://localhost:6333"
         assert config.collection_name == "alphaseek_knowledge"
@@ -486,11 +472,12 @@ async def test_daemon_dispatches_full_candidate_stream_to_runner_tasks(monkeypat
         assert config.vector_size == 3
         assert timeout == 30
         return [
-            CrawlTaskOutcome(url=candidate.url, status=STATUS_COMPLETED) for candidate in candidates
+            CrawlTaskOutcome(url="https://a.example", status=STATUS_COMPLETED),
+            CrawlTaskOutcome(url="https://b.example", status=STATUS_COMPLETED),
+            CrawlTaskOutcome(url="https://c.example", status=STATUS_COMPLETED),
         ]
 
-    monkeypatch.setattr("webhub.daemon.search_ddgs", fake_search)
-    monkeypatch.setattr("webhub.daemon.crawl_urls", fake_crawl_urls)
+    monkeypatch.setattr("webhub.daemon.search_and_crawl", fake_search_and_crawl)
 
     alphaseek_config = Config()
     alphaseek_config.api_key = "sk-test"
@@ -511,146 +498,11 @@ async def test_daemon_dispatches_full_candidate_stream_to_runner_tasks(monkeypat
     await daemon._crawl_cycle()
 
     assert events == [
-        ("search", "query one"),
-        ("search", "query two"),
-        (
-            "dispatch",
-            [
-                "https://a.example",
-                "https://google.com/search?q=industry",
-                "https://c.example",
-            ],
-        ),
+        ("search_and_crawl", ["query one", "query two"]),
     ]
     assert query_manager.marked == ["query one", "query two"]
     assert daemon.stats.urls_crawled == 3
     assert daemon.stats.embeddings_generated == 3
-
-
-async def test_crawl_urls_passes_one_payload_per_candidate(monkeypatch) -> None:
-    captured: dict[str, Any] = {}
-
-    def fake_run_runner(
-        candidates: list[dict[str, Any]],
-        config: dict[str, Any],
-        *,
-        timeout: int,
-    ) -> list[dict[str, str | None]]:
-        captured["candidates"] = candidates
-        captured["config"] = config
-        captured["timeout"] = timeout
-        return [
-            {"url": candidate["url"], "status": STATUS_COMPLETED, "message": None}
-            for candidate in candidates
-        ]
-
-    monkeypatch.setattr("webhub.crawler._crawl_url_payloads", fake_run_runner)
-
-    results = await crawl_urls(
-        [
-            CrawlCandidate(url="https://a.example", query="query", title="A"),
-            CrawlCandidate(url="https://b.example", query="query", title=None),
-        ],
-        CrawlTaskConfig(
-            redis_url="redis://redis.example",
-            qdrant_url="http://qdrant.example",
-            collection_name="alphaseek_knowledge",
-            api_key="sk-test",
-            embedding_model="text-embedding-3-small",
-            vector_size=3,
-        ),
-        timeout=42,
-    )
-
-    assert captured["candidates"] == [
-        {"url": "https://a.example", "query": "query", "title": "A"},
-        {"url": "https://b.example", "query": "query", "title": None},
-    ]
-    assert captured["config"]["redis_url"] == "redis://redis.example"
-    assert captured["timeout"] == 42
-    assert results == [
-        CrawlTaskOutcome(url="https://a.example", status=STATUS_COMPLETED),
-        CrawlTaskOutcome(url="https://b.example", status=STATUS_COMPLETED),
-    ]
-
-
-def test_crawl_url_payloads_dispatches_one_runner_future_per_candidate(monkeypatch) -> None:
-    calls: list[dict[str, Any]] = []
-
-    class FakeFuture:
-        def __init__(self, url: str) -> None:
-            self.url = url
-
-        def get(self) -> dict[str, str]:
-            return {"url": self.url, "status": STATUS_COMPLETED}
-
-    class FakeRunner:
-        def __init__(
-            self,
-            name: str,
-            *,
-            dependencies: list[str],
-            python_version: str,
-        ) -> None:
-            self.name = name
-            self.dependencies = dependencies
-            self.python_version = python_version
-
-        def __enter__(self) -> FakeRunner:
-            return self
-
-        def __exit__(self, *args: object) -> None:
-            return None
-
-        def service(self, fn: Any, *, autoscale: bool) -> Any:
-            assert autoscale is True
-
-            def call(
-                candidate: dict[str, Any], config: dict[str, Any], **kwargs: Any
-            ) -> FakeFuture:
-                calls.append(
-                    {
-                        "candidate": candidate,
-                        "config": config,
-                        "kwargs": kwargs,
-                    }
-                )
-                return FakeFuture(candidate["url"])
-
-            return call
-
-        def get(self, futures: list[FakeFuture]) -> list[dict[str, str]]:
-            calls.append({"future_count": len(futures)})
-            return [future.get() for future in futures]
-
-    flamepy_module = ModuleType("flamepy")
-    runner_module = ModuleType("flamepy.runner")
-    runner_module.Runner = FakeRunner
-    monkeypatch.setitem(sys.modules, "flamepy", flamepy_module)
-    monkeypatch.setitem(sys.modules, "flamepy.runner", runner_module)
-
-    from webhub.crawler import _crawl_url_payloads
-
-    results = _crawl_url_payloads(
-        [
-            {"url": "https://a.example", "query": "query", "title": "A"},
-            {"url": "https://b.example", "query": "query", "title": None},
-        ],
-        {"redis_url": "redis://redis.example"},
-        timeout=30,
-    )
-
-    service_calls = [call for call in calls if "candidate" in call]
-    assert [call["candidate"]["url"] for call in service_calls] == [
-        "https://a.example",
-        "https://b.example",
-    ]
-    assert all(call["kwargs"] == {"timeout": 30} for call in service_calls)
-    assert calls[-1] == {"future_count": 2}
-    assert results == [
-        {"url": "https://a.example", "status": STATUS_COMPLETED},
-        {"url": "https://b.example", "status": STATUS_COMPLETED},
-    ]
 
 
 def test_split_document_content_preserves_complete_text() -> None:

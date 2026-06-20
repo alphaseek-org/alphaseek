@@ -8,7 +8,6 @@ from typing import Any
 from webhub.crawler.runner import FlameRunnerDispatcher
 from webhub.crawler.task import crawl_and_save
 from webhub.crawler.utils import RenderOutputFormat
-from webhub.models import CrawlCandidate
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +123,7 @@ __all__ = [
     "build_saving_state",
     "build_skipped_state",
     "crawl_and_save",
-    "crawl_urls",
+    "search_and_crawl",
 ]
 
 
@@ -193,43 +192,32 @@ class CrawlURLTask:
         }
 
 
-def _crawl_url_payloads(
-    candidates: list[dict[str, Any]],
+def _search_and_crawl_sync(
+    queries: list[str],
     config: dict[str, Any],
     *,
-    timeout: int,
+    max_results_per_query: int = 10,
+    timeout: int = 30,
 ) -> list[dict[str, str | None]]:
-    def crawl_error(candidate: dict[str, Any], message: str) -> dict[str, str | None]:
-        return {
-            "url": str(candidate["url"]),
-            "status": STATUS_FAILED,
-            "message": message,
-            "content_hash": None,
-        }
-
-    return FlameRunnerDispatcher().run(
-        crawl_and_save,
-        candidates,
-        args=(config,),
-        kwargs={"timeout": timeout},
-        error_result=crawl_error,
+    return FlameRunnerDispatcher(config).search_and_crawl(
+        queries,
+        max_results_per_query=max_results_per_query,
+        crawl_timeout=timeout,
     )
 
 
-async def crawl_urls(
-    candidates: list[CrawlCandidate],
+async def search_and_crawl(
+    queries: list[str],
     config: CrawlTaskConfig,
     *,
+    max_results_per_query: int = 10,
     timeout: int = 30,
 ) -> list[CrawlTaskOutcome]:
-    payloads = [
-        {"url": candidate.url, "query": candidate.query, "title": candidate.title}
-        for candidate in candidates
-    ]
     raw_results = await asyncio.to_thread(
-        _crawl_url_payloads,
-        payloads,
+        _search_and_crawl_sync,
+        queries,
         asdict(config),
+        max_results_per_query=max_results_per_query,
         timeout=timeout,
     )
 

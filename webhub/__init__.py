@@ -11,7 +11,7 @@ A CLI tool and library that:
 
 from __future__ import annotations
 
-from webhub.crawl import CrawlTaskConfig, CrawlTaskOutcome, crawl_urls
+from webhub.crawl import CrawlTaskConfig, CrawlTaskOutcome, search_and_crawl
 from webhub.embedding import EmbeddingService
 from webhub.models import (
     CrawlCandidate,
@@ -34,5 +34,5 @@ __all__ = [
     "WebhubConfig",
     "WebhubStats",
     "__version__",
-    "crawl_urls",
+    "search_and_crawl",
 ]

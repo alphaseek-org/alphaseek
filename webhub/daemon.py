@@ -12,12 +12,11 @@ from webhub.crawl import (
     STATUS_COMPLETED,
     STATUS_FAILED,
     CrawlTaskConfig,
-    crawl_urls,
+    search_and_crawl,
 )
-from webhub.models import CrawlCandidate, WebhubConfig, WebhubStats
+from webhub.models import WebhubConfig, WebhubStats
 from webhub.query import QueryManager
 from webhub.rag import DEFAULT_VECTOR_SIZE
-from webhub.search import search_ddgs
 
 if TYPE_CHECKING:
     from alphaseek.config import Config
@@ -227,22 +226,21 @@ class WebhubDaemon:
         else:
             logger.info(f"Processing {len(queries)} queries")
 
-        queries = await self._simplify_queries(queries)
-
-        candidates, processed_queries = await self._collect_crawl_candidates(queries)
-
-        if not candidates:
-            logger.info("No links found for this crawl cycle")
-            for query in processed_queries:
-                await query_manager.mark_crawled(query)
+        if not queries:
+            logger.info("No queries to process")
             return
 
-        logger.info(f"Dispatching {len(candidates)} crawl candidates to runner tasks")
-        task_results = await crawl_urls(
-            candidates,
+        queries = await self._simplify_queries(queries)
+
+        logger.info(f"Dispatching {len(queries)} queries to search and crawl service")
+        task_results = await search_and_crawl(
+            queries,
             self._build_crawl_task_config(),
+            max_results_per_query=self.config.max_results_per_query,
             timeout=30,
         )
+
+        self.stats.queries_processed += len(queries)
 
         completed = [r for r in task_results if r.status == STATUS_COMPLETED]
         failed = [r for r in task_results if r.status == STATUS_FAILED]
@@ -280,39 +278,8 @@ class WebhubDaemon:
             if len(other) > 5:
                 logger.info(f"... and {len(other) - 5} more '{other[0].status}' results (not shown)")
 
-        for query in processed_queries:
-            await query_manager.mark_crawled(query)
-
-    async def _collect_crawl_candidates(
-        self,
-        queries: list[str],
-    ) -> tuple[list[CrawlCandidate], list[str]]:
-        candidates: list[CrawlCandidate] = []
-        processed_queries: list[str] = []
-
         for query in queries:
-            try:
-                logger.info(f"Searching query: {query[:80]}...")
-                search_results = await search_ddgs(
-                    query, max_results=self.config.max_results_per_query
-                )
-                self.stats.queries_processed += 1
-                processed_queries.append(query)
-
-                if not search_results:
-                    logger.warning(f"No search results for query: {query[:50]}...")
-                    continue
-
-                # Send ALL candidates directly - runner will handle search engine detection
-                for result in search_results:
-                    candidates.append(
-                        CrawlCandidate(url=result.url, query=query, title=result.title or None)
-                    )
-            except Exception as e:
-                logger.error(f"Failed to search query '{query[:50]}...': {e}")
-                self.stats.errors += 1
-
-        return candidates, processed_queries
+            await query_manager.mark_crawled(query)
 
     async def add_query(self, query: str) -> bool:
         query_manager = await self._get_query_manager()

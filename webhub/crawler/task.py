@@ -98,6 +98,150 @@ def _split_document_content(content: str, max_chunk_size: int = 1000) -> list[st
     return chunks if chunks else [content[:max_chunk_size]]
 
 
+def _extract_links_from_search_engine_page(
+    url: str,
+    query: str,
+    *,
+    max_links: int = 20,
+    timeout: int = 30,
+) -> list[dict[str, str | None]]:
+    import logging
+
+    from urllib.parse import parse_qs, unquote, urljoin, urlparse
+
+    from playwright.sync_api import sync_playwright
+
+    from webhub.search import is_search_engine_url
+
+    logger = logging.getLogger(__name__)
+
+    def decode_search_redirect(href: str) -> str:
+        parsed = urlparse(href)
+        params = parse_qs(parsed.query)
+        for key in ("url", "q", "u", "uddg"):
+            values = params.get(key)
+            if not values:
+                continue
+            candidate = unquote(values[0])
+            if candidate.startswith(("http://", "https://")):
+                return candidate
+        return href
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, args=BROWSER_ARGS)
+            try:
+                context = browser.new_context(
+                    user_agent=USER_AGENT,
+                    viewport={"width": 1440, "height": 1200},
+                    ignore_https_errors=True,
+                )
+                page = context.new_page()
+                page.goto(url, timeout=timeout * 1000, wait_until="domcontentloaded")
+
+                try:
+                    page.wait_for_load_state("networkidle", timeout=min(timeout, 10) * 1000)
+                except TimeoutError:
+                    pass  # Expected - page didn't reach network idle within timeout
+
+                html = page.content()
+                context.close()
+            finally:
+                browser.close()
+
+            if not html:
+                return []
+
+            from bs4 import BeautifulSoup
+
+            soup = BeautifulSoup(html, "html.parser")
+            links: list[dict[str, str | None]] = []
+
+            for anchor in soup.find_all("a", href=True):
+                href = anchor["href"]
+                if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
+                    continue
+
+                try:
+                    absolute_url = urljoin(url, href)
+                    decoded_url = decode_search_redirect(absolute_url)
+                    parsed = urlparse(decoded_url)
+                    if parsed.scheme in ("http", "https") and not is_search_engine_url(decoded_url):
+                        links.append({
+                            "url": decoded_url,
+                            "query": query,
+                            "title": anchor.get_text(strip=True)[:200] if anchor.get_text(strip=True) else None,
+                        })
+                        if len(links) >= max_links:
+                            break
+                except ValueError:
+                    continue
+
+            return links
+
+    except Exception as e:
+        logger.warning(f"Failed to extract links from search engine page {url}: {e}")
+        return []
+
+
+def search_query(
+    query: str,
+    *,
+    max_results: int = 10,
+    max_links_per_search_engine: int = 20,
+) -> list[dict[str, str | None]]:
+    from ddgs import DDGS
+    from ddgs.exceptions import DDGSException, RatelimitException, TimeoutException
+
+    from webhub.search import is_search_engine_url
+
+    query = query.strip()
+    if not query:
+        return []
+
+    backends = ["api", "html", "lite"]
+    raw_results: list[dict] = []
+
+    for backend in backends:
+        try:
+            with DDGS(timeout=15) as ddgs:
+                raw_results = list(
+                    ddgs.text(
+                        query=query,
+                        max_results=max_results,
+                        safesearch="moderate",
+                        backend=backend,
+                    )
+                )
+            if raw_results:
+                break
+        except (RatelimitException, TimeoutException, DDGSException):
+            continue
+
+    if not raw_results:
+        return []
+
+    results: list[dict[str, str | None]] = []
+    for r in raw_results:
+        url = r.get("href", "")
+        if not url:
+            continue
+
+        if is_search_engine_url(url):
+            extracted = _extract_links_from_search_engine_page(
+                url, query, max_links=max_links_per_search_engine, timeout=30
+            )
+            results.extend(extracted)
+        else:
+            results.append({
+                "url": url,
+                "query": query,
+                "title": r.get("title", ""),
+            })
+
+    return results
+
+
 def _crawl_url(url: str, timeout: int) -> dict[str, str | None]:
     from playwright.sync_api import sync_playwright
 
@@ -116,8 +260,8 @@ def _crawl_url(url: str, timeout: int) -> dict[str, str | None]:
 
                 try:
                     page.wait_for_load_state("networkidle", timeout=min(timeout, 10) * 1000)
-                except Exception:
-                    pass
+                except TimeoutError:
+                    pass  # Expected - page didn't reach network idle within timeout
 
                 html = page.content()
                 context.close()
