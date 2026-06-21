@@ -131,7 +131,7 @@ async def assign_tasks(
     context: AgentSessionContext,
     assignments: list[dict[str, str]],
 ) -> dict[str, Any]:
-    """Assign tasks to team members for local execution."""
+    """Assign tasks to team members for parallel execution."""
     try:
         session_id = context.session_id
         messages_ref = context.messages_ref
@@ -152,7 +152,7 @@ async def assign_tasks(
             }
 
         logger.info(
-            f"[ASSIGN_TASKS] Starting local execution of {len(assignments)} task(s) "
+            f"[ASSIGN_TASKS] Starting parallel execution of {len(assignments)} task(s) "
             f"(session_id={session_id})"
         )
 

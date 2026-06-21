@@ -391,8 +391,11 @@ class FunctionManager:
 
         self.register(
             name="assign_tasks",
-            description="""Assign tasks to specialized team members for local execution.
+            description="""Assign tasks to specialized team members for parallel execution.
 Returns {'ok': bool, 'results': list | None, 'error': str | None}.
+
+All tasks in a single call execute in **parallel**. For sequential workflows, make separate calls
+and wait for each to complete before starting the next.
 
 **Task Format (REQUIRED for each task):**
 ```
@@ -407,16 +410,12 @@ CONSTRAINTS: [time, scope, dependencies]
 - They share the same configured tool surface and local filesystem permissions as the parent agent.
 - Include all relevant context in the task; do not assume the member can infer unstated goals.
 
-**Example (single task):**
-```json
-{"assignments": [{"name": "alice", "task": "TASK: Implement OAuth2..."}]}
-```
-
-**Example (multiple tasks):**
+**Example (all tasks run in parallel):**
 ```json
 {"assignments": [
-  {"name": "alice", "task": "TASK: Review architecture..."},
-  {"name": "bob", "task": "TASK: Write unit tests..."}
+  {"name": "klaus", "task": "TASK: Analyze China macro..."},
+  {"name": "michael", "task": "TASK: Analyze US macro..."},
+  {"name": "anna", "task": "TASK: Analyze global macro..."}
 ]}
 ```
 
@@ -427,7 +426,7 @@ CONSTRAINTS: [time, scope, dependencies]
                 "properties": {
                     "assignments": {
                         "type": "array",
-                        "description": "[REQUIRED] List of task assignments (supports 1 or more)",
+                        "description": "[REQUIRED] List of task assignments (all execute in parallel)",
                         "items": {
                             "type": "object",
                             "properties": {

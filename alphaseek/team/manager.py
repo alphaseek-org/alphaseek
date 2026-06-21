@@ -292,9 +292,9 @@ class TeamManager:
         assignments: list[dict[str, str]],
         messages_ref: Any | None = None,
     ) -> list[dict[str, Any]]:
-        """Assign multiple tasks to team members for sequential execution.
+        """Assign multiple tasks to team members for parallel execution.
 
-        Executes all tasks sequentially using the local agent executor.
+        All tasks execute in parallel using asyncio.gather.
 
         Args:
             ssn: Session ID to execute tasks within
@@ -312,19 +312,9 @@ class TeamManager:
 
         Raises:
             TeamManagerError: If no assignments are provided or a member is invalid
-
-        Example:
-            >>> results = await team_manager.assign_tasks(
-            ...     ssn="session-123",
-            ...     assignments=[
-            ...         {"name": "alice", "task": "Review the architecture"},
-            ...         {"name": "bob", "task": "Write unit tests"},
-            ...     ],
-            ... )
-            >>> for r in results:
-            ...     if r["ok"]:
-            ...         print(f"{r['name']}: {r['result'][:100]}...")
         """
+        import asyncio
+
         from alphaseek.agent import AgentExecutor
         from alphaseek.config import Config
 
@@ -342,11 +332,11 @@ class TeamManager:
             config = Config.load()
 
         logger.info(
-            f"[TEAM-MANAGER] Assigning {len(assignments)} tasks sequentially (session: {ssn})"
+            f"[TEAM-MANAGER] Assigning {len(assignments)} tasks in parallel (session: {ssn})"
         )
 
-        results: list[dict[str, Any]] = []
-        for assignment in assignments:
+        async def execute_single_task(assignment: dict[str, str]) -> dict[str, Any]:
+            """Execute a single task assignment."""
             name = assignment["name"]
             task = assignment["task"]
 
@@ -369,41 +359,41 @@ class TeamManager:
 
                 raw_result = "".join(response_parts).strip()
                 if not raw_result:
-                    results.append(
-                        {
-                            "ok": False,
-                            "name": name,
-                            "result": None,
-                            "error": "Agent execution returned empty response",
-                        }
-                    )
-                else:
-                    results.append(
-                        {
-                            "ok": True,
-                            "name": name,
-                            "result": raw_result,
-                            "error": None,
-                        }
-                    )
-                    logger.info(
-                        f"[TEAM-MANAGER] Task completed by {name} ({len(raw_result)} chars)"
-                    )
-
-            except Exception as e:
-                logger.error(f"[TEAM-MANAGER] Task execution failed for {name}: {e}")
-                results.append(
-                    {
+                    return {
                         "ok": False,
                         "name": name,
                         "result": None,
-                        "error": str(e),
+                        "error": "Agent execution returned empty response",
                     }
-                )
+                else:
+                    logger.info(
+                        f"[TEAM-MANAGER] Task completed by {name} ({len(raw_result)} chars)"
+                    )
+                    return {
+                        "ok": True,
+                        "name": name,
+                        "result": raw_result,
+                        "error": None,
+                    }
+
+            except Exception as e:
+                logger.error(f"[TEAM-MANAGER] Task execution failed for {name}: {e}")
+                return {
+                    "ok": False,
+                    "name": name,
+                    "result": None,
+                    "error": str(e),
+                }
 
             finally:
                 if executor:
                     executor.close()
+
+        results = await asyncio.gather(
+            *[execute_single_task(a) for a in assignments],
+            return_exceptions=False,
+        )
+        results = list(results)
 
         successful = sum(1 for r in results if r["ok"])
         logger.info(f"[TEAM-MANAGER] Execution complete: {successful}/{len(results)} succeeded")
