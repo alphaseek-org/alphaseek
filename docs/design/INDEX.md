@@ -40,6 +40,15 @@ Comprehensive design specifications:
 | **[agent_team.md](agent_team.md)** | Multi-agent team collaboration |
 | **[github_bridge.md](github_bridge.md)** | GitHub integration bridge for issue automation |
 | **[flame-runtime.md](flame-runtime.md)** | Flame runtime integration |
+
+---
+
+## Improvement Plans
+
+| Document | Description | Status |
+|----------|-------------|--------|
+| **[DESIGN_IMPROVEMENTS_TODO.md](DESIGN_IMPROVEMENTS_TODO.md)** | Design improvements from architecture review | In Progress |
+| **[REFACTORING_PLAN.md](REFACTORING_PLAN.md)** | Code deduplication and cleanup | Complete |
 ---
 
 ## Guides
