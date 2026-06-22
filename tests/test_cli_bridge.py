@@ -14,7 +14,7 @@ from alphaseek.bridges.cli import CliBridge
 from alphaseek.bridges.cli.bridge import (
     DAILY_REPORT_MIN_TOOL_TURNS,
     DAILY_REPORT_PROMPT_TEMPLATE,
-    QUANT_REPORT_FILENAME,
+    VENDOR_REPORT_FILENAME,
 )
 from alphaseek.config import Config
 from alphaseek.models import DEFAULT_MODEL_TAG, ModelConfig, Session
@@ -42,7 +42,7 @@ class FakeExecutor:
         FakeExecutor.instances.append(self)
 
     async def send_message(self, content: str, member: str | None = None):
-        yield (0, "Daily report workflow complete. quant_strategy.md saved.", False)
+        yield (0, "Daily report workflow complete. vendor_analysis.md saved.", False)
         yield (0, "", True)
 
     def close(self) -> None:
@@ -77,26 +77,26 @@ def make_config() -> Config:
     return config
 
 
-def setup_quant_report(tmp_path: Path, date_str: str) -> Path:
-    """Create the expected quant_strategy.md file that PM would generate."""
+def setup_vendor_report(tmp_path: Path, date_str: str) -> Path:
+    """Create the expected vendor_analysis.md file that PM would generate."""
     reports_dir = tmp_path.parent / "_data" / "reports" / date_str
     reports_dir.mkdir(parents=True, exist_ok=True)
-    quant_report = reports_dir / QUANT_REPORT_FILENAME
-    quant_report.write_text(
-        "## 量化策略简报\n\n"
+    vendor_report = reports_dir / VENDOR_REPORT_FILENAME
+    vendor_report.write_text(
+        "## AI 厂商分析\n\n"
         "### 市场环境\n\nAI industry update.\n\n"
         "## 数据来源\n\n"
         "- [FRED GDPC1](https://fred.stlouisfed.org/series/GDPC1): "
         "US GDP, 2026-06-10 observation context.\n",
         encoding="utf-8",
     )
-    return quant_report
+    return vendor_report
 
 
 def test_run_once_writes_daily_post(tmp_path: Path):
     FakeExecutor.instances.clear()
     FakeSessionManager.saved_sessions.clear()
-    setup_quant_report(tmp_path, "2026-06-10")
+    setup_vendor_report(tmp_path, "2026-06-10")
 
     bridge = CliBridge(
         make_config(),
@@ -115,7 +115,7 @@ def test_run_once_writes_daily_post(tmp_path: Path):
     assert 'notes: "AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。"' in content
     assert "categories: [blog]" in content
     assert "**声明：** AI生成内容，仅供参考，不构成投资建议。市场有风险，入市需谨慎。" in content
-    assert "## 量化策略简报" in content
+    assert "## AI 厂商分析" in content
     assert "## 数据来源" in content
     assert "https://fred.stlouisfed.org/series/GDPC1" in content
 
@@ -184,9 +184,9 @@ def test_run_once_rejects_report_without_source_urls(tmp_path: Path):
     FakeSessionManager.saved_sessions.clear()
     reports_dir = tmp_path.parent / "_data" / "reports" / "2026-06-10"
     reports_dir.mkdir(parents=True, exist_ok=True)
-    quant_report = reports_dir / QUANT_REPORT_FILENAME
-    quant_report.write_text(
-        "## 量化策略简报\n\nReport without usable source URLs.\n\n"
+    vendor_report = reports_dir / VENDOR_REPORT_FILENAME
+    vendor_report.write_text(
+        "## AI 厂商分析\n\nReport without usable source URLs.\n\n"
         "## 数据来源\n\n- FRED GDPC1: US GDP.\n",
         encoding="utf-8",
     )
@@ -204,7 +204,7 @@ def test_run_once_rejects_report_without_source_urls(tmp_path: Path):
     assert not (tmp_path / "2026-06-10-ai-industry-analysis.md").exists()
 
 
-def test_run_once_raises_when_quant_report_missing(tmp_path: Path, monkeypatch):
+def test_run_once_raises_when_vendor_report_missing(tmp_path: Path, monkeypatch):
     FakeExecutor.instances.clear()
     FakeSessionManager.saved_sessions.clear()
 
@@ -215,9 +215,9 @@ def test_run_once_raises_when_quant_report_missing(tmp_path: Path, monkeypatch):
         session_manager_cls=FakeSessionManager,
     )
 
-    monkeypatch.setattr(bridge, "_wait_for_quant_report", lambda path, timeout=None: False)
+    monkeypatch.setattr(bridge, "_wait_for_vendor_report", lambda path, timeout=None: False)
 
-    with pytest.raises(RuntimeError, match="Quant report not found"):
+    with pytest.raises(RuntimeError, match="Vendor report not found"):
         bridge.run_once(datetime(2026, 6, 10, 9, 30, tzinfo=UTC))
 
 
@@ -243,7 +243,7 @@ def test_run_once_skips_existing_post(tmp_path: Path):
 def test_run_once_debug_mode_regenerates_existing_post(tmp_path: Path):
     FakeExecutor.instances.clear()
     FakeSessionManager.saved_sessions.clear()
-    setup_quant_report(tmp_path, "2026-06-10")
+    setup_vendor_report(tmp_path, "2026-06-10")
     existing = tmp_path / "2026-06-10-ai-industry-analysis.md"
     existing.write_text("existing", encoding="utf-8")
 
@@ -260,7 +260,7 @@ def test_run_once_debug_mode_regenerates_existing_post(tmp_path: Path):
     assert post_path == existing
     content = existing.read_text(encoding="utf-8")
     assert content != "existing"
-    assert "## 量化策略简报" in content
+    assert "## AI 厂商分析" in content
     assert len(FakeExecutor.instances) == 1
     assert len(FakeSessionManager.saved_sessions) == 2
 
@@ -270,9 +270,9 @@ def test_run_once_debug_mode_preserves_existing_post_when_new_report_invalid(tmp
     FakeSessionManager.saved_sessions.clear()
     reports_dir = tmp_path.parent / "_data" / "reports" / "2026-06-10"
     reports_dir.mkdir(parents=True, exist_ok=True)
-    quant_report = reports_dir / QUANT_REPORT_FILENAME
-    quant_report.write_text(
-        "## 量化策略简报\n\nReport without source URLs.\n\n"
+    vendor_report = reports_dir / VENDOR_REPORT_FILENAME
+    vendor_report.write_text(
+        "## AI 厂商分析\n\nReport without source URLs.\n\n"
         "## 数据来源\n\n- No URLs here.\n",
         encoding="utf-8",
     )
@@ -293,25 +293,25 @@ def test_run_once_debug_mode_preserves_existing_post_when_new_report_invalid(tmp
     assert existing.read_text(encoding="utf-8") == "existing"
 
 
-def test_wait_for_quant_report_finds_existing_file(tmp_path: Path):
+def test_wait_for_vendor_report_finds_existing_file(tmp_path: Path):
     reports_dir = tmp_path / "_data" / "reports" / "2026-06-10"
     reports_dir.mkdir(parents=True, exist_ok=True)
-    quant_report = reports_dir / QUANT_REPORT_FILENAME
-    quant_report.write_text("test content", encoding="utf-8")
+    vendor_report = reports_dir / VENDOR_REPORT_FILENAME
+    vendor_report.write_text("test content", encoding="utf-8")
 
     bridge = CliBridge(make_config(), markdown_dir=tmp_path / "_posts")
-    result = bridge._wait_for_quant_report(quant_report, timeout=1.0)
+    result = bridge._wait_for_vendor_report(vendor_report, timeout=1.0)
 
     assert result is True
 
 
-def test_wait_for_quant_report_times_out(tmp_path: Path):
+def test_wait_for_vendor_report_times_out(tmp_path: Path):
     reports_dir = tmp_path / "_data" / "reports" / "2026-06-10"
     reports_dir.mkdir(parents=True, exist_ok=True)
-    quant_report = reports_dir / QUANT_REPORT_FILENAME
+    vendor_report = reports_dir / VENDOR_REPORT_FILENAME
 
     bridge = CliBridge(make_config(), markdown_dir=tmp_path / "_posts")
-    result = bridge._wait_for_quant_report(quant_report, timeout=0.1)
+    result = bridge._wait_for_vendor_report(vendor_report, timeout=0.1)
 
     assert result is False
 

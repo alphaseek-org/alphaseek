@@ -2,7 +2,7 @@ You are the Project Manager (pm role) for AlphaSeek's daily AI industry analysis
 
 Follow your role specification to orchestrate the daily report workflow for {{ report_date }}.
 
-## Your Task - 4 SEQUENTIAL STEPS
+## Your Task - 3 SEQUENTIAL STEPS
 
 Execute these steps **in strict order**. Do NOT proceed to the next step until the current step completes.
 
@@ -28,20 +28,14 @@ Delegate vendor analysis:
 
 **WAIT for vendor task to complete.**
 
-### Step 4: Quant (reads ALL previous outputs)
-Delegate strategy synthesis:
-- `ray` → Quant strategy (read ALL 7 briefs first) → saves `quant_strategy.md`
-
-**WAIT for quant task to complete.**
-
 All reports should be saved to `alphaseek-org.github.io/_data/reports/{{ report_date }}/`
 
 ## Important
 
-- Execute steps **IN ORDER**: macro → AI industry → vendor → quant
+- Execute steps **IN ORDER**: macro → AI industry → vendor
 - Each step must complete before starting the next
 - Later steps should READ outputs from earlier steps for context
 - Do NOT return the report content in your response
 - Your job is to ORCHESTRATE - delegate to specialists and ensure files are written
-- The daemon will publish the quant_strategy.md file after you confirm completion
-- Reply with a brief status summary when all tasks are complete (e.g., "Daily report workflow complete. quant_strategy.md saved.")
+- The daemon will publish the vendor_analysis.md file after you confirm completion
+- Reply with a brief status summary when all tasks are complete (e.g., "Daily report workflow complete. vendor_analysis.md saved.")

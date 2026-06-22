@@ -31,9 +31,9 @@ DAILY_REPORT_NOTES = "AI生成内容，仅供参考，不构成投资建议。�
 DAILY_REPORT_PROMPT_TEMPLATE = "daily_stock_report.md.j2"
 DAILY_POST_TEMPLATE = "daily_post.md.j2"
 DAILY_REPORT_MIN_TOOL_TURNS = 40
-QUANT_REPORT_FILENAME = "quant_strategy.md"
-QUANT_REPORT_POLL_INTERVAL = 10  # seconds
-QUANT_REPORT_MAX_WAIT = 1800  # 30 minutes
+VENDOR_REPORT_FILENAME = "vendor_analysis.md"
+VENDOR_REPORT_POLL_INTERVAL = 10  # seconds
+VENDOR_REPORT_MAX_WAIT = 1800  # 30 minutes
 SOURCE_SECTION_RE = re.compile(r"(?im)^#{2,3}\s*(数据来源|资料来源|来源|data sources|sources)\b")
 SOURCE_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
 PROMPT_TEMPLATE_ENV = Environment(
@@ -113,11 +113,11 @@ class CliBridge:
         logger.info("Generating daily AI industry analysis for %s", current_time.date())
         self._drive_pm_workflow(current_time)
 
-        quant_report_path = self._quant_report_path(current_time)
-        if not self._wait_for_quant_report(quant_report_path):
-            raise RuntimeError(f"Quant report not found after PM workflow: {quant_report_path}")
+        vendor_report_path = self._vendor_report_path(current_time)
+        if not self._wait_for_vendor_report(vendor_report_path):
+            raise RuntimeError(f"Vendor report not found after PM workflow: {vendor_report_path}")
 
-        post_content = self._build_post_content(current_time, quant_report_path)
+        post_content = self._build_post_content(current_time, vendor_report_path)
         self._write_post(post_path, post_content)
         logger.info("Published daily AI industry analysis: %s", post_path)
         return post_path
@@ -188,27 +188,27 @@ class CliBridge:
         )
         session_manager.save_session(session)
 
-    def _quant_report_path(self, now: datetime) -> Path:
-        return self._reports_dir(now) / QUANT_REPORT_FILENAME
+    def _vendor_report_path(self, now: datetime) -> Path:
+        return self._reports_dir(now) / VENDOR_REPORT_FILENAME
 
     def _reports_dir(self, now: datetime) -> Path:
         return self.markdown_dir.parent / "_data" / "reports" / now.date().isoformat()
 
-    def _wait_for_quant_report(self, quant_report_path: Path, timeout: float | None = None) -> bool:
-        """Wait for the quant report file to appear.
+    def _wait_for_vendor_report(self, vendor_report_path: Path, timeout: float | None = None) -> bool:
+        """Wait for the vendor report file to appear.
 
         Returns True if file exists, False if timeout exceeded.
         """
-        timeout = timeout or QUANT_REPORT_MAX_WAIT
+        timeout = timeout or VENDOR_REPORT_MAX_WAIT
         elapsed = 0.0
         while elapsed < timeout:
-            if quant_report_path.exists():
-                logger.info("Found quant report: %s", quant_report_path)
+            if vendor_report_path.exists():
+                logger.info("Found vendor report: %s", vendor_report_path)
                 return True
-            time.sleep(QUANT_REPORT_POLL_INTERVAL)
-            elapsed += QUANT_REPORT_POLL_INTERVAL
-            logger.debug("Waiting for quant report... (%.0fs elapsed)", elapsed)
-        logger.error("Timeout waiting for quant report: %s", quant_report_path)
+            time.sleep(VENDOR_REPORT_POLL_INTERVAL)
+            elapsed += VENDOR_REPORT_POLL_INTERVAL
+            logger.debug("Waiting for vendor report... (%.0fs elapsed)", elapsed)
+        logger.error("Timeout waiting for vendor report: %s", vendor_report_path)
         return False
 
     def _find_pm_member(self, executor: Any) -> str | None:
@@ -250,10 +250,10 @@ class CliBridge:
         template = PROMPT_TEMPLATE_ENV.get_template(DAILY_REPORT_PROMPT_TEMPLATE)
         return template.render(report_date=report_date)
 
-    def _build_post_content(self, now: datetime, quant_report_path: Path) -> str:
-        quant_content = quant_report_path.read_text(encoding="utf-8").strip()
-        quant_content = self._normalize_report_body(quant_content, "")
-        self._validate_report_sources(quant_content)
+    def _build_post_content(self, now: datetime, vendor_report_path: Path) -> str:
+        report_content = vendor_report_path.read_text(encoding="utf-8").strip()
+        report_content = self._normalize_report_body(report_content, "")
+        self._validate_report_sources(report_content)
 
         title = f"AI 行业分析日报 - {now.year}年{now.month}月{now.day}日"
         edition = f"{now:%A, %B} {now.day}, {now.year}"
@@ -266,7 +266,7 @@ class CliBridge:
             edition=edition,
             notes=DAILY_REPORT_NOTES,
             report_date=now.date().isoformat(),
-            quant_content=quant_content,
+            report_content=report_content,
         )
 
     def _normalize_report_body(self, report_body: str, title: str) -> str:
