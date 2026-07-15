@@ -1,0 +1,113 @@
+name: Validate Agent Skill
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install validation dependency
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+
+      - name: Validate frontmatter and references
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          import yaml
+
+          text = Path("SKILL.md").read_text(encoding="utf-8")
+          match = re.match(r"\A---\n(.*?)\n---(?:\n|\Z)", text, re.DOTALL)
+          if match is None:
+              raise SystemExit("Invalid or unclosed YAML frontmatter")
+
+          try:
+              data = yaml.safe_load(match.group(1))
+          except yaml.YAMLError as exc:
+              raise SystemExit(f"Invalid YAML frontmatter: {exc}") from exc
+
+          if not isinstance(data, dict):
+              raise SystemExit("Frontmatter must be a mapping")
+
+          name = data.get("name")
+          description = data.get("description")
+          if not isinstance(name, str) or re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name) is None:
+              raise SystemExit("Invalid skill name")
+          if not isinstance(description, str) or not 1 <= len(description) <= 1024:
+              raise SystemExit("Invalid description")
+
+          hermes = data.get("metadata", {}).get("hermes")
+          if not isinstance(hermes, dict):
+              raise SystemExit("metadata.hermes must be a mapping")
+
+          tags = hermes.get("tags")
+          toolsets = hermes.get("requires_toolsets")
+          if not isinstance(tags, list) or not all(isinstance(value, str) for value in tags):
+              raise SystemExit("Hermes tags must be strings")
+          if not isinstance(toolsets, list) or not all(isinstance(value, str) for value in toolsets):
+              raise SystemExit("Hermes requires_toolsets must be strings")
+          PY
+
+          while IFS= read -r reference; do
+            [[ -f "$reference" ]] || {
+              echo "Missing referenced file: $reference" >&2
+              exit 1
+            }
+          done < <(grep -rhoE 'references/[A-Za-z0-9._/-]+\.md' SKILL.md references | sort -u)
+
+          while IFS= read -r reference; do
+            grep -Fq "$reference" SKILL.md || {
+              echo "Reference is not discoverable from SKILL.md: $reference" >&2
+              exit 1
+            }
+          done < <(find references -type f -name '*.md' | sort)
+
+      - name: Enforce the tracked package allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              SKILL.md|README.md|LICENSE|.gitignore|.github/workflows/validate-skill.yml|references/*.md)
+                ;;
+              *)
+                echo "File outside the published skill allowlist: $path" >&2
+                failed=1
+                ;;
+            esac
+          done < <(git ls-files -z)
+
+          exit "$failed"
+
+      - name: Check whitespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          empty_tree="$(git hash-object -t tree /dev/null)"
+          git diff --check "$empty_tree" HEAD
+
+          while IFS= read -r -d '' path; do
+            [[ -s "$path" ]] || continue
+            last_byte="$(tail -c 1 "$path" | od -An -t u1 | tr -d '[:space:]')"
+            [[ "$last_byte" == "10" ]] || {
+              echo "Missing final newline: $path" >&2
+              exit 1
+            }
+          done < <(git ls-files -z)

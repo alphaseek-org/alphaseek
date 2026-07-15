@@ -1,69 +1,28 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-
-# Virtual environments
-venv/
-env/
-ENV/
-.venv
-
-# IDE
-.vscode/
+.DS_Store
+.env
 .idea/
+.vscode/
+*.log
 *.swp
 *.swo
 *~
 
-# OS
-.DS_Store
-Thumbs.db
-
-# Alphaseek data
-.alphaseek/
-!examples/*.toml
-!pyproject.toml
-
-# Logs
-*.log
-
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Session data (for development)
-sessions/
-
-# Test/Dev config
-.env
-
-# Gitea data
-/gitea/
-
-# Work directory (agent working files)
-/work/
+# Local agent notes and generated work
 /tasks/
+/work/
+/reports/
+/.sisyphus/
 
-# Opencode/Sisyphus agent files
-.sisyphus/
-coverage.json
+# Preserved local report-site worktree (removed from this repository)
+/alphaseek-org.github.io/
+
+# Legacy local environments and caches
+/.venv/
+/.pytest_cache/
+/.mypy_cache/
+/.ruff_cache/
+/__pycache__/
+*.py[cod]
+/.coverage
+/coverage.json
 /1
