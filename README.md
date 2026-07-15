@@ -1,31 +1,42 @@
 # AlphaSeek Agent Skill
 
-AlphaSeek is a portable, multi-file [Agent Skills](https://agentskills.io/) package for source-cited macroeconomic, AI-industry, public-market vendor, market-data, and weather research. It contains instructions and references only—no Python agent runtime.
+AlphaSeek is a portable, multi-file [Agent Skills](https://agentskills.io/) package for source-cited macroeconomic, AI-industry, public-market vendor, market-data, and weather research. The skill identifier is `a7k`; the package contains instructions and references only, with no Python agent runtime.
 
-## Install
+## Install from the private repository
 
-Push a reviewed commit to GitHub, then install the published entrypoint with Hermes:
+Hermes must authenticate through its GitHub source. Use either:
+
+- a fine-grained `GITHUB_TOKEN` or `GH_TOKEN` limited to `alphaseek-org/alphaseek` with repository contents read access; or
+- a valid GitHub CLI session from `gh auth login`.
+
+Install the skill directly:
 
 ```sh
-hermes skills install https://raw.githubusercontent.com/alphaseek-org/alphaseek/main/SKILL.md
+hermes skills install alphaseek-org/alphaseek/skills/a7k
 ```
 
-Hermes resolves the exact `references/*.md` files explicitly linked by `SKILL.md`, so keep those paths stable and publish them in the same commit. A repository shorthand may also work in Hermes versions that support GitHub sources:
+To subscribe to the repository as a reusable tap before installation:
 
 ```sh
-hermes skills install alphaseek-org/alphaseek
+hermes skills tap add alphaseek-org/alphaseek
+hermes skills search a7k
+hermes skills install alphaseek-org/alphaseek/skills/a7k
 ```
 
-For other Agent Skills-compatible hosts, copy a reviewed repository checkout into the host's skill directory and point its native skill loader at `SKILL.md`.
+Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source does not attach GitHub credentials, while its GitHub source does.
+
+## Other Agent Skills hosts
+
+For another Agent Skills-compatible host, copy a reviewed checkout's `skills/a7k/` directory into that host's skill directory or point its native loader at `skills/a7k/SKILL.md`.
 
 Hosts may differ in delegation, web access, concurrency, and filesystem support. The skill performs a capability preflight and falls back to sequential execution or returned artifacts when a capability is unavailable.
 
 ## Published package
 
-The intended GitHub package is the tracked allowlist:
+The tracked allowlist is:
 
-- `SKILL.md`
-- `references/*.md`
+- `skills/a7k/SKILL.md`
+- `skills/a7k/references/*.md`
 - `README.md`
 - `LICENSE`
 - `.github/workflows/validate-skill.yml`
@@ -35,4 +46,4 @@ Generated reports are written automatically under `reports/YYYY-MM-DD/run-HHMMSS
 
 ## Publishing safety
 
-Do not run `hermes skills publish` from a development workspace. Hermes' native publisher may recursively include ignored local files that ordinary status output hides. Push only the reviewed commit manually; if native publication is ever needed, use a fresh checkout or archive containing the tracked allowlist. Before publishing, inspect ignored-file status as well as ordinary status. Never publish secrets, local configuration, virtual environments, caches, generated reports, or local worktrees.
+Do not run `hermes skills publish` from a development workspace. Hermes' native publisher may recursively include ignored local files that ordinary status output hides. Push only reviewed commits; if native publication is ever needed, use a fresh checkout or archive containing the tracked allowlist. Inspect ignored-file status as well as ordinary status before publishing. Never publish secrets, local configuration, virtual environments, caches, generated reports, or local worktrees.

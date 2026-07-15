@@ -25,13 +25,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          python - <<'PY'
+          skill_file="skills/a7k/SKILL.md"
+          skill_dir="${skill_file%/*}"
+
+          python - "$skill_file" <<'PY'
           import re
+          import sys
           from pathlib import Path
 
           import yaml
 
-          text = Path("SKILL.md").read_text(encoding="utf-8")
+          skill_file = Path(sys.argv[1])
+          text = skill_file.read_text(encoding="utf-8")
           match = re.match(r"\A---\n(.*?)\n---(?:\n|\Z)", text, re.DOTALL)
           if match is None:
               raise SystemExit("Invalid or unclosed YAML frontmatter")
@@ -48,6 +53,8 @@ jobs:
           description = data.get("description")
           if not isinstance(name, str) or re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name) is None:
               raise SystemExit("Invalid skill name")
+          if name != skill_file.parent.name:
+              raise SystemExit("Skill name must match its directory")
           if not isinstance(description, str) or not 1 <= len(description) <= 1024:
               raise SystemExit("Invalid description")
 
@@ -64,18 +71,19 @@ jobs:
           PY
 
           while IFS= read -r reference; do
-            [[ -f "$reference" ]] || {
+            [[ -f "$skill_dir/$reference" ]] || {
               echo "Missing referenced file: $reference" >&2
               exit 1
             }
-          done < <(grep -rhoE 'references/[A-Za-z0-9._/-]+\.md' SKILL.md references | sort -u)
+          done < <(grep -rhoE 'references/[A-Za-z0-9._/-]+\.md' "$skill_file" "$skill_dir/references" | sort -u)
 
           while IFS= read -r reference; do
-            grep -Fq "$reference" SKILL.md || {
+            relative="${reference#"$skill_dir/"}"
+            grep -Fq "$relative" "$skill_file" || {
               echo "Reference is not discoverable from SKILL.md: $reference" >&2
               exit 1
             }
-          done < <(find references -type f -name '*.md' | sort)
+          done < <(find "$skill_dir/references" -type f -name '*.md' | sort)
 
       - name: Enforce the tracked package allowlist
         shell: bash
@@ -85,7 +93,7 @@ jobs:
 
           while IFS= read -r -d '' path; do
             case "$path" in
-              SKILL.md|README.md|LICENSE|.gitignore|.github/workflows/validate-skill.yml|references/*.md)
+              README.md|LICENSE|.gitignore|.github/workflows/validate-skill.yml|skills/a7k/SKILL.md|skills/a7k/references/*.md)
                 ;;
               *)
                 echo "File outside the published skill allowlist: $path" >&2
