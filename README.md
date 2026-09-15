@@ -1,12 +1,10 @@
 # AlphaSeek Agent Skills
 
-AlphaSeek provides three independent, portable [Agent Skills](https://agentskills.io/) packages. They contain instructions and references only, with no Python agent runtime.
+AlphaSeek provides a portable [Agent Skills](https://agentskills.io/) package. It contains instructions and references only, with no Python agent runtime.
 
-- `a7k-m` — economic cycles, policy, financial conditions, and top-down market implications.
-- `a7k-i` — industry structure, maturity, value chains, competition, and regional trends, including an optional AI framework.
-- `a7k-e` — public/private enterprise fundamentals, competitive position, peer comparison, and reproducible non-advisory rankings.
+- `a7k` — public/private enterprise fundamentals, competitive position, peer comparison, and reproducible non-advisory rankings.
 
-Install one skill or combine them in a host that routes multi-domain requests. Each package works independently and has no sibling-file dependency.
+The package works independently and has no sibling-file dependency.
 
 ## Install from the private repository
 
@@ -21,12 +19,10 @@ Add the repository as a reusable tap:
 hermes skills tap add alphaseek-org/alphaseek
 ```
 
-Install only the skills needed:
+Install the skill:
 
 ```sh
-hermes skills install alphaseek-org/alphaseek/skills/a7k-m
-hermes skills install alphaseek-org/alphaseek/skills/a7k-i
-hermes skills install alphaseek-org/alphaseek/skills/a7k-e
+hermes skills install alphaseek-org/alphaseek/skills/a7k
 ```
 
 Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source does not attach GitHub credentials, while its GitHub source does. Never commit access tokens or place literal tokens in installation commands.
@@ -35,18 +31,14 @@ Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source 
 
 For another compatible host, copy any reviewed `skills/<skill-name>/` directory into that host's skill directory or point its loader at that directory's `SKILL.md`.
 
-Hosts may differ in delegation, web access, concurrency, background completion, and filesystem support. Each skill performs a capability preflight and falls back to sequential execution or returned artifacts when needed.
+Hosts may differ in delegation, web access, concurrency, background completion, and filesystem support. The skill performs a capability preflight and falls back to sequential execution or returned artifacts when needed.
 
 ## Published packages
 
 The tracked allowlist is:
 
-- `skills/a7k-m/SKILL.md`
-- `skills/a7k-m/references/*.md`
-- `skills/a7k-i/SKILL.md`
-- `skills/a7k-i/references/*.md`
-- `skills/a7k-e/SKILL.md`
-- `skills/a7k-e/references/*.md`
+- `skills/a7k/SKILL.md`
+- `skills/a7k/references/*.md`
 - `README.md`
 - `LICENSE`
 - `.github/workflows/validate-skill.yml`

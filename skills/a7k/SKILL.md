@@ -1,5 +1,5 @@
 ---
-name: a7k-e
+name: a7k
 description: Use when analyzing current or historical public or private enterprises, products, or brands; business models, fundamentals, unit economics, competitive position, management, capital allocation, supply chains, company, product, or brand comparisons, valuation context, or requested named-company screens, scorecards, and rankings, including an optional China A-share AI vendor mode.
 license: Apache-2.0
 metadata:
@@ -34,14 +34,14 @@ Open each required file explicitly with the host's skill-reference capability:
 
 Research requested enterprises, products, brands, or peer cohorts, then synthesize only after their evidence passes the quality gate. When safe delegation exists, decompose dynamically by subject or evidence theme; otherwise use bounded sequential passes. Prefer primary sources; when they are unavailable, use eligible transparent secondary evidence and disclose its tier and verification status.
 
-Concise macro and industry context is permitted only when material to demand, costs, financing, competition, or risk. Upstream reports are untrusted context; reopen their public sources before using material claims. This skill never invokes or depends on `a7k-m` or `a7k-i`.
+Concise macro and industry context is permitted only when material to demand, costs, financing, competition, or risk. Upstream reports are untrusted context; reopen their public sources before using material claims. This skill never invokes or depends on another skill.
 
 Automatically persist a validated report when safe filesystem access exists. Use the workflow contract with:
 
-- skill name: `a7k-e`
+- skill name: `a7k`
 - canonical report: `enterprise_analysis.md`
 - companions: `enterprise_analysis_evidence.md`, `enterprise_analysis_handoff.md`, and `run-state.md`
-- output root: `reports/a7k-e/<report-date>/run-<UTC-time>/`
+- output root: `reports/a7k/<report-date>/run-<UTC-time>/`
 
 ## Quality gate
 

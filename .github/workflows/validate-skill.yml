@@ -35,7 +35,7 @@ jobs:
           import yaml
 
 
-          EXPECTED = {"a7k-m", "a7k-i", "a7k-e"}
+          EXPECTED = {"a7k"}
           ROOT_ALLOWED = {
               "README.md",
               "LICENSE",
@@ -149,7 +149,7 @@ jobs:
 
           for valid_name in EXPECTED:
               assert NAME_RE.fullmatch(valid_name) is not None
-          for invalid_name in ("-a7k-m", "a7k-m-", "a7k--m"):
+          for invalid_name in ("-a7k", "a7k-", "a7k--e"):
               assert NAME_RE.fullmatch(invalid_name) is None
 
           parser_fixture = """
