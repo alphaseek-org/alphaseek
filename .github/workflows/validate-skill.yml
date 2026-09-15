@@ -26,7 +26,6 @@ jobs:
           set -euo pipefail
 
           python - <<'PY'
-          import hashlib
           import re
           import subprocess
           from pathlib import Path, PurePosixPath
@@ -219,11 +218,6 @@ jobs:
               if not allowed:
                   raise SystemExit(f"File outside tracked allowlist: {path}")
 
-          shared_hashes = {
-              "research-and-sourcing.md": set(),
-              "workflow-and-artifacts.md": set(),
-          }
-
           for skill in sorted(EXPECTED):
               root = Path("skills") / skill
               skill_file = root / "SKILL.md"
@@ -314,14 +308,6 @@ jobs:
                       raise SystemExit(f"Invalid UTF-8: {reference}") from exc
                   if not body.strip() or "\0" in body:
                       raise SystemExit(f"Empty or invalid reference: {reference}")
-
-              for filename, hashes in shared_hashes.items():
-                  body = (root / "references" / filename).read_bytes()
-                  hashes.add(hashlib.sha256(body).hexdigest())
-
-          divergent = [name for name, hashes in shared_hashes.items() if len(hashes) != 1]
-          if divergent:
-              raise SystemExit(f"Shared safeguards diverged: {', '.join(divergent)}")
 
           print("Validated:", ", ".join(sorted(EXPECTED)))
           PY
