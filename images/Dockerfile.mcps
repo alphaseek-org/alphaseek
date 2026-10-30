@@ -14,8 +14,9 @@ RUN pip install --no-cache-dir "mcp>=1.9,<2" uvicorn "flamepy>=0.7.0" datasets \
 # flamepy.app packages the server's own directory and uploads it to Flame, so each server runs with
 # its directory as the working directory (server.py enforces it).
 WORKDIR /app
-COPY mcps/sr1 sr1
-COPY mcps/crawler crawler
+# Owned by the runtime user: flamepy.app writes its package to <cwd>/dist.
+COPY --chown=mcp:mcp mcps/sr1 sr1
+COPY --chown=mcp:mcp mcps/crawler crawler
 
 USER mcp
 ENV ALPHASEEK_STATE_DIR=/data HF_HOME=/data/.cache/huggingface HOME=/home/mcp

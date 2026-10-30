@@ -129,7 +129,7 @@ class BearerAuth:
     """ASGI middleware: Bearer token on everything except /healthz."""
 
     def __init__(self, app: Any, token: str):
-        self.app, self.token = app, token.encode()
+        self.app, self.token = app, token.strip().encode()
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -149,7 +149,7 @@ class BearerAuth:
 
 
 def build_app(token: str | None = None) -> Any:
-    token = token if token is not None else os.environ.get("ALPHASEEK_MCP_TOKEN")
+    token = (token if token is not None else os.environ.get("ALPHASEEK_MCP_TOKEN") or "").strip()
     if not token:
         raise SystemExit("ALPHASEEK_MCP_TOKEN is required")
     from mcp.server.fastmcp import FastMCP

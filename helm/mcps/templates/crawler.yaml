@@ -70,11 +70,15 @@ spec:
               drop: [ALL]
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            # flamepy.app builds its package in <cwd>/dist, which must be writable
+            - {name: dist, mountPath: /app/crawler/dist}
             {{- if $.Values.flame.config }}
             - {name: flame, mountPath: /home/mcp/.flame, readOnly: true}
             {{- end }}
       volumes:
         - name: tmp
+          emptyDir: {}
+        - name: dist
           emptyDir: {}
         {{- if $.Values.flame.config }}
         - name: flame

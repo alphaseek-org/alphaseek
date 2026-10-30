@@ -12,7 +12,8 @@ class Crawler:
 
         try:
             return fetch_page(url, max_chars=max_chars)
-        except Exception:
-            # Flame reports a failed task without its cause; keep the traceback in the log.
+        except Exception as error:
+            # Flame reports a task that raised as "failed without error message", so the caller could not
+            # tell a refused address from a 404. Return the reason as the result, and keep the traceback.
             print(traceback.format_exc(), flush=True)
-            raise
+            return {"url": url, "error": f"{type(error).__name__}: {error}"}
