@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 from typing import Any, Mapping
 
 LANGUAGES = ("python", "shell")
@@ -17,20 +16,28 @@ RUN_ENVS = {"PIP_TARGET": "/tmp/site-packages", "PYTHONPATH": "/tmp/site-package
 
 RESULT_NOTE = "Returns JSON {exit_code, stdout, stderr}; a nonzero exit_code is a normal result, not a tool failure."
 
-_suffix: str | None = None
-
 
 class ToolError(Exception):
     """Expected, model-readable failure."""
 
 
-def run_suffix() -> str:
-    """Id suffix for this run: ALPHASEEK_RUN_ID when set, else random per process."""
-    global _suffix
-    if _suffix is None:
-        raw = os.environ.get("ALPHASEEK_RUN_ID") or secrets.token_hex(5)
-        _suffix = re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-") or secrets.token_hex(5)
-    return _suffix
+def flame_id() -> str:
+    """The name of the shared sandbox and session: ALPHASEEK_FLAME_ID (the chart sets <namespace>-<release>)."""
+    raw = os.environ.get("ALPHASEEK_FLAME_ID", "").strip().lower()
+    return re.sub(r"[^a-z0-9-]+", "-", raw).strip("-") or "default"
+
+
+# Flame errors that mean a cached handle is closed, suspended, or deleted behind our back.
+STALE_CODES = ("INVALID_STATE", "NOT_FOUND")
+MAX_GENERATIONS = 20
+
+
+def sandbox_id() -> str:
+    return f"alphaseek-sandbox-{flame_id()}"
+
+
+def session_id() -> str:
+    return f"alphaseek-session-{flame_id()}"
 
 
 def image() -> str:

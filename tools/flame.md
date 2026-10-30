@@ -22,11 +22,22 @@ All three return JSON `{exit_code, stdout, stderr}` (`run_codes` returns an arra
 
 ## Rules
 
-- `run` and `run_code` share one sandbox per run. Files under `/tmp` and `pip install`ed packages persist between calls; only `/tmp` is writable
+- `run` and `run_code` share one sandbox, and so does every other run. Files under `/tmp` and `pip install`ed packages persist between calls **and between runs**; only `/tmp` is writable. Do not rely on a file being absent, and do not leave secrets or run-specific data there
 - `run_codes` snippets share nothing with each other or with the sandbox: make each self-contained, installing and importing inside the same snippet
 - Do not use `run_codes` for steps that depend on each other's files or order
 - Never put secrets in code; the remote environment is not trusted with them
-- Both are closed automatically when the Hermes process exits
+
+## One shared sandbox and session
+
+Every run shares one sandbox (`run`, `run_code`) and one session (`run_codes`), named `alphaseek-sandbox-<id>` and `alphaseek-session-<id>`. The id is `ALPHASEEK_FLAME_ID`, which the Helm chart sets to `<namespace>-<release>`; without it the id is `default`. The plugin connects to the sandbox and session if they exist and creates them if not. Nothing ever closes them: a later run reuses the same ones, so installed packages and files under `/tmp` carry over, and a run does not pay to create them again.
+
+What that costs:
+
+- **No isolation between runs.** Any run of any intent in the release can read and overwrite another's `/tmp`
+- **One executor.** The sandbox is a single instance, so concurrent runs queue on it, and a long snippet in one run delays the others
+- **A held executor.** The sandbox keeps its executor until someone closes it, for example `flmctl close -s alphaseek-sandbox-<namespace>-<release>`; the next run then opens a new one
+
+The plugin copes with a long-lived sandbox changing under it. If it was closed, the next one is created under the same name with a numeric suffix (`-1`, `-2`, ...), because a closed session keeps its id in Flame. A suspended sandbox is resumed, and starts fresh. If the sandbox is closed or deleted while a call is using it, the call is retried once on a reopened one.
 
 ## Enable
 
@@ -38,4 +49,4 @@ plugins:
 toolsets: [flame]
 ```
 
-Environment: `FLAME_ENDPOINT`, `FLAME_CACHE_ENDPOINT`, TLS via `FLAME_CA_FILE`/`FLAME_CERT_FILE`/`FLAME_KEY_FILE`, `ALPHASEEK_RUN_ID` (names this run's sandbox), `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`), `ALPHASEEK_MAX_INSTANCES` (parallel limit for `run_codes`).
+Environment: `FLAME_ENDPOINT`, `FLAME_CACHE_ENDPOINT`, TLS via `FLAME_CA_FILE`/`FLAME_CERT_FILE`/`FLAME_KEY_FILE`, `ALPHASEEK_FLAME_ID` (names the shared sandbox and session; the chart sets `<namespace>-<release>`, default `default`), `ALPHASEEK_PYLIBS` (a directory of extra packages such as flamepy, default `/opt/alphaseek/pylibs`; the plugin appends it to `sys.path` because Hermes overwrites `PYTHONPATH` at startup), `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`), `ALPHASEEK_MAX_INSTANCES` (parallel limit for `run_codes`).

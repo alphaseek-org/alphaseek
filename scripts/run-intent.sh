@@ -29,12 +29,23 @@ rm -rf "$dest"
 cp -r "$root/tools/flame" "$dest"
 find "$dest" -name 'test_*.py' -delete
 
-# Names this run's Flame sandbox and session.
-export ALPHASEEK_RUN_ID="$intent-$(date -u +%Y%m%d-%H%M%S)"
-
 prompt="Run the '$intent' intent. Read $root/intents/$intent/intent.md and the tool docs it links under $root/tools/, then carry it out with the skills it names ($skills) and the intent's default parameters. Follow the skills' persistence rules, cite every fact, and stay descriptive and non-advisory. Write in Simplified Chinese."
 
-out="$home/reports/$intent/$(date -u +%Y-%m-%d)/run-$(date -u +%H%M%SZ)"
-mkdir -p "$out"
-hermes -z "$prompt" --skills "$skills" > "$out/report.md"
-echo "wrote $out/report.md"
+# One file per run, named with the UTC date, the time, and the pod, and never overwritten: runs of an intent
+# share the data volume and can start in the same second. The date is also the directory, to browse by day.
+dir="$home/reports/$intent/$(date -u +%Y-%m-%d)"
+mkdir -p "$dir"
+stamp="$(date -u +%Y%m%d-%H%M%SZ)"
+who="$(printf '%s' "${HOSTNAME:-local}" | tr -c 'A-Za-z0-9._-' '-')"
+report="$dir/report-$stamp-$who.md"
+n=1
+until (set -C; : > "$report") 2>/dev/null; do # exclusive create: fails if the file exists
+  n=$((n + 1))
+  report="$dir/report-$stamp-$who-$n.md"
+done
+
+status=0
+hermes -z "$prompt" --skills "$skills" > "$report" || status=$?
+
+echo "wrote $report"
+exit "$status"

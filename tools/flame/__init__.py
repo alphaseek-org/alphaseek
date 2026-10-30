@@ -1,9 +1,21 @@
 """Hermes directory plugin: Flame-backed tools, split like flamepy.agent.
 
 sandbox.py: run, run_code (stateful)    session.py: run_codes (stateless, concurrent)
+
+Hermes replaces PYTHONPATH with its own dependency environment when it starts, so packages installed next to
+the plugin (flamepy, in the AlphaSeek image) are not importable from the process the plugin runs in, and the
+tools would silently not register. The plugin therefore appends the directory itself. It is appended, not
+inserted, so Hermes's own packages win for any dependency both have.
 """
 
-from . import sandbox, session
+import os
+import sys
+
+PYLIBS = os.environ.get("ALPHASEEK_PYLIBS", "/opt/alphaseek/pylibs")
+if os.path.isdir(PYLIBS) and PYLIBS not in sys.path:
+    sys.path.append(PYLIBS)
+
+from . import sandbox, session  # noqa: E402
 
 TOOLSET = "flame"
 

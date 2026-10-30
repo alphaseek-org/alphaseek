@@ -55,7 +55,11 @@ helm upgrade --install alphaseek helm/alphaseek -n alphaseek \
 kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # test run
 ```
 
-Reports land on the PVC under `/opt/data/reports/<intent>/YYYY-MM-DD/run-HHMMSSZ/`. The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.
+Reports land on the PVC as `/opt/data/reports/<intent>/YYYY-MM-DD/report-YYYYMMDD-HHMMSSZ-<pod>.md`. The name carries the UTC date, the time, and the pod, and a file is never overwritten (a clash in the same second gets `-2`, `-3`, ...), so runs of an intent can share the volume. The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.
+
+## Shared Flame sandbox and session
+
+Every run of a release shares one Flame sandbox and one session, named `alphaseek-sandbox-<namespace>-<release>` and `alphaseek-session-<namespace>-<release>` (the chart sets `ALPHASEEK_FLAME_ID`). Nothing closes them. Installed packages and files under `/tmp` carry over between runs, and a run does not pay to create them again. Runs can also see each other's files and queue on the one sandbox, and it holds an executor until you close it (`flmctl close -s <id>`). Details: [`tools/flame.md`](../../tools/flame.md).
 
 ## Add an intent
 

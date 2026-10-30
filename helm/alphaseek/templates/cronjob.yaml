@@ -31,6 +31,8 @@ spec:
               # The image entrypoint runs a bare command as the hermes user.
               args: ["/opt/alphaseek/bin/run-intent", {{ $name | quote }}]
               env:
+                # every run of this release shares one Flame sandbox and one session, named after it
+                - {name: ALPHASEEK_FLAME_ID, value: {{ printf "%s-%s" $.Release.Namespace $.Release.Name | quote }}}
                 - {name: ALPHASEEK_SANDBOX_IMAGE, value: {{ $.Values.flame.sandboxImage | quote }}}
                 {{- with $.Values.flame.maxInstances }}
                 - {name: ALPHASEEK_MAX_INSTANCES, value: {{ . | quote }}}
