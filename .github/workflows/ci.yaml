@@ -23,7 +23,7 @@ on:
       - images/**
       - skills/**
       - intents/**
-      - .dockerignore
+      - scripts/**
       - .github/workflows/ci.yaml
   pull_request:
     paths: *paths
@@ -99,10 +99,10 @@ jobs:
         include:
           - image: a7k-hermes
             context: .
-            file: images/hermes/Dockerfile
+            file: images/Dockerfile.hermes
           - image: a7k-mcps
-            context: mcps
-            file: mcps/Dockerfile
+            context: .
+            file: images/Dockerfile.mcps
     env:
       # Pull requests and other branches build only; main and version tags also push.
       PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}

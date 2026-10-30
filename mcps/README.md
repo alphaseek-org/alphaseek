@@ -12,4 +12,4 @@ Every server requires `Authorization: Bearer $ALPHASEEK_MCP_TOKEN` and serves `/
 
 ## Add a server
 
-Create `mcps/<name>/` with a `server.py` and tests, copy it into [`Dockerfile`](Dockerfile) (one image holds every server) and add its packages there if the server needs its own, add a template for it in `helm/mcps/templates/` (its `command` is `python /app/<name>/server.py`), and point Hermes at it under `mcp:` in `helm/alphaseek/values.yaml`.
+Create `mcps/<name>/` with a `server.py` and tests, copy it into [`images/Dockerfile.mcps`](../images/Dockerfile.mcps) (one image holds every server) and add its packages there if the server needs its own, add a template for it in `helm/mcps/templates/` (its `command` is `python /app/<name>/server.py`), and point Hermes at it under `mcp:` in `helm/alphaseek/values.yaml`.
