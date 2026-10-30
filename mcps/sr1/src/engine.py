@@ -5,9 +5,8 @@ Used by the rollout service of the training run.
 
 import os
 import re
-import tempfile
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Callable
 
 from data import PROMPT, exact_match, last_answer
 
@@ -27,7 +26,13 @@ class _State:
 
 
 class SearchEngine:
-    def __init__(self, model: str, search: Callable[[list[str], int], list[list[str]]], gpu_memory_utilization: float = 0.4, max_model_len: int = 4096):
+    def __init__(
+        self,
+        model: str,
+        search: Callable[[list[str], int], list[list[str]]],
+        gpu_memory_utilization: float = 0.4,
+        max_model_len: int = 4096,
+    ):
         # Keep sockets short, avoid CUDA compiler needs, and keep the model in this
         # process so weights can be updated in place.
         os.environ.setdefault("VLLM_RPC_BASE_PATH", "/tmp")
@@ -123,7 +128,9 @@ class SearchEngine:
             active = [s for s in states if not s.done]
             if not active:
                 break
-            params = SamplingParams(temperature=temperature, max_tokens=max_tokens, stop=STOP, include_stop_str_in_output=True)
+            params = SamplingParams(
+                temperature=temperature, max_tokens=max_tokens, stop=STOP, include_stop_str_in_output=True
+            )
             outputs = self.llm.generate([{"prompt_token_ids": s.ids} for s in active], params, use_tqdm=False)
             queries: list[tuple[_State, str]] = []
             for state, output in zip(active, outputs):

@@ -73,18 +73,18 @@ Hosts may differ in delegation, web access, concurrency, background completion, 
 | `mcps/` | MCP servers (`sr1`, `crawler`) and the image that holds them |
 | `images/hermes/` | The Hermes image build |
 | `helm/alphaseek/`, `helm/mcps/` | The Helm charts: Hermes intent CronJobs, and the MCP servers |
-| `.github/workflows/` | `images.yml` builds the two images; `tests.yml` tests `tools/` and `mcps/` |
+| `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/` and `mcps/`, then builds the two images |
 
 The skill package has no dependency on the rest of the repository.
 
 ## Images
 
-Two images are built by the [`images.yml`](.github/workflows/images.yml) workflow and published to the xflops Docker Hub account:
+Two images are built by the [`ci.yaml`](.github/workflows/ci.yaml) workflow and published to the xflops Docker Hub account:
 
 - `docker.io/xflops/a7k-hermes` from [`images/hermes`](images/hermes/Dockerfile): Hermes with the `a7k` skill, the intents, the tools, and flamepy
 - `docker.io/xflops/a7k-mcps` from [`mcps/Dockerfile`](mcps/Dockerfile): both MCP servers; each Deployment starts one of them
 
-Pull requests only build. Pushes to `main` publish `latest` and a `sha-` tag, and `v*` tags publish that version. Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.
+The workflow checks Python formatting and lint (`ruff format --check .` and `ruff check .`, configured in [`ruff.toml`](ruff.toml); fix with `ruff format .` and `ruff check --fix .`) and runs the unit tests for `tools/` and `mcps/` first, and an image is built only if all of them pass. Pull requests run the checks and build each image without pushing it. Pushes to `main` and `v*` tags run the same, then a separate push step publishes `latest` and a `sha-` tag (`main`) or the version (`v*`). Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.
 
 ## Intents
 

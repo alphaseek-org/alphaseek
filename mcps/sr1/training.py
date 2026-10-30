@@ -53,9 +53,33 @@ def gather(futures: list, retry: Callable[[int], Any]) -> tuple[list, int]:
     return results, dropped
 
 
+def rollout_round(
+    rollout: Any, parts: list, weights: Any, version: int, n: int, temperature: float
+) -> tuple[list, int]:
+    """One rollout call per part of the batch, retried once if it fails. Returns (results, dropped)."""
+
+    def call(i: int) -> Any:
+        return rollout.generate(parts[i], weights, version, n, MAX_TURNS, temperature)
+
+    return gather([call(i) for i in range(len(parts))], call)
+
+
 class TrainingJob:
-    def __init__(self, cluster: Any, folder: Path, *, job_id: str, repo: str, base_model: str, steps: int,
-                 prompts_per_step: int, group_size: int, trainers: int, hf_token: str, seed: int = 0):
+    def __init__(
+        self,
+        cluster: Any,
+        folder: Path,
+        *,
+        job_id: str,
+        repo: str,
+        base_model: str,
+        steps: int,
+        prompts_per_step: int,
+        group_size: int,
+        trainers: int,
+        hf_token: str,
+        seed: int = 0,
+    ):
         self.cluster, self.folder = cluster, folder
         self.job_id, self.repo, self.base_model = job_id, repo, base_model
         self.steps, self.prompts_per_step, self.group_size = steps, prompts_per_step, group_size
@@ -93,8 +117,9 @@ class TrainingJob:
             self.error = common.redact(f"{type(error).__name__}: {error}")
             print(common.redact(traceback.format_exc()), flush=True)
         finally:
-            (self.folder / "result.json").write_text(json.dumps(
-                {"state": self.state, "error": self.error, "published": self.published}))
+            (self.folder / "result.json").write_text(
+                json.dumps({"state": self.state, "error": self.error, "published": self.published})
+            )
 
     def _record(self, log: Any, step: int, version: int, **fields: Any) -> None:
         line = {"step": step, "version": version, **fields}
@@ -126,15 +151,14 @@ class TrainingJob:
             log = (out / "metrics.jsonl").open("a")
 
             def evaluate() -> float:
-                parts = chunks(dev, PROMPTS_PER_TASK)
-                call = lambda i: rollout.generate(parts[i], weights, version, 1, MAX_TURNS, 0.0)
-                results, _ = gather([call(i) for i in range(len(parts))], call)
+                results, _ = rollout_round(rollout, chunks(dev, PROMPTS_PER_TASK), weights, version, 1, 0.0)
                 rewards = [t["reward"] for part in results for t in part]
                 return sum(rewards) / max(1, len(rewards))
 
             def checkpoint(step: int) -> None:
                 (out / "checkpoint.json").write_text(
-                    json.dumps({"model": self.base_model, "step": step, "version": version, "ref": weights}))
+                    json.dumps({"model": self.base_model, "step": step, "version": version, "ref": weights})
+                )
 
             self._record(log, 0, 0, eval_em=evaluate(), note="base model")
             for step in range(1, self.steps + 1):
@@ -142,9 +166,8 @@ class TrainingJob:
                 started = time.time()
                 batch = rng.sample(train, min(self.prompts_per_step, len(train)))
                 parts = chunks(batch, PROMPTS_PER_TASK)
-                call = lambda i: rollout.generate(parts[i], weights, version, self.group_size, MAX_TURNS, 1.0)
                 rollout_started = time.time()
-                results, dropped = gather([call(i) for i in range(len(parts))], call)
+                results, dropped = rollout_round(rollout, parts, weights, version, self.group_size, 1.0)
                 rollout_seconds = time.time() - rollout_started
                 if sum(len(r) for r in results) < 0.9 * len(batch) * self.group_size:
                     print(f"step {step}: too few trajectories ({dropped} calls dropped); skipping", flush=True)
@@ -156,8 +179,13 @@ class TrainingJob:
                 updates = cluster.get([trainer.update(batch_ref, total_tokens) for _ in range(self.trainers)])
                 weights = self._publish_weights(trainer, step)
                 version = step
-                fields = {**metrics, **updates[0], "dropped": dropped,
-                          "step_seconds": time.time() - started, "rollout_seconds": rollout_seconds}
+                fields = {
+                    **metrics,
+                    **updates[0],
+                    "dropped": dropped,
+                    "step_seconds": time.time() - started,
+                    "rollout_seconds": rollout_seconds,
+                }
                 if step % EVAL_EVERY == 0:
                     fields["eval_em"] = evaluate()
                 self._record(log, step, version, **fields)

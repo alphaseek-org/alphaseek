@@ -32,6 +32,7 @@ try:
     import markitdown  # noqa: F401
     import requests  # noqa: F401
     import trafilatura  # noqa: F401
+
     HAVE_FETCH_DEPS = True
 except ImportError:
     HAVE_FETCH_DEPS = False
@@ -50,11 +51,18 @@ SENTENCES = [
     "A small museum near the site sells postcards and coffee to visitors on weekends.",
     "Critics of the Kestrel Orbiter program argued that the costs exceeded the scientific returns.",
 ]
-ARTICLE = ("<html><head><title>Kestrel Orbiter</title><meta name='description' content='History of the Kestrel Orbiter.'></head><body>"
-           "<nav><ul><li><a href='/home'>Home</a></li><li><a href='/shop'>Shop and cart navigation</a></li></ul></nav>"
-           "<header>Site banner and login</header><article><h1>Kestrel Orbiter</h1><h2>History</h2>"
-           + "".join(f"<p>{s}</p>" for s in SENTENCES) + "<h2>Legacy</h2><p>" + SENTENCES[0] + " " + SENTENCES[3] + "</p></article>"
-           "<footer>Copyright footer links and cookie notice</footer></body></html>").encode()
+ARTICLE = (
+    "<html><head><title>Kestrel Orbiter</title><meta name='description' content='History of the Kestrel Orbiter.'></head><body>"
+    "<nav><ul><li><a href='/home'>Home</a></li><li><a href='/shop'>Shop and cart navigation</a></li></ul></nav>"
+    "<header>Site banner and login</header><article><h1>Kestrel Orbiter</h1><h2>History</h2>"
+    + "".join(f"<p>{s}</p>" for s in SENTENCES)
+    + "<h2>Legacy</h2><p>"
+    + SENTENCES[0]
+    + " "
+    + SENTENCES[3]
+    + "</p></article>"
+    "<footer>Copyright footer links and cookie notice</footer></body></html>"
+).encode()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -92,7 +100,17 @@ class SafetyTests(unittest.TestCase):
         fetch.check_url("https://example.test/a", self.resolver("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"))
 
     def test_non_public_addresses_are_blocked(self):
-        for address in ("127.0.0.1", "10.0.0.5", "172.16.1.1", "192.168.0.1", "169.254.169.254", "0.0.0.0", "::1", "fc00::1", "fe80::1%eth0"):
+        for address in (
+            "127.0.0.1",
+            "10.0.0.5",
+            "172.16.1.1",
+            "192.168.0.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "::1",
+            "fc00::1",
+            "fe80::1%eth0",
+        ):
             with self.assertRaises(fetch.Blocked, msg=address):
                 fetch.check_url("http://host.test/", self.resolver(address))
         with self.assertRaises(fetch.Blocked):  # one private address among public ones is enough
@@ -100,7 +118,13 @@ class SafetyTests(unittest.TestCase):
 
     def test_scheme_credentials_and_resolution_failures(self):
         public = self.resolver("93.184.216.34")
-        for url in ("ftp://host.test/", "file:///etc/passwd", "http:///nohost", "http://user:pw@host.test/", "javascript:alert(1)"):
+        for url in (
+            "ftp://host.test/",
+            "file:///etc/passwd",
+            "http:///nohost",
+            "http://user:pw@host.test/",
+            "javascript:alert(1)",
+        ):
             with self.assertRaises(fetch.Blocked, msg=url):
                 fetch.check_url(url, public)
 
@@ -128,7 +152,10 @@ class SafetyTests(unittest.TestCase):
                 return Response()
 
         addresses = {"pub.test": "93.184.216.34", "internal.test": "10.0.0.1"}
-        resolver = lambda host, port: [(0, 0, 0, "", (addresses[host], port))]
+
+        def resolver(host, port):
+            return [(0, 0, 0, "", (addresses[host], port))]
+
         session = Session()
         with self.assertRaises(fetch.Blocked):
             fetch.fetch_page("http://pub.test/", session=session, resolver=resolver)
@@ -137,7 +164,14 @@ class SafetyTests(unittest.TestCase):
 
 class OutputTests(unittest.TestCase):
     def test_fit_trims_content_to_the_output_limit(self):
-        result = fetch.fit({"content": "é" * 200_000, "outline": [{"level": 2, "text": "heading " + str(i)} for i in range(500)], "truncated": False}, 100_000)
+        result = fetch.fit(
+            {
+                "content": "é" * 200_000,
+                "outline": [{"level": 2, "text": "heading " + str(i)} for i in range(500)],
+                "truncated": False,
+            },
+            100_000,
+        )
         self.assertLessEqual(len(json.dumps(result, ensure_ascii=False).encode()), 100_000)
         self.assertTrue(result["truncated"])
         self.assertEqual(result["chars"], len(result["content"]))
@@ -172,8 +206,14 @@ class FetchTests(unittest.TestCase):
 
     def test_html_main_content_comes_from_trafilatura_without_site_chrome(self):
         result = self.get("/article")
-        self.assertEqual((result["extraction"], result["title"], result["description"]), ("trafilatura", "Kestrel Orbiter", "History of the Kestrel Orbiter."))
-        self.assertEqual([(h["level"], h["text"]) for h in result["outline"]], [(1, "Kestrel Orbiter"), (2, "History"), (2, "Legacy")])
+        self.assertEqual(
+            (result["extraction"], result["title"], result["description"]),
+            ("trafilatura", "Kestrel Orbiter", "History of the Kestrel Orbiter."),
+        )
+        self.assertEqual(
+            [(h["level"], h["text"]) for h in result["outline"]],
+            [(1, "Kestrel Orbiter"), (2, "History"), (2, "Legacy")],
+        )
         self.assertIn("heat shield", result["content"])
         for chrome in ("Site banner", "cookie notice", "cart navigation"):
             self.assertNotIn(chrome, result["content"])
@@ -256,7 +296,10 @@ class CrawlToolTests(unittest.TestCase):
     def test_results_keep_the_input_order_and_repeated_urls_are_fetched_once(self):
         crawler = FakeCrawler()
         out = self.run_crawl(crawler, ["https://a.test", "https://b.test", "https://a.test"], 500)
-        self.assertEqual([r["content"] for r in out], ["content of https://a.test", "content of https://b.test", "content of https://a.test"])
+        self.assertEqual(
+            [r["content"] for r in out],
+            ["content of https://a.test", "content of https://b.test", "content of https://a.test"],
+        )
         self.assertEqual(sorted(c[0] for c in crawler.calls), ["https://a.test", "https://b.test"])
         self.assertEqual(crawler.calls[0][1:], (500,))  # max_chars
         self.run_crawl(crawler, ["https://c.test"])
@@ -281,7 +324,13 @@ class CrawlToolTests(unittest.TestCase):
         self.assertEqual(crawler.calls, [])
 
     def test_input_validation(self):
-        for urls, max_chars in (([], 10), ("https://a.test", 10), (["https://a.test"] * 2, 0), (["https://a.test"], 10**9), (["https://a.test"], True)):
+        for urls, max_chars in (
+            ([], 10),
+            ("https://a.test", 10),
+            (["https://a.test"] * 2, 0),
+            (["https://a.test"], 10**9),
+            (["https://a.test"], True),
+        ):
             with self.assertRaises(common.ToolError, msg=repr((urls, max_chars))):
                 self.run_crawl(FakeCrawler(), urls, max_chars)
         with mock.patch.dict(os.environ, {"ALPHASEEK_CRAWL_MAX_URLS": "2"}), self.assertRaises(common.ToolError):
@@ -324,14 +373,17 @@ class ClusterTests(unittest.TestCase):
                 return instance
 
         app.init = lambda name, python_version=None: calls.update(init=(name, python_version))
-        app.service = lambda **options: (lambda cls: Definition(options, cls))
+        app.service = lambda **options: lambda cls: Definition(options, cls)
         app.destroy = lambda: calls.update(destroyed=True)
         return app, calls
 
     def test_server_initializes_the_app_then_declares_and_shares_one_service(self):
         app, calls = self.fake_app()
-        with mock.patch.dict(sys.modules, {"flamepy": types.ModuleType("flamepy"), "flamepy.app": app}), \
-                mock.patch.dict(os.environ, {"ALPHASEEK_CRAWLER_WARMUP": "2"}), mock.patch.object(flame.os, "chdir") as chdir:
+        with (
+            mock.patch.dict(sys.modules, {"flamepy": types.ModuleType("flamepy"), "flamepy.app": app}),
+            mock.patch.dict(os.environ, {"ALPHASEEK_CRAWLER_WARMUP": "2"}),
+            mock.patch.object(flame.os, "chdir") as chdir,
+        ):
             cluster = flame.Cluster()
             first, second = cluster.crawler(), cluster.crawler()
             cluster.close()
@@ -342,8 +394,10 @@ class ClusterTests(unittest.TestCase):
         self.assertTrue(first.closed and calls["destroyed"])
 
     def test_an_executor_imports_plain_classes_and_never_initializes_an_app(self):
-        with mock.patch.dict(os.environ, {"FLAME_INSTANCE_ENDPOINT": "/tmp/x.sock"}), \
-                mock.patch.dict(sys.modules, {"flamepy": None, "flamepy.app": None}):
+        with (
+            mock.patch.dict(os.environ, {"FLAME_INSTANCE_ENDPOINT": "/tmp/x.sock"}),
+            mock.patch.dict(sys.modules, {"flamepy": None, "flamepy.app": None}),
+        ):
             import crawler
             import runtime
         self.assertIsNone(runtime.app)

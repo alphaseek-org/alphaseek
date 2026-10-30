@@ -33,7 +33,7 @@ flame:
 
 ## Deploy
 
-One image, `docker.io/xflops/a7k-mcps` (built by the [`images.yml`](../../.github/workflows/images.yml) workflow from [`mcps/Dockerfile`](../../mcps/Dockerfile)), holds every server; each Deployment starts its server with a command. To build it yourself: `docker build -t REGISTRY/a7k-mcps:TAG mcps`, then `--set image.repository=REGISTRY/a7k-mcps`.
+One image, `docker.io/xflops/a7k-mcps` (built by the [`ci.yaml`](../../.github/workflows/ci.yaml) workflow from [`mcps/Dockerfile`](../../mcps/Dockerfile)), holds every server; each Deployment starts its server with a command. To build it yourself: `docker build -t REGISTRY/a7k-mcps:TAG mcps`, then `--set image.repository=REGISTRY/a7k-mcps`.
 
 ```sh
 helm upgrade --install mcps helm/mcps -n alphaseek --set image.tag=TAG \

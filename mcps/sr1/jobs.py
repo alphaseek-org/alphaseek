@@ -62,8 +62,16 @@ class Jobs:
         folder = self.jobs_dir() / job_id
         folder.mkdir(parents=True, exist_ok=False)
         job = self._factory(
-            self._cluster(), folder, job_id=job_id, repo=repo, base_model=base, steps=steps,
-            prompts_per_step=prompts, group_size=group, trainers=common.trainers(), hf_token=token,
+            self._cluster(),
+            folder,
+            job_id=job_id,
+            repo=repo,
+            base_model=base,
+            steps=steps,
+            prompts_per_step=prompts,
+            group_size=group,
+            trainers=common.trainers(),
+            hf_token=token,
         )
         meta = {"job_id": job_id, "repo": repo, "base_model": base, "steps": steps, "started": time.time()}
         (folder / "job.json").write_text(json.dumps(meta))
@@ -87,8 +95,11 @@ class Jobs:
             return result
         # Not in this process: a finished job left result.json; anything else died with the old server.
         finished = folder / "result.json"
-        outcome = json.loads(finished.read_text()) if finished.is_file() else {
-            "state": "failed", "error": "the server restarted while the job was running"}
+        outcome = (
+            json.loads(finished.read_text())
+            if finished.is_file()
+            else {"state": "failed", "error": "the server restarted while the job was running"}
+        )
         metrics = folder / "out" / "metrics.jsonl"
         lines = metrics.read_text().strip().splitlines() if metrics.is_file() else []
         result = {**meta, "state": outcome["state"], "latest": json.loads(lines[-1]) if lines else None}

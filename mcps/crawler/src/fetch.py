@@ -23,8 +23,12 @@ HTML_TYPES = ("text/html", "application/xhtml+xml")
 XML_TYPES = ("application/xml", "text/xml")
 # Types markitdown reads, by the file extension it needs.
 MARKITDOWN_TYPES = {
-    "application/pdf": ".pdf", "text/plain": ".txt", "text/markdown": ".md", "text/csv": ".csv",
-    "application/json": ".json", "application/rtf": ".rtf",
+    "application/pdf": ".pdf",
+    "text/plain": ".txt",
+    "text/markdown": ".md",
+    "text/csv": ".csv",
+    "application/json": ".json",
+    "application/rtf": ".rtf",
     "application/msword": ".doc",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
@@ -51,7 +55,9 @@ def check_url(url: str, resolver=socket.getaddrinfo, allow_private: bool = False
     if allow_private:
         return
     try:
-        addresses = {info[4][0] for info in resolver(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))}
+        addresses = {
+            info[4][0] for info in resolver(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+        }
     except OSError as error:
         raise Blocked(f"cannot resolve {parts.hostname}: {error}") from error
     for address in addresses:
@@ -86,8 +92,12 @@ def extract_main(markup: str) -> str:
     try:
         import trafilatura
 
-        text = trafilatura.extract(markup, output_format="markdown", include_tables=True, include_links=False,
-                                   favor_recall=True) or ""
+        text = (
+            trafilatura.extract(
+                markup, output_format="markdown", include_tables=True, include_links=False, favor_recall=True
+            )
+            or ""
+        )
     except Exception:  # extraction is best effort; the caller falls back to markitdown
         return ""
     return text.strip() if len(text.strip()) >= MIN_MAIN_CHARS else ""
@@ -103,6 +113,7 @@ def to_markdown(data: bytes, extension: str) -> str:
 
 def fit(result: dict, limit: int = OUTPUT_LIMIT_BYTES) -> dict:
     """Trim the outline, then the content, until the JSON form fits `limit` bytes."""
+
     def size() -> int:
         return len(json.dumps(result, ensure_ascii=False).encode())
 
@@ -116,17 +127,29 @@ def fit(result: dict, limit: int = OUTPUT_LIMIT_BYTES) -> dict:
     return result
 
 
-def fetch_page(url: str, *, max_chars: int = 30_000,
-               max_bytes: int = 10_000_000, timeout: float = 20.0, session=None,
-               resolver=socket.getaddrinfo, allow_private: bool = False) -> dict:
+def fetch_page(
+    url: str,
+    *,
+    max_chars: int = 30_000,
+    max_bytes: int = 10_000_000,
+    timeout: float = 20.0,
+    session=None,
+    resolver=socket.getaddrinfo,
+    allow_private: bool = False,
+) -> dict:
     import requests
 
     session = session or requests.Session()
     started, current = time.time(), url
     for _ in range(MAX_REDIRECTS + 1):
         check_url(current, resolver, allow_private)
-        response = session.get(current, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*;q=0.8"},
-                               timeout=timeout, allow_redirects=False, stream=True)
+        response = session.get(
+            current,
+            headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*;q=0.8"},
+            timeout=timeout,
+            allow_redirects=False,
+            stream=True,
+        )
         if response.is_redirect and response.headers.get("location"):
             current = urljoin(current, response.headers["location"])
             response.close()
@@ -163,9 +186,16 @@ def fetch_page(url: str, *, max_chars: int = 30_000,
     content = content.strip()
     truncated = truncated_download or len(content) > max_chars
     result = {
-        "url": url, "final_url": current, "status": response.status_code, "content_type": kind, "title": title,
-        "description": description, "outline": outline, "extraction": extraction,
-        "content": content[:max_chars], "truncated": truncated,
+        "url": url,
+        "final_url": current,
+        "status": response.status_code,
+        "content_type": kind,
+        "title": title,
+        "description": description,
+        "outline": outline,
+        "extraction": extraction,
+        "content": content[:max_chars],
+        "truncated": truncated,
         "fetched_seconds": round(time.time() - started, 2),
     }
     return fit(result)

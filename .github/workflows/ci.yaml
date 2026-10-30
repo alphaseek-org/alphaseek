@@ -1,0 +1,154 @@
+name: CI
+
+# Python format and lint checks, unit tests for the tools and the MCP servers, and the image builds.
+#   pull request:       format and lint, tests, and a build of each image (nothing is pushed)
+#   push to main, v*:   the same, then a push step publishes the images to the xflops Docker Hub account.
+#                       Needs DOCKER_HUB_USERNAME (a repository variable or secret) and the secret
+#                       DOCKER_HUB_TOKEN, a token that can push to docker.io/xflops.
+# The tests run only after the format and lint checks pass, and an image is built only after the tests pass. A manual run builds, and pushes only
+# when it runs on main or a v* tag.
+#
+# The tests use fakes, so no Flame cluster, GPU, or Hugging Face access is needed; tests that need
+# packages that are not installed skip.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: &paths
+      - "**.py"
+      - ruff.toml
+      - tools/**
+      - mcps/**
+      - images/**
+      - skills/**
+      - intents/**
+      - .dockerignore
+      - .github/workflows/ci.yaml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE_REGISTRY: docker.io/xflops
+  RUFF_VERSION: "0.17.3"
+
+jobs:
+  format:
+    name: python format and lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: python -m pip install --disable-pip-version-check "ruff==${RUFF_VERSION}"
+      - name: Check formatting (fix with `ruff format .`)
+        run: ruff format --check .
+      - name: Lint (fix what is safe with `ruff check --fix .`)
+        run: ruff check .
+
+  tools:
+    name: test tools
+    needs: format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Test the Flame plugin
+        run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
+
+  mcps:
+    name: test mcps
+    needs: format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: >-
+          python -m pip install --disable-pip-version-check
+          "mcp>=1.9,<2" httpx starlette uvicorn
+          requests beautifulsoup4 "markitdown[pdf]" trafilatura
+      - name: Test mcps/sr1
+        working-directory: mcps/sr1
+        run: python -m unittest discover -s tests -v
+      - name: Test mcps/crawler
+        working-directory: mcps/crawler
+        run: python -m unittest discover -s tests -v
+
+  images:
+    name: image ${{ matrix.image }}
+    needs: [tools, mcps]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: a7k-hermes
+            context: .
+            file: images/hermes/Dockerfile
+          - image: a7k-mcps
+            context: mcps
+            file: mcps/Dockerfile
+    env:
+      # Pull requests and other branches build only; main and version tags also push.
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_REGISTRY }}/${{ matrix.image }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Login to Docker Hub
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKER_HUB_USERNAME || secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+
+      # The build above filled the layer cache, so this step only uploads.
+      - name: Push the image
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}

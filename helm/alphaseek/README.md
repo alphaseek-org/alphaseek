@@ -10,7 +10,7 @@ Runs AlphaSeek intents as Kubernetes CronJobs. Each run starts the AlphaSeek Her
 
 ## Image
 
-The [`images.yml`](../../.github/workflows/images.yml) workflow builds and publishes it as `docker.io/xflops/a7k-hermes`. To build it yourself, from the repository root:
+The [`ci.yaml`](../../.github/workflows/ci.yaml) workflow builds and publishes it as `docker.io/xflops/a7k-hermes`. To build it yourself, from the repository root:
 
 ```sh
 docker build -f images/hermes/Dockerfile -t REGISTRY/a7k-hermes:TAG .

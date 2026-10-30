@@ -1,0 +1,15 @@
+# Python formatting and lint, checked in CI (.github/workflows/ci.yaml):
+#   ruff format --check .   (fix with: ruff format .)
+#   ruff check .            (fix what is safe with: ruff check --fix .)
+line-length = 120
+target-version = "py312"
+
+[format]
+quote-style = "double"
+
+[lint]
+# pycodestyle errors (syntax and statement problems), pyflakes (unused or undefined names), bugbear
+# (likely bugs). Line length is left to the formatter.
+select = ["E4", "E7", "E9", "F", "B"]
+# zip() without strict= is a style choice; the vendored Flame example code is kept close to upstream.
+ignore = ["B905"]

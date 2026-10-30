@@ -41,8 +41,17 @@ class Future:
 
 
 def trajectory(prompt_id, reward):
-    return {"prompt_id": prompt_id, "reward": reward, "turns": 1, "searches": 1, "mask": [1, 1], "answer": "x",
-            "ids": [1, 2, 3], "prompt_len": 1, "text": "reasoning"}
+    return {
+        "prompt_id": prompt_id,
+        "reward": reward,
+        "turns": 1,
+        "searches": 1,
+        "mask": [1, 1],
+        "answer": "x",
+        "ids": [1, 2, 3],
+        "prompt_len": 1,
+        "text": "reasoning",
+    }
 
 
 class FakeRollout:
@@ -126,8 +135,16 @@ def fake_questions(*_):
 
 
 def make_job(cluster, folder, **overrides):
-    options = dict(job_id="sr1-x", repo="acme/m", base_model="a/b", steps=2, prompts_per_step=4, group_size=2,
-                   trainers=2, hf_token="hf_secretsecret")
+    options = dict(
+        job_id="sr1-x",
+        repo="acme/m",
+        base_model="a/b",
+        steps=2,
+        prompts_per_step=4,
+        group_size=2,
+        trainers=2,
+        hf_token="hf_secretsecret",
+    )
     options.update(overrides)
     return training.TrainingJob(cluster, folder, **options)
 
@@ -200,8 +217,12 @@ class JobsTests(StateDirCase):
                 self.thread = threading.Thread(target=lambda: (started.set(), release.wait(5)))
                 self.cancelled = False
 
-            running = property(lambda self: self.thread.is_alive())
-            start = lambda self: self.thread.start()
+            @property
+            def running(self):
+                return self.thread.is_alive()
+
+            def start(self):
+                self.thread.start()
 
             def cancel(self):
                 self.cancelled = True
@@ -314,12 +335,17 @@ class WebSearchTests(unittest.TestCase):
     def test_results_become_title_snippet_url_passages(self):
         import web
 
-        rows = [{"title": "Paris", "href": "https://en.wikipedia.org/wiki/Paris", "body": "Capital of France"},
-                {"title": "More", "href": "https://x.test", "body": "b"}, {"title": "Extra", "href": "u", "body": "c"}]
+        rows = [
+            {"title": "Paris", "href": "https://en.wikipedia.org/wiki/Paris", "body": "Capital of France"},
+            {"title": "More", "href": "https://x.test", "body": "b"},
+            {"title": "Extra", "href": "u", "body": "c"},
+        ]
         patch, calls = self.fake_ddgs(lambda n: rows)
         with patch:
             out = web.WebIndex("ddg").search(["capital of France", "other"], top_k=2)
-        self.assertEqual(out[0], ["Paris (https://en.wikipedia.org/wiki/Paris): Capital of France", "More (https://x.test): b"])
+        self.assertEqual(
+            out[0], ["Paris (https://en.wikipedia.org/wiki/Paris): Capital of France", "More (https://x.test): b"]
+        )
         self.assertEqual([c[1] for c in calls], [2, 2])
         self.assertEqual(len(out), 2)
 
@@ -345,18 +371,24 @@ class WebSearchTests(unittest.TestCase):
     def test_search_tool_uses_the_web_retriever(self):
         pool = deep.DeepSearch(lambda: cluster, load=lambda c: self.fail("no corpus should load for web"))
         cluster = FakeCluster()
-        text = ("<think>x</think><information>Doc 1: Paris (https://a.test/Paris_(city)): a\nDoc 2: B (https://b.test): b</information>"
-                " and <information>Doc 1: Paris (https://a.test/Paris_(city)): a</information>")
+        text = (
+            "<think>x</think><information>Doc 1: Paris (https://a.test/Paris_(city)): a\nDoc 2: B (https://b.test): b</information>"
+            " and <information>Doc 1: Paris (https://a.test/Paris_(city)): a</information>"
+        )
         original = FakeRollout.generate
         FakeRollout.generate = lambda self, *a: Future([{**trajectory("question", 1.0), "text": text}])
         self.addCleanup(lambda: setattr(FakeRollout, "generate", original))
-        with mock.patch.object(server, "deep", pool), \
-                mock.patch.dict(os.environ, {"ALPHASEEK_DEEP_SEARCH_MODEL": "a/model"}):
+        with (
+            mock.patch.object(server, "deep", pool),
+            mock.patch.dict(os.environ, {"ALPHASEEK_DEEP_SEARCH_MODEL": "a/model"}),
+        ):
             out = asyncio.run(server.search("who?", retriever="web"))
             warm = pool.status()
             with self.assertRaises(common.ToolError):
                 asyncio.run(server.search("who?", retriever="bing"))
-        self.assertEqual((out["retriever"], out["sources"]), ("web:ddg", ["https://a.test/Paris_(city)", "https://b.test"]))
+        self.assertEqual(
+            (out["retriever"], out["sources"]), ("web:ddg", ["https://a.test/Paris_(city)", "https://b.test"])
+        )
         self.assertEqual(cluster.rollouts[0].web, "ddg")
         self.assertEqual((warm[0]["retriever"], warm[0]["corpus"]), ("web:ddg", None))
 
@@ -383,29 +415,40 @@ class ClusterTests(unittest.TestCase):
                 return {"options": self.options, "cls": self.cls.__name__, "args": args, "kwargs": kwargs}
 
         app.init = lambda name, python_version=None: calls.update(init=(name, python_version))
-        app.service = lambda **options: (lambda cls: Definition(options, cls))
+        app.service = lambda **options: lambda cls: Definition(options, cls)
         app.destroy = lambda: calls.update(destroyed=True)
         return app, calls
 
     def test_server_initializes_the_app_then_declares_the_services(self):
         app, calls = self.fake_app()
         env = {"ALPHASEEK_ROLLOUTS": "3", "ALPHASEEK_TRAINERS": "2"}
-        with mock.patch.dict(sys.modules, {"flamepy": types.ModuleType("flamepy"), "flamepy.app": app}), \
-                mock.patch.dict(os.environ, env), mock.patch.object(flame.os, "chdir") as chdir:
+        with (
+            mock.patch.dict(sys.modules, {"flamepy": types.ModuleType("flamepy"), "flamepy.app": app}),
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(flame.os, "chdir") as chdir,
+        ):
             cluster = flame.Cluster()
             rollout = cluster.rollout("a/b", ["p"])
             trainer = cluster.trainer("a/b", 1e-6, 0.001, "run1")
         self.assertEqual(calls["init"], (cluster.name, "3.12"))
         chdir.assert_called_once_with(common.ROOT)
-        self.assertEqual((rollout["cls"], rollout["options"]["warmup"], rollout["args"], rollout["kwargs"]),
-                         ("Rollout", 3, ("a/b", ["p"], cluster.name), {"web": None}))
-        self.assertEqual((rollout["options"]["resreq"], trainer["options"]["resreq"]),
-                         ("cpu=8,mem=64g,gpu=1", "cpu=16,mem=128g,gpu=1"))
-        self.assertEqual((trainer["cls"], trainer["options"]["batch_size"], trainer["kwargs"]), ("Trainer", 2, {"run": "run1"}))
+        self.assertEqual(
+            (rollout["cls"], rollout["options"]["warmup"], rollout["args"], rollout["kwargs"]),
+            ("Rollout", 3, ("a/b", ["p"], cluster.name), {"web": None}),
+        )
+        self.assertEqual(
+            (rollout["options"]["resreq"], trainer["options"]["resreq"]),
+            ("cpu=8,mem=64g,gpu=1", "cpu=16,mem=128g,gpu=1"),
+        )
+        self.assertEqual(
+            (trainer["cls"], trainer["options"]["batch_size"], trainer["kwargs"]), ("Trainer", 2, {"run": "run1"})
+        )
 
     def test_an_executor_imports_plain_classes_and_never_initializes_an_app(self):
-        with mock.patch.dict(os.environ, {"FLAME_INSTANCE_ENDPOINT": "/tmp/x.sock"}), \
-                mock.patch.dict(sys.modules, {"flamepy": None, "flamepy.app": None}):  # importing flamepy would fail
+        with (
+            mock.patch.dict(os.environ, {"FLAME_INSTANCE_ENDPOINT": "/tmp/x.sock"}),
+            mock.patch.dict(sys.modules, {"flamepy": None, "flamepy.app": None}),
+        ):  # importing flamepy would fail
             import rollout
             import runtime
             import trainer
@@ -447,10 +490,17 @@ class AuthTests(unittest.TestCase):
 
 class ToolTests(unittest.TestCase):
     def test_search_validation(self):
-        for kwargs in ({"question": " "}, {"question": "q", "max_turns": 99}, {"question": "q", "corpus_dataset": "../x"}):
+        for kwargs in (
+            {"question": " "},
+            {"question": "q", "max_turns": 99},
+            {"question": "q", "corpus_dataset": "../x"},
+        ):
             with self.assertRaises(common.ToolError):
                 asyncio.run(server.search(**kwargs))
-        with mock.patch.dict(os.environ, {"ALPHASEEK_CORPUS_DATASET": "org/c"}, clear=True), self.assertRaises(common.ToolError):
+        with (
+            mock.patch.dict(os.environ, {"ALPHASEEK_CORPUS_DATASET": "org/c"}, clear=True),
+            self.assertRaises(common.ToolError),
+        ):
             asyncio.run(server.search("q"))  # no model configured
 
     def test_status_lists_jobs_and_warm_models(self):

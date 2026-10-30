@@ -20,7 +20,10 @@ if torch is not None:
 class DeltaTest(unittest.TestCase):
     def weights(self, seed):
         generator = torch.Generator().manual_seed(seed)
-        return {"a": torch.randn(64, 32, generator=generator).bfloat16(), "b": torch.randn(100, generator=generator).bfloat16()}
+        return {
+            "a": torch.randn(64, 32, generator=generator).bfloat16(),
+            "b": torch.randn(100, generator=generator).bfloat16(),
+        }
 
     def test_deltas_rebuild_every_version(self):
         names = ["a", "b"]
