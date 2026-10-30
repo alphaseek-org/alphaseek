@@ -1,0 +1,55 @@
+# One image (mcps/Dockerfile) holds every server; each Deployment picks its server with a command.
+image:
+  repository: docker.io/xflops/a7k-mcps
+  tag: latest # pin a tag or digest in production
+  pullPolicy: IfNotPresent
+
+# One Deployment, Service, and (for sr1) PVC per enabled server under `servers`.
+servers:
+  sr1:
+    enabled: true
+    port: 8080
+    huggingface:
+      namespace: "" # published models go to <namespace>/<name>
+    deepSearch:
+      model: "" # default model, e.g. <namespace>/<name>
+      corpusDataset: "" # Hugging Face dataset id searched by search
+      corpusColumn: text
+      retriever: corpus # corpus or web; web uses DuckDuckGo (executors need outbound network)
+      idleSeconds: 900 # a warm worker releases its GPU after this long idle
+      maxModels: 2 # warm search models; each holds a GPU
+    maxJobs: 1 # concurrent training jobs
+    trainers: 1 # GPU trainer replicas per training job (a gang)
+    rollouts: 1 # rollout executors per service instance, started up front; autoscaled from there
+    persistence:
+      size: 5Gi
+      storageClassName: ""
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {cpu: "2", memory: 4Gi}
+
+  crawler:
+    enabled: true
+    port: 8080
+    maxUrls: 20 # URLs per crawl call
+    maxInflight: 32 # pages fetched at once across calls
+    timeoutSeconds: 120 # per page
+    warmup: 1 # crawler executors up front; Flame autoscales from there
+    executorResources: "cpu=1,mem=1g"
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
+
+# The Flame cluster the embedded flamepy.app connects to. Package storage can only be set in a
+# flame.yaml, so put the whole client config here (current-context, cluster, cache, package, tls);
+# it is mounted at ~/.flame/flame.yaml. TLS files and tokens must come from the image or a volume.
+flame:
+  config: ""
+  endpoint: "" # optional env overrides
+  cacheEndpoint: ""
+
+# Existing Secret with ALPHASEEK_MCP_TOKEN (required) and HF_TOKEN. The chart never creates it.
+existingSecret: mcp-tokens
+
+# Only pods carrying this label may connect to the servers.
+clientLabel: alphaseek.org/mcp-client

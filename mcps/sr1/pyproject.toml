@@ -1,0 +1,15 @@
+[project]
+name = "sr1"
+version = "0.1.0"
+description = "Search-R1 on Flame: the executor-side rollout and trainer services (installed on executors)"
+requires-python = ">=3.12"
+# Installed on the executors that run the services.
+dependencies = ["vllm==0.32.0", "bm25s>=0.2", "datasets>=3", "safetensors", "huggingface_hub", "ddgs"]
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = ["constants", "data", "delta", "engine", "grpo", "index", "rollout", "runtime", "trainer", "web"]

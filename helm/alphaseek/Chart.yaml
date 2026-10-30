@@ -1,0 +1,6 @@
+apiVersion: v2
+name: alphaseek-hermes
+description: Runs AlphaSeek research intents with Hermes as scheduled CronJobs
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

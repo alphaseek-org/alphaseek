@@ -23,6 +23,14 @@
 /.ruff_cache/
 /__pycache__/
 *.py[cod]
+**/__pycache__/
+/.a-share/
+/dist/
+/build/
+/*.egg-info/
 /.coverage
 /coverage.json
 /1
+
+# Kubernetes secrets
+/deploy/**/secret.yaml

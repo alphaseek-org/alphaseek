@@ -1,12 +1,43 @@
 # AlphaSeek Agent Skills
 
-AlphaSeek provides a portable [Agent Skills](https://agentskills.io/) package. It contains instructions and references only, with no Python agent runtime.
+AlphaSeek provides a portable [Agent Skills](https://agentskills.io/) package. The skill package contains instructions and references only.
 
 - `a7k` — public/private enterprise fundamentals, competitive position, peer comparison, and reproducible non-advisory rankings.
 
 The package works independently and has no sibling-file dependency.
 
-## Install from the private repository
+## Run an intent
+
+Intents are started through the Helm chart [`helm/alphaseek`](helm/alphaseek), not by installing skills or tools by hand. Each enabled intent becomes a scheduled Kubernetes CronJob that runs Hermes using the AlphaSeek Hermes image (`a7k-hermes`), which bundles the `a7k` skill, the intents, the tools, and flamepy.
+
+```sh
+kubectl create namespace alphaseek
+TOKEN="$(openssl rand -hex 32)"   # shared by Hermes and the MCP servers
+kubectl -n alphaseek create secret generic hermes-tokens \
+  --from-literal=ALPHASEEK_LLM_API_KEY=... --from-literal=ALPHASEEK_MCP_TOKEN="$TOKEN"
+kubectl -n alphaseek create secret generic mcp-tokens \
+  --from-literal=ALPHASEEK_MCP_TOKEN="$TOKEN" --from-literal=HF_TOKEN=...
+
+# MCP server sr1 (train, search, status): a dedicated, long-lived deployment
+helm upgrade --install mcps helm/mcps -n alphaseek \
+  --set image.tag=TAG \
+  --set servers.sr1.huggingface.namespace=NAMESPACE --set-file flame.config=flame.yaml
+
+# Hermes intents
+
+helm upgrade --install alphaseek helm/alphaseek -n alphaseek \
+  --set image.tag=TAG --set model.name=MODEL --set model.baseUrl=https://HOST/v1
+
+kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # run now
+```
+
+Enable or schedule intents under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). See the [Hermes chart README](helm/alphaseek/README.md), the [MCP chart README](helm/mcps/README.md), and [`intents/`](intents/README.md) for the available intents. [`mcps/`](mcps/README.md) documents the MCP servers.
+
+## Install the skill directly
+
+Only for development or hosts that do not use the chart.
+
+### Install from the private repository
 
 Hermes must authenticate through its GitHub source. Use either:
 
@@ -27,25 +58,38 @@ hermes skills install alphaseek-org/alphaseek/skills/a7k
 
 Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source does not attach GitHub credentials, while its GitHub source does. Never commit access tokens or place literal tokens in installation commands.
 
-## Other Agent Skills hosts
+### Other Agent Skills hosts
 
 For another compatible host, copy any reviewed `skills/<skill-name>/` directory into that host's skill directory or point its loader at that directory's `SKILL.md`.
 
 Hosts may differ in delegation, web access, concurrency, background completion, and filesystem support. The skill performs a capability preflight and falls back to sequential execution or returned artifacts when needed.
 
-## Published packages
+## Repository layout
 
-The tracked allowlist is:
+| Path | Contents |
+|---|---|
+| `skills/a7k/` | The standalone `a7k` Agent Skill: instructions and references only |
+| `intents/`, `tools/` | Research intents that run on the skill, and the tools they use; neither the skill nor the tools know about intents |
+| `mcps/` | MCP servers (`sr1`, `crawler`) and the image that holds them |
+| `images/hermes/` | The Hermes image build |
+| `helm/alphaseek/`, `helm/mcps/` | The Helm charts: Hermes intent CronJobs, and the MCP servers |
+| `.github/workflows/` | `images.yml` builds the two images; `tests.yml` tests `tools/` and `mcps/` |
 
-- `skills/a7k/SKILL.md`
-- `skills/a7k/references/*.md`
-- `README.md`
-- `LICENSE`
-- `.github/workflows/validate-skill.yml`
-- `.gitignore`
+The skill package has no dependency on the rest of the repository.
 
-Generated reports are written automatically under `reports/<skill-name>/YYYY-MM-DD/run-HHMMSSZ/` when the host permits safe filesystem writes. `reports/` is ignored by Git.
+## Images
+
+Two images are built by the [`images.yml`](.github/workflows/images.yml) workflow and published to the xflops Docker Hub account:
+
+- `docker.io/xflops/a7k-hermes` from [`images/hermes`](images/hermes/Dockerfile): Hermes with the `a7k` skill, the intents, the tools, and flamepy
+- `docker.io/xflops/a7k-mcps` from [`mcps/Dockerfile`](mcps/Dockerfile): both MCP servers; each Deployment starts one of them
+
+Pull requests only build. Pushes to `main` publish `latest` and a `sha-` tag, and `v*` tags publish that version. Publishing needs the repository variable `DOCKER_HUB_USERNAME` and the secret `DOCKER_HUB_PAT`.
+
+## Intents
+
+[`intents/`](intents/README.md) holds research goals that run on top of the skill, and [`tools/`](tools/README.md) documents the tools they use; neither the skill nor the tools know about intents. Intents so far: `a-share` (rank China A-share stocks); more will follow.
 
 ## Publishing safety
 
-Do not run `hermes skills publish` from a development workspace. Hermes' native publisher may recursively include ignored local files that ordinary status output hides. Push only reviewed commits; if native publication is ever needed, use a fresh checkout or archive containing the tracked allowlist. Inspect ignored-file status as well as ordinary status before publishing. Never publish secrets, local configuration, virtual environments, caches, generated reports, or local worktrees.
+Do not run `hermes skills publish` from a development workspace. Hermes' native publisher may recursively include ignored local files that ordinary status output hides. Push only reviewed commits; if native publication is ever needed, use a fresh checkout or an archive of only the reviewed files. Inspect ignored-file status as well as ordinary status before publishing. Never publish secrets, local configuration, virtual environments, caches, generated reports, or local worktrees.

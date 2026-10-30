@@ -1,0 +1,479 @@
+"""No Flame, GPU, or Hugging Face needed. From this directory:
+
+    python3 -m unittest discover -s tests -v
+
+The HTTP test also needs `mcp<2`, `httpx`, and `starlette`, and is skipped without them.
+"""
+
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import threading
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import common  # noqa: E402
+
+common.use_src()
+
+import data  # noqa: E402
+import deep  # noqa: E402
+import flame  # noqa: E402
+import jobs as jobs_module  # noqa: E402
+import server  # noqa: E402
+import training  # noqa: E402
+
+
+class Future:
+    def __init__(self, value=None, error=None):
+        self.value, self.error = value, error
+
+    def get(self):
+        if self.error:
+            raise self.error
+        return self.value
+
+
+def trajectory(prompt_id, reward):
+    return {"prompt_id": prompt_id, "reward": reward, "turns": 1, "searches": 1, "mask": [1, 1], "answer": "x",
+            "ids": [1, 2, 3], "prompt_len": 1, "text": "reasoning"}
+
+
+class FakeRollout:
+    def __init__(self, model, passages):
+        self.model, self.passages, self.closed, self.calls = model, passages, False, []
+
+    def generate(self, items, weights, version, n, max_turns, temperature):
+        self.calls.append((weights, version, n))
+        return Future([trajectory(item["id"], float(i % 2)) for item in items for i in range(n)])
+
+
+class FakeTrainer:
+    def __init__(self, replicas, fail_export=False, on_update=None):
+        self.replicas, self.fail_export, self.on_update = replicas, fail_export, on_update
+        self.closed, self.joined, self.exports = False, 0, []
+
+    def join(self, members, count, port):
+        self.joined += 1
+        return Future({"rank": 0})
+
+    def update(self, batch_ref, total_tokens):
+        if self.on_update:
+            self.on_update()
+        return Future({"loss": 0.1, "kl": 0.0})
+
+    def export(self, version):
+        if self.fail_export:
+            return Future(error=RuntimeError("export failed with hf_abcdefgh1234"))
+        self.exports.append(version)
+        return Future({"parts": version, "shards": [], "prefix": "p"})
+
+    def publish(self, repo, token, private):
+        self.token_seen = token
+        return Future({"repo": repo, "private": private, "base_model": "b"})
+
+
+class FakeCluster:
+    def __init__(self, **trainer_options):
+        self.trainer_options, self.rollouts, self.trainers, self.registered = trainer_options, [], [], 0
+
+    def rollout(self, model, passages, web=None):
+        instance = FakeRollout(model, passages)
+        instance.web = web
+        self.rollouts.append(instance)
+        return instance
+
+    def trainer(self, model, lr, kl, run):
+        instance = FakeTrainer(2, **self.trainer_options)
+        self.trainers.append(instance)
+        return instance
+
+    def get(self, futures):
+        return [f.get() for f in futures]
+
+    def put(self, value):
+        return "ref"
+
+    def shared_ref(self):
+        return {"endpoint": "e", "key": "k", "version": 0}
+
+    def register_checkpoint_app(self):
+        self.registered += 1
+
+    def close_instance(self, instance):
+        instance.closed = True
+
+
+class StateDirCase(unittest.TestCase):
+    def setUp(self):
+        self.state = tempfile.TemporaryDirectory()
+        env = {"ALPHASEEK_STATE_DIR": self.state.name, "ALPHASEEK_HF_NAMESPACE": "acme", "HF_TOKEN": "hf_secretsecret"}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.state.cleanup)
+
+
+def fake_questions(*_):
+    rows = [{"id": f"q{i}", "question": "?", "answers": ["a"]} for i in range(8)]
+    return rows, rows[:4], ["passage"]
+
+
+def make_job(cluster, folder, **overrides):
+    options = dict(job_id="sr1-x", repo="acme/m", base_model="a/b", steps=2, prompts_per_step=4, group_size=2,
+                   trainers=2, hf_token="hf_secretsecret")
+    options.update(overrides)
+    return training.TrainingJob(cluster, folder, **options)
+
+
+class TrainingTests(StateDirCase):
+    def setUp(self):
+        super().setUp()
+        self.folder = Path(self.state.name) / "job"
+        self.folder.mkdir()
+        patcher = mock.patch.object(data, "load_hotpotqa", fake_questions)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_full_run_trains_publishes_and_closes_its_sessions(self):
+        cluster = FakeCluster()
+        job = make_job(cluster, self.folder)
+        job._run()
+        self.assertEqual((job.state, job.error), ("published", None))
+        trainer, rollout = cluster.trainers[0], cluster.rollouts[0]
+        self.assertEqual((trainer.joined, sorted(set(trainer.exports))), (2, [1, 2]))
+        self.assertTrue(trainer.closed and rollout.closed)
+        self.assertEqual(trainer.token_seen, "hf_secretsecret")
+        out = self.folder / "out"
+        self.assertEqual(json.loads((out / "published.json").read_text())["repo"], "acme/m")
+        self.assertEqual(json.loads((out / "checkpoint.json").read_text())["version"], 2)
+        self.assertEqual(len((out / "metrics.jsonl").read_text().splitlines()), 4)  # base, 2 steps, final
+        self.assertEqual(json.loads((self.folder / "result.json").read_text())["state"], "published")
+        self.assertEqual(rollout.calls[-1][1], 2)  # the last rollouts used the newest weights version
+
+    def test_cancel_stops_the_run_and_closes_its_sessions(self):
+        cluster = FakeCluster()
+        job = make_job(cluster, self.folder, steps=50)
+        cluster.trainer_options["on_update"] = job.cancel
+        job._run()
+        self.assertEqual(job.state, "stopped")
+        self.assertTrue(cluster.trainers[0].closed and cluster.rollouts[0].closed)
+        self.assertFalse((self.folder / "out" / "published.json").exists())
+
+    def test_failures_are_reported_without_leaking_the_token(self):
+        cluster = FakeCluster(fail_export=True)
+        job = make_job(cluster, self.folder)
+        with mock.patch("builtins.print"):
+            job._run()
+        self.assertEqual(job.state, "failed")
+        self.assertNotIn("hf_abcdefgh1234", job.error)
+        self.assertTrue(cluster.trainers[0].closed)
+
+
+class JobsTests(StateDirCase):
+    def jobs(self, **kwargs):
+        self.cluster = FakeCluster()
+        return jobs_module.Jobs(lambda: self.cluster, **kwargs)
+
+    def test_start_validation(self):
+        registry = self.jobs(factory=mock.Mock())
+        for args in ({}, {"name": "a/b"}, {"name": "x", "steps": 0}, {"name": "x", "base_model": "../m"}):
+            with self.assertRaises(common.ToolError):
+                registry.start(args)
+        for key in ("HF_TOKEN", "ALPHASEEK_HF_NAMESPACE"):
+            with mock.patch.dict(os.environ, {key: ""}), self.assertRaises(common.ToolError):
+                registry.start({"name": "x"})
+
+    def test_start_status_stop_and_the_running_limit(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        class Held:
+            def __init__(self, cluster, folder, **options):
+                self.state, self.latest, self.published, self.error = "running", None, None, None
+                self.thread = threading.Thread(target=lambda: (started.set(), release.wait(5)))
+                self.cancelled = False
+
+            running = property(lambda self: self.thread.is_alive())
+            start = lambda self: self.thread.start()
+
+            def cancel(self):
+                self.cancelled = True
+                release.set()
+
+        registry = self.jobs(factory=Held)
+        out = registry.start({"name": "my-model"})
+        self.assertEqual((out["repo"], out["state"]), ("acme/my-model", "running"))
+        started.wait(5)
+        self.assertEqual(registry.status(out["job_id"])["state"], "running")
+        self.assertEqual(registry.status()["jobs"], [out["job_id"]])
+        with self.assertRaises(common.ToolError):  # one job at a time by default
+            registry.start({"name": "other"})
+        self.assertEqual(registry.stop(out["job_id"])["state"], "stopping")
+        release.wait(5)
+        registry._jobs[out["job_id"]].thread.join(5)
+        with self.assertRaises(common.ToolError):
+            registry.stop(out["job_id"])
+
+    def test_jobs_found_on_disk_after_a_restart(self):
+        registry = self.jobs(factory=mock.Mock(return_value=mock.Mock(running=False)))
+        job_id = registry.start({"name": "m"})["job_id"]
+        fresh = self.jobs()
+        died = fresh.status(job_id)
+        self.assertEqual(died["state"], "failed")
+        self.assertIn("restarted", died["error"])
+        folder = fresh.folder(job_id)
+        (folder / "result.json").write_text(json.dumps({"state": "published", "published": {"repo": "acme/m"}}))
+        self.assertEqual(fresh.status(job_id)["published"]["repo"], "acme/m")
+        with self.assertRaises(common.ToolError):
+            fresh.checkpoint(job_id)
+        (folder / "out").mkdir(exist_ok=True)
+        (folder / "out" / "checkpoint.json").write_text(json.dumps({"model": "a/b", "version": 3, "ref": {}}))
+        self.assertEqual(fresh.checkpoint(job_id)["version"], 3)
+        for bad in ("../x", "nope"):
+            with self.assertRaises(common.ToolError):
+                fresh.status(bad)
+
+
+CORPUS = {"dataset": "org/corpus", "config": None, "split": "train", "column": "text", "limit": 10}
+
+
+class DeepSearchTests(unittest.TestCase):
+    def pool(self, **kwargs):
+        self.cluster = FakeCluster()
+        return deep.DeepSearch(lambda: self.cluster, load=lambda corpus: ["p1", "p2"], **kwargs)
+
+    def test_warm_model_is_reused_and_follows_checkpoints(self):
+        async def scenario():
+            pool = self.pool(idle_seconds=60, limit=2)
+            first = await pool.ask("a/model", CORPUS, "who", 4)
+            second = await pool.ask("a/model", CORPUS, "why", 4, {"ref": {"shards": []}, "version": 7})
+            return first, second, pool.status()
+
+        first, second, status = asyncio.run(scenario())
+        self.assertEqual(len(self.cluster.rollouts), 1)
+        self.assertEqual((first["weights_version"], second["weights_version"]), (None, 7))
+        self.assertEqual(self.cluster.rollouts[0].calls[1][:2], ({"shards": []}, 7))
+        self.assertEqual((status[0]["model"], status[0]["passages"]), ("a/model", 2))
+
+    def test_eviction_at_the_limit_closes_the_oldest_session(self):
+        async def scenario():
+            pool = self.pool(limit=1)
+            await pool.ask("a/model", CORPUS, "q", 4)
+            await pool.ask("b/model", CORPUS, "q", 4)
+            return pool.status()
+
+        status = asyncio.run(scenario())
+        self.assertEqual([w["model"] for w in status], ["b/model"])
+        self.assertTrue(self.cluster.rollouts[0].closed and not self.cluster.rollouts[1].closed)
+
+    def test_idle_models_are_released_and_shutdown_closes_the_rest(self):
+        async def scenario():
+            pool = self.pool(idle_seconds=0.1)
+            await pool.ask("a/model", CORPUS, "q", 4)
+            await asyncio.sleep(0.6)
+            released = pool.status()
+            await pool.ask("a/model", CORPUS, "q", 4)
+            pool.close_all_sync()
+            return released
+
+        self.assertEqual(asyncio.run(scenario()), [])
+        self.assertTrue(all(r.closed for r in self.cluster.rollouts))
+
+    def test_errors_become_tool_errors(self):
+        async def scenario():
+            pool = self.pool()
+            await pool.ask("a/model", CORPUS, "q", 4)
+            self.cluster.rollouts[0].generate = lambda *a: Future(error=RuntimeError("gpu lost hf_abcdefgh1234"))
+            await pool.ask("a/model", CORPUS, "q", 4)
+
+        with self.assertRaises(common.ToolError) as caught:
+            asyncio.run(scenario())
+        self.assertNotIn("hf_abcdefgh1234", str(caught.exception))
+
+
+class WebSearchTests(unittest.TestCase):
+    def fake_ddgs(self, behaviour):
+        module = types.ModuleType("ddgs")
+        calls = []
+
+        class DDGS:
+            def text(self, query, max_results=5):
+                calls.append((query, max_results))
+                return behaviour(len(calls))
+
+        module.DDGS = DDGS
+        return mock.patch.dict(sys.modules, {"ddgs": module}), calls
+
+    def test_results_become_title_snippet_url_passages(self):
+        import web
+
+        rows = [{"title": "Paris", "href": "https://en.wikipedia.org/wiki/Paris", "body": "Capital of France"},
+                {"title": "More", "href": "https://x.test", "body": "b"}, {"title": "Extra", "href": "u", "body": "c"}]
+        patch, calls = self.fake_ddgs(lambda n: rows)
+        with patch:
+            out = web.WebIndex("ddg").search(["capital of France", "other"], top_k=2)
+        self.assertEqual(out[0], ["Paris (https://en.wikipedia.org/wiki/Paris): Capital of France", "More (https://x.test): b"])
+        self.assertEqual([c[1] for c in calls], [2, 2])
+        self.assertEqual(len(out), 2)
+
+    def test_failures_retry_then_yield_no_passages_without_raising(self):
+        import web
+
+        def flaky(n):
+            if n < 3:
+                raise RuntimeError("rate limited")
+            return [{"title": "T", "href": "h", "body": "b"}]
+
+        slept = []
+        patch, calls = self.fake_ddgs(flaky)
+        with patch, mock.patch("builtins.print"):
+            self.assertEqual(web.WebIndex("ddg", sleep=slept.append).search(["q"]), [["T (h): b"]])
+            self.assertEqual(len(slept), 2)
+            always_failing, _ = self.fake_ddgs(lambda n: (_ for _ in ()).throw(RuntimeError("down")))
+        with always_failing, mock.patch("builtins.print"):
+            self.assertEqual(web.WebIndex("ddg", sleep=lambda s: None).search(["q"]), [[]])
+        with self.assertRaises(ValueError):
+            web.WebIndex("nope")
+
+    def test_search_tool_uses_the_web_retriever(self):
+        pool = deep.DeepSearch(lambda: cluster, load=lambda c: self.fail("no corpus should load for web"))
+        cluster = FakeCluster()
+        text = ("<think>x</think><information>Doc 1: Paris (https://a.test/Paris_(city)): a\nDoc 2: B (https://b.test): b</information>"
+                " and <information>Doc 1: Paris (https://a.test/Paris_(city)): a</information>")
+        original = FakeRollout.generate
+        FakeRollout.generate = lambda self, *a: Future([{**trajectory("question", 1.0), "text": text}])
+        self.addCleanup(lambda: setattr(FakeRollout, "generate", original))
+        with mock.patch.object(server, "deep", pool), \
+                mock.patch.dict(os.environ, {"ALPHASEEK_DEEP_SEARCH_MODEL": "a/model"}):
+            out = asyncio.run(server.search("who?", retriever="web"))
+            warm = pool.status()
+            with self.assertRaises(common.ToolError):
+                asyncio.run(server.search("who?", retriever="bing"))
+        self.assertEqual((out["retriever"], out["sources"]), ("web:ddg", ["https://a.test/Paris_(city)", "https://b.test"]))
+        self.assertEqual(cluster.rollouts[0].web, "ddg")
+        self.assertEqual((warm[0]["retriever"], warm[0]["corpus"]), ("web:ddg", None))
+
+
+class ClusterTests(unittest.TestCase):
+    """The services are declared with the @service decorator from src/runtime.py."""
+
+    MODULES = ("runtime", "rollout", "trainer")
+
+    def setUp(self):
+        for name in self.MODULES:  # re-import under each test's environment
+            sys.modules.pop(name, None)
+        self.addCleanup(lambda: [sys.modules.pop(name, None) for name in self.MODULES])
+
+    def fake_app(self):
+        calls = {}
+        app = types.ModuleType("flamepy.app")
+
+        class Definition:
+            def __init__(self, options, cls):
+                self.options, self.cls = options, cls
+
+            def remote(self, *args, **kwargs):
+                return {"options": self.options, "cls": self.cls.__name__, "args": args, "kwargs": kwargs}
+
+        app.init = lambda name, python_version=None: calls.update(init=(name, python_version))
+        app.service = lambda **options: (lambda cls: Definition(options, cls))
+        app.destroy = lambda: calls.update(destroyed=True)
+        return app, calls
+
+    def test_server_initializes_the_app_then_declares_the_services(self):
+        app, calls = self.fake_app()
+        env = {"ALPHASEEK_ROLLOUTS": "3", "ALPHASEEK_TRAINERS": "2"}
+        with mock.patch.dict(sys.modules, {"flamepy": types.ModuleType("flamepy"), "flamepy.app": app}), \
+                mock.patch.dict(os.environ, env), mock.patch.object(flame.os, "chdir") as chdir:
+            cluster = flame.Cluster()
+            rollout = cluster.rollout("a/b", ["p"])
+            trainer = cluster.trainer("a/b", 1e-6, 0.001, "run1")
+        self.assertEqual(calls["init"], (cluster.name, "3.12"))
+        chdir.assert_called_once_with(common.ROOT)
+        self.assertEqual((rollout["cls"], rollout["options"]["warmup"], rollout["args"], rollout["kwargs"]),
+                         ("Rollout", 3, ("a/b", ["p"], cluster.name), {"web": None}))
+        self.assertEqual((rollout["options"]["resreq"], trainer["options"]["resreq"]),
+                         ("cpu=8,mem=64g,gpu=1", "cpu=16,mem=128g,gpu=1"))
+        self.assertEqual((trainer["cls"], trainer["options"]["batch_size"], trainer["kwargs"]), ("Trainer", 2, {"run": "run1"}))
+
+    def test_an_executor_imports_plain_classes_and_never_initializes_an_app(self):
+        with mock.patch.dict(os.environ, {"FLAME_INSTANCE_ENDPOINT": "/tmp/x.sock"}), \
+                mock.patch.dict(sys.modules, {"flamepy": None, "flamepy.app": None}):  # importing flamepy would fail
+            import rollout
+            import runtime
+            import trainer
+        self.assertIsNone(runtime.app)
+        self.assertFalse(hasattr(rollout.Rollout, "remote"))
+        self.assertFalse(hasattr(trainer.Trainer, "remote"))
+
+    def test_application_name_follows_the_executor_code(self):
+        self.assertRegex(flame.Cluster().name, r"^alphaseek-sr1-[0-9a-f]{10}$")
+        self.assertEqual(flame.code_hash(), flame.code_hash())
+
+
+class AuthTests(unittest.TestCase):
+    def call(self, path, authorization=None):
+        sent = []
+
+        async def inner(scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def send(message):
+            sent.append(message)
+
+        headers = [(b"authorization", authorization.encode())] if authorization else []
+        asyncio.run(server.BearerAuth(inner, "s3cret")({"type": "http", "path": path, "headers": headers}, None, send))
+        return sent[0]["status"]
+
+    def test_bearer_token_required_except_healthz(self):
+        self.assertEqual(self.call("/healthz"), 200)
+        self.assertEqual(self.call("/mcp"), 401)
+        self.assertEqual(self.call("/mcp", "Bearer wrong"), 401)
+        self.assertEqual(self.call("/mcp", "Basic s3cret"), 401)
+        self.assertEqual(self.call("/mcp", "Bearer s3cret"), 204)
+
+    def test_server_requires_a_token(self):
+        with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit):
+            server.build_app()
+
+
+class ToolTests(unittest.TestCase):
+    def test_search_validation(self):
+        for kwargs in ({"question": " "}, {"question": "q", "max_turns": 99}, {"question": "q", "corpus_dataset": "../x"}):
+            with self.assertRaises(common.ToolError):
+                asyncio.run(server.search(**kwargs))
+        with mock.patch.dict(os.environ, {"ALPHASEEK_CORPUS_DATASET": "org/c"}, clear=True), self.assertRaises(common.ToolError):
+            asyncio.run(server.search("q"))  # no model configured
+
+    def test_status_lists_jobs_and_warm_models(self):
+        with tempfile.TemporaryDirectory() as state, mock.patch.dict(os.environ, {"ALPHASEEK_STATE_DIR": state}):
+            self.assertEqual(server.status(), {"jobs": [], "warm_models": []})
+
+
+class HttpTests(unittest.TestCase):
+    def test_streamable_http_lists_the_tools_behind_auth(self):
+        try:
+            from starlette.testclient import TestClient
+            import mcp  # noqa: F401
+        except ImportError:
+            self.skipTest("mcp, httpx, and starlette are not installed")
+        with TestClient(server.build_app("tok")) as client:
+            self.assertEqual(client.get("/healthz").status_code, 200)
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+            headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+            self.assertEqual(client.post("/mcp", json=body, headers=headers).status_code, 401)
+            response = client.post("/mcp", json=body, headers={**headers, "Authorization": "Bearer tok"})
+            names = sorted(tool["name"] for tool in response.json()["result"]["tools"])
+        self.assertEqual(names, ["search", "status", "stop", "train"])
+
+
+if __name__ == "__main__":
+    unittest.main()

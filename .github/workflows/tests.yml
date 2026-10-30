@@ -1,0 +1,51 @@
+name: Tests
+
+# Unit tests for the tools (the Flame Hermes plugin) and the MCP servers. They use fakes, so no Flame
+# cluster, GPU, or Hugging Face access is needed. Tests that need packages that are not installed skip.
+
+on:
+  push:
+    paths: &paths
+      - tools/**
+      - mcps/**
+      - .github/workflows/tests.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tools:
+    name: tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test the Flame plugin
+        run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
+
+  mcps:
+    name: mcps/${{ matrix.server }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - server: sr1
+            packages: ""
+          - server: crawler
+            packages: requests beautifulsoup4 markitdown[pdf] trafilatura
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check "mcp>=1.9,<2" httpx starlette uvicorn ${{ matrix.packages }}
+      - name: Test the server
+        working-directory: mcps/${{ matrix.server }}
+        run: python -m unittest discover -s tests -v

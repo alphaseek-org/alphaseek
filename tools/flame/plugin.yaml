@@ -1,0 +1,10 @@
+manifest_version: 1
+name: alphaseek-flame
+version: 0.1.0
+description: "Hermes tools backed by Flame: run and run_code in a stateful sandbox, run_codes as concurrent stateless tasks."
+author: alphaseek-org
+kind: standalone
+provides_tools:
+  - run
+  - run_code
+  - run_codes

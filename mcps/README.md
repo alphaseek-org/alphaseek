@@ -1,0 +1,15 @@
+# MCP servers
+
+Long-lived [MCP](https://modelcontextprotocol.io) servers that Hermes calls over Streamable HTTP. A server stays up, so it can hold what its tools need alive across calls and across Hermes pods: Flame applications, warm models, and background jobs. Each server is deployed on its own by the [`helm/mcps`](../helm/mcps) chart, separately from the Hermes CronJobs in [`helm/alphaseek`](../helm/alphaseek).
+
+| Server | Tools | Purpose |
+|---|---|---|
+| [sr1](sr1/README.md) | `train`, `search`, `status`, `stop` | Search-R1 on Flame: train a model and publish it to Hugging Face, and answer questions with a warm Hugging Face model over a BM25 corpus or the web (DuckDuckGo), both embedded with `flamepy.app` |
+
+| [crawler](crawler/README.md) | `crawl` | Fetches web pages in parallel on Flame executors and returns their content as markdown with an overview (title, description, headings), embedded with `flamepy.app` |
+
+Every server requires `Authorization: Bearer $ALPHASEEK_MCP_TOKEN` and serves `/healthz` without it. Hermes sees the tools prefixed with the server name, e.g. `mcp_sr1_search` or `mcp_crawler_crawl`. A server embeds what it needs (here `flamepy.app`) rather than launching subprocesses, so it holds its Flame application and sessions for as long as it runs.
+
+## Add a server
+
+Create `mcps/<name>/` with a `server.py` and tests, copy it into [`Dockerfile`](Dockerfile) (one image holds every server) and add its packages there if the server needs its own, add a template for it in `helm/mcps/templates/` (its `command` is `python /app/<name>/server.py`), and point Hermes at it under `mcp:` in `helm/alphaseek/values.yaml`.
