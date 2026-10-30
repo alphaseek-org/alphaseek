@@ -4,6 +4,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py' -v
 """
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,7 +15,7 @@ REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "run-intent.sh"
 
 # Records its arguments (one per line) and prints a report.
-FAKE_HERMES = '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_HERMES_ARGS"\necho report\n'
+FAKE_HERMES = '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_HERMES_ARGS"\necho report\nexit "${FAKE_HERMES_EXIT:-0}"\n'
 
 
 class RunIntentTests(unittest.TestCase):
@@ -35,9 +36,10 @@ class RunIntentTests(unittest.TestCase):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "intent.md").write_text(text)
 
-    def run_intent(self, name, root=None):
+    def run_intent(self, name, root=None, extra_env=None):
         env = {
             **os.environ,
+            **(extra_env or {}),
             "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
             "ALPHASEEK_LLM_API_KEY": "test",
             "ALPHASEEK_ROOT": str(root or self.root),
@@ -59,7 +61,7 @@ class RunIntentTests(unittest.TestCase):
         prompt = args[args.index("-z") + 1]
         self.assertIn("the skills it names (a7k)", prompt)
         self.assertIn("intents/demo/intent.md", prompt)
-        reports = list((self.tmp / "home" / "reports" / "demo").glob("*/*/report.md"))
+        reports = list((self.tmp / "home" / "reports" / "demo").glob("*/report-*.md"))
         self.assertEqual([r.read_text() for r in reports], ["report\n"])
 
     def test_several_skills_are_passed_comma_separated(self):
@@ -81,6 +83,32 @@ class RunIntentTests(unittest.TestCase):
             self.intent("demo", f"---\nskills: [{names}]\n---\n")
             done, _ = self.run_intent("demo")
             self.assertEqual(done.returncode, 2, names)
+
+    def reports(self, intent="demo"):
+        return sorted((self.tmp / "home" / "reports" / intent).glob("*/report-*.md"))
+
+    def test_the_report_is_named_with_the_date_the_time_and_the_pod(self):
+        self.intent("demo", "---\nskills: [a7k]\n---\n")
+        done, _ = self.run_intent("demo", extra_env={"HOSTNAME": "alphaseek-demo-29433120-x7k2p"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (report,) = self.reports()
+        self.assertRegex(report.name, r"^report-\d{8}-\d{6}Z-alphaseek-demo-29433120-x7k2p\.md$")
+        self.assertEqual(
+            report.parent.name, re.search(r"report-(\d{4})(\d{2})(\d{2})", report.name).expand(r"\1-\2-\3")
+        )
+        self.assertIn(str(report), done.stdout)
+
+    def test_runs_in_the_same_second_never_overwrite_each_other(self):
+        self.intent("demo", "---\nskills: [a7k]\n---\n")
+        for _ in range(4):  # same intent, same pod name, same second (likely): each still gets its own file
+            done, _ = self.run_intent("demo", extra_env={"HOSTNAME": "pod-1"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len({r.name for r in self.reports()}), 4)
+
+    def test_hermes_failing_fails_the_run_with_its_status(self):
+        self.intent("demo", "---\nskills: [a7k]\n---\n")
+        done, _ = self.run_intent("demo", extra_env={"FAKE_HERMES_EXIT": "3"})
+        self.assertEqual(done.returncode, 3)
 
     def test_unknown_intent(self):
         done, _ = self.run_intent("nope")

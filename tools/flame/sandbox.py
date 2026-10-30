@@ -6,7 +6,6 @@ Files under /tmp and installed packages persist between calls. The sandbox is cl
 from __future__ import annotations
 
 import asyncio
-import atexit
 import threading
 from typing import Any, Mapping
 
@@ -64,50 +63,77 @@ def check_available() -> bool:
     return True
 
 
+def open_sandbox(sandbox_cls: Any) -> Any:
+    """Reconnect to the sandbox, resume it, or create it.
+
+    A closed sandbox keeps its id in Flame, so when a shared sandbox was closed the next one gets a
+    numeric suffix (-1, -2, ...).
+    """
+    base_id = common.sandbox_id()
+    for generation in range(common.MAX_GENERATIONS):
+        sandbox_id = base_id if generation == 0 else f"{base_id}-{generation}"
+        try:
+            sandbox = sandbox_cls.connect(sandbox_id)
+        except Exception as exc:
+            code = common.error_code(exc)
+            if code == "NOT_FOUND":
+                return sandbox_cls.create(sandbox_id=sandbox_id, image=common.image())
+            if code in ("INVALID_ARGUMENT", "INVALID_STATE"):  # closed, or not a sandbox: try the next one
+                continue
+            raise
+        state = sandbox.state
+        if state == "suspended":
+            sandbox.resume()  # a resumed sandbox starts fresh
+            return sandbox
+        if state == "open":
+            return sandbox
+    raise common.ToolError(f"could not open a sandbox named {base_id}")
+
+
 def get_sandbox(sandbox_cls: Any = None) -> Any:
-    """Reconnect to this run's sandbox or create it."""
+    """This process's sandbox handle: opened on first use."""
     global _handle
     with _lock:
         if _handle is None:
             if sandbox_cls is None:
                 from flamepy.agent import Sandbox as sandbox_cls
-            sandbox_id = f"alphaseek-sandbox-{common.run_suffix()}"
-            try:
-                _handle = sandbox_cls.connect(sandbox_id)
-            except Exception as exc:
-                if common.error_code(exc) != "NOT_FOUND":
-                    raise
-                _handle = sandbox_cls.create(sandbox_id=sandbox_id, image=common.image())
+            _handle = open_sandbox(sandbox_cls)
         return _handle
 
 
-def close() -> None:
+def reset() -> None:
+    """Forget the handle without closing it, so the next call opens the sandbox again."""
     global _handle
-    handle, _handle = _handle, None
-    if handle is not None:
-        try:
-            handle.close()
-        except Exception:  # best effort at interpreter exit
-            pass
+    with _lock:
+        _handle = None
 
 
-atexit.register(close)
+def with_sandbox(action: Any, sandbox_cls: Any = None) -> Any:
+    """Run action(sandbox); if the sandbox was closed or deleted behind our back, reopen it and retry once."""
+    try:
+        return action(get_sandbox(sandbox_cls))
+    except Exception as exc:
+        if common.error_code(exc) not in common.STALE_CODES:
+            raise
+    reset()
+    return action(get_sandbox(sandbox_cls))
 
 
 def run(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
-    result = get_sandbox(sandbox_cls).run(
-        common.text(args.get("cmd"), "cmd"), cwd=args.get("cwd"), envs=RUN_ENVS, timeout=args.get("timeout")
+    cmd = common.text(args.get("cmd"), "cmd")
+    result = with_sandbox(
+        lambda sandbox: sandbox.run(cmd, cwd=args.get("cwd"), envs=RUN_ENVS, timeout=args.get("timeout")), sandbox_cls
     )
     return common.dumps(common.result_dict(result))
 
 
 def run_code(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
-    result = get_sandbox(sandbox_cls).run_code(
-        common.text(args.get("code"), "code"),
-        language=common.language(args),
-        cwd=args.get("cwd"),
-        envs=RUN_ENVS,
-        timeout=args.get("timeout"),
+    code, language = common.text(args.get("code"), "code"), common.language(args)
+    result = with_sandbox(
+        lambda sandbox: sandbox.run_code(
+            code, language=language, cwd=args.get("cwd"), envs=RUN_ENVS, timeout=args.get("timeout")
+        ),
+        sandbox_cls,
     )
     return common.dumps(common.result_dict(result))
 
