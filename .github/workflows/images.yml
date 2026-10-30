@@ -1,8 +1,8 @@
 name: Images
 
 # Builds a7k-hermes and a7k-mcps. Pull requests only build; pushes to main and version tags publish to
-# the xflops Docker Hub account. Needs the repository variable DOCKER_HUB_USERNAME and the secret
-# DOCKER_HUB_PAT, a token that can push to docker.io/xflops (the same names Flame uses).
+# the xflops Docker Hub account. Needs DOCKER_HUB_USERNAME (a repository variable or secret) and the
+# secret DOCKER_HUB_TOKEN, a token that can push to docker.io/xflops.
 
 on:
   push:
@@ -53,8 +53,8 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
-          username: ${{ vars.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_PAT }}
+          username: ${{ vars.DOCKER_HUB_USERNAME || secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
 
       - name: Image tags
         id: meta
