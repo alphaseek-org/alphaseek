@@ -1,10 +1,10 @@
 # Intents
 
-An intent is a named research goal with fixed parameters, scope, and output. Each lives in `intents/<name>/`:
+An intent is a named research goal of AlphaSeek, an investment research platform built on [Flame](https://xflops.io), with fixed parameters, scope, and output. Each lives in `intents/<name>/`:
 
-- `intent.md` — parameters, tools used (by name, from [`tools/`](../tools/README.md)), universe, ranking method, output
+- `intent.md` — front matter naming the skills it runs on (`skills: [a7k]`), then parameters, tools used (by name, from [`tools/`](../tools/README.md)), universe, ranking method, output
 
-Intents run on top of the standalone `a7k` skill: they tell the agent what to research and call the skill for sourcing and analysis. The skill does not know about intents and never links into this directory. Hermes deployments run an intent by name: `run-intent <name>` reads `intents/<name>/intent.md`. Add an intent by copying [`_template/intent.md`](_template/intent.md).
+Intents run on top of the standalone skills in [`skills/`](../skills): they tell the agent what to research and call the skills they name for sourcing and analysis. The skills do not know about intents and never link into this directory. Hermes deployments run an intent by name: `run-intent <name>` reads `intents/<name>/intent.md` and preloads the skills it declares. Add an intent by copying [`_template/intent.md`](_template/intent.md).
 
 | Intent | Goal |
 |---|---|

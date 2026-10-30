@@ -1,4 +1,4 @@
-# Built from images/Dockerfile.hermes (workflow: ci.yaml): Hermes + a7k skill + intents + tools + flamepy.
+# Built from images/Dockerfile.hermes (workflow: ci.yaml): Hermes + skills + intents + tools + flamepy.
 image:
   repository: docker.io/xflops/a7k-hermes
   tag: latest # pin a tag or digest in production

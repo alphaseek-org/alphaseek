@@ -1,6 +1,6 @@
 name: CI
 
-# Python format and lint checks, unit tests for the tools and the MCP servers, and the image builds.
+# Python format and lint checks, unit tests for the tools, the scripts and the MCP servers, and the image builds.
 #   pull request:       format and lint, tests, and a build of each image (nothing is pushed)
 #   push to main, v*:   the same, then a push step publishes the images to the xflops Docker Hub account.
 #                       Needs DOCKER_HUB_USERNAME (a repository variable or secret) and the secret
@@ -57,7 +57,7 @@ jobs:
         run: ruff check .
 
   tools:
-    name: test tools
+    name: test tools and scripts
     needs: format
     runs-on: ubuntu-24.04
     steps:
@@ -67,6 +67,8 @@ jobs:
           python-version: "3.12"
       - name: Test the Flame plugin
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
+      - name: Test the intent runner and the intents' skills
+        run: python -m unittest discover -s scripts -p 'test_*.py' -v
 
   mcps:
     name: test mcps

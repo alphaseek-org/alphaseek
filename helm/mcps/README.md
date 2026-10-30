@@ -1,6 +1,6 @@
 # alphaseek-mcps Helm chart
 
-Dedicated, long-lived deployments of the [MCP servers](../../mcps/README.md), separate from the Hermes CronJobs in `helm/alphaseek`. Per enabled server it creates a Deployment (one replica), a ClusterIP Service, a PVC, and a NetworkPolicy that admits only pods labelled `alphaseek.org/mcp-client: "true"`. The Hermes chart sets that label on its pods. Servers: [`sr1`](../../mcps/sr1/README.md), [`crawler`](../../mcps/crawler/README.md).
+Dedicated, long-lived deployments of the [MCP servers](../../mcps/README.md) of AlphaSeek, an investment research platform built on [Flame](https://xflops.io), separate from the Hermes CronJobs in `helm/alphaseek`. Per enabled server it creates a Deployment (one replica), a ClusterIP Service, a PVC, and a NetworkPolicy that admits only pods labelled `alphaseek.org/mcp-client: "true"`. The Hermes chart sets that label on its pods. Servers: [`sr1`](../../mcps/sr1/README.md), [`crawler`](../../mcps/crawler/README.md).
 
 ## Secret
 

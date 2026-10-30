@@ -1,6 +1,6 @@
 # alphaseek Helm chart
 
-Runs AlphaSeek intents as Kubernetes CronJobs. Each run starts the AlphaSeek Hermes image, which carries the `a7k` skill, `intents/`, `tools/`, and extra Python packages (flamepy), runs the intent defined in `intents/<name>/intent.md`, and writes the report to the data volume.
+Runs the research intents of AlphaSeek, an investment research platform built on [Flame](https://xflops.io), as Kubernetes CronJobs. Each run starts the AlphaSeek Hermes image, which carries the skills, `intents/`, `tools/`, and extra Python packages (flamepy), runs the intent defined in `intents/<name>/intent.md`, and writes the report to the data volume.
 
 | Path | Purpose |
 |---|---|
