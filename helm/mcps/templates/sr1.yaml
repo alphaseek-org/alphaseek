@@ -96,10 +96,14 @@ spec:
               drop: [ALL]
           volumeMounts:
             - {name: data, mountPath: /data}
+            # flamepy.app builds its package in <cwd>/dist, which must be writable
+            - {name: dist, mountPath: /app/sr1/dist}
             {{- if $.Values.flame.config }}
             - {name: flame, mountPath: /home/mcp/.flame, readOnly: true}
             {{- end }}
       volumes:
+        - name: dist
+          emptyDir: {}
         - name: data
           persistentVolumeClaim:
             claimName: {{ $fullname }}

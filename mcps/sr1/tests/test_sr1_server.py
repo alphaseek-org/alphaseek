@@ -462,7 +462,7 @@ class ClusterTests(unittest.TestCase):
 
 
 class AuthTests(unittest.TestCase):
-    def call(self, path, authorization=None):
+    def call(self, path, authorization=None, token="s3cret"):
         sent = []
 
         async def inner(scope, receive, send):
@@ -473,7 +473,7 @@ class AuthTests(unittest.TestCase):
             sent.append(message)
 
         headers = [(b"authorization", authorization.encode())] if authorization else []
-        asyncio.run(server.BearerAuth(inner, "s3cret")({"type": "http", "path": path, "headers": headers}, None, send))
+        asyncio.run(server.BearerAuth(inner, token)({"type": "http", "path": path, "headers": headers}, None, send))
         return sent[0]["status"]
 
     def test_bearer_token_required_except_healthz(self):
@@ -482,6 +482,10 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.call("/mcp", "Bearer wrong"), 401)
         self.assertEqual(self.call("/mcp", "Basic s3cret"), 401)
         self.assertEqual(self.call("/mcp", "Bearer s3cret"), 204)
+
+    def test_a_token_with_a_trailing_newline_still_matches(self):
+        # a Secret created from a file usually ends in a newline
+        self.assertEqual(self.call("/mcp", "Bearer s3cret", token="s3cret\n"), 204)
 
     def test_server_requires_a_token(self):
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit):

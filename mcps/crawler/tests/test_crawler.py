@@ -403,13 +403,29 @@ class ClusterTests(unittest.TestCase):
         self.assertIsNone(runtime.app)
         self.assertFalse(hasattr(crawler.Crawler, "remote"))
 
+    def test_a_failed_fetch_returns_the_reason_instead_of_raising(self):
+        # Flame hides the cause of a task that raised, so the service reports failures as results.
+        with (
+            mock.patch.dict(os.environ, {"FLAME_INSTANCE_ENDPOINT": "/tmp/x.sock"}),
+            mock.patch.dict(sys.modules, {"flamepy": None, "flamepy.app": None}),
+        ):
+            import crawler
+
+        def refuse(url, **kwargs):
+            raise fetch.Blocked("localhost resolves to a non-public address")
+
+        with mock.patch.object(fetch, "fetch_page", refuse), mock.patch("builtins.print"):
+            out = crawler.Crawler().fetch("http://localhost/", 100)
+        self.assertEqual(out["url"], "http://localhost/")
+        self.assertEqual(out["error"], "Blocked: localhost resolves to a non-public address")
+
     def test_application_name_follows_the_executor_code(self):
         self.assertRegex(flame.Cluster().name, r"^alphaseek-crawler-[0-9a-f]{10}$")
         self.assertEqual(flame.code_hash(), flame.code_hash())
 
 
 class AuthTests(unittest.TestCase):
-    def call(self, path, authorization=None):
+    def call(self, path, authorization=None, token="s3cret"):
         sent = []
 
         async def inner(scope, receive, send):
@@ -420,7 +436,7 @@ class AuthTests(unittest.TestCase):
             sent.append(message)
 
         headers = [(b"authorization", authorization.encode())] if authorization else []
-        asyncio.run(server.BearerAuth(inner, "s3cret")({"type": "http", "path": path, "headers": headers}, None, send))
+        asyncio.run(server.BearerAuth(inner, token)({"type": "http", "path": path, "headers": headers}, None, send))
         return sent[0]["status"]
 
     def test_bearer_token_required_except_healthz(self):
@@ -429,6 +445,10 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.call("/mcp", "Bearer wrong"), 401)
         self.assertEqual(self.call("/mcp", "Basic s3cret"), 401)
         self.assertEqual(self.call("/mcp", "Bearer s3cret"), 204)
+
+    def test_a_token_with_a_trailing_newline_still_matches(self):
+        # a Secret created from a file usually ends in a newline
+        self.assertEqual(self.call("/mcp", "Bearer s3cret", token="s3cret\n"), 204)
 
     def test_server_requires_a_token(self):
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit):
