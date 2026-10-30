@@ -1,0 +1,8 @@
+# Used only by Dockerfile.hermes (BuildKit prefers <Dockerfile>.dockerignore). Allowlist: skills, intents,
+# tools, and the intent runner are the only things this image copies.
+*
+!skills/
+!intents/
+!tools/
+tools/**/__pycache__
+!scripts/run-intent.sh

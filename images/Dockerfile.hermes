@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # AlphaSeek Hermes image: upstream Hermes plus the a7k skill, intents, tools,
 # and extra Python packages (flamepy). Build from the repository root:
-#   docker build -f images/hermes/Dockerfile -t REGISTRY/a7k-hermes:TAG .
+#   docker build -f images/Dockerfile.hermes -t REGISTRY/a7k-hermes:TAG .
 ARG HERMES_IMAGE=nousresearch/hermes-agent:latest
 FROM ghcr.io/astral-sh/uv:0.5.31 AS uv
 
@@ -20,7 +20,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
 COPY skills /opt/alphaseek/skills
 COPY intents /opt/alphaseek/intents
 COPY tools /opt/alphaseek/tools
-COPY images/hermes/run-intent.sh /opt/alphaseek/bin/run-intent
+COPY scripts/run-intent.sh /opt/alphaseek/bin/run-intent
 RUN chmod 0755 /opt/alphaseek/bin/run-intent
 
 ENV ALPHASEEK_ROOT=/opt/alphaseek \

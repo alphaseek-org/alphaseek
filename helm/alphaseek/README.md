@@ -6,14 +6,14 @@ Runs AlphaSeek intents as Kubernetes CronJobs. Each run starts the AlphaSeek Her
 |---|---|
 | `values.yaml` | Image, model endpoint, and the `intents:` list |
 | `templates/` | PVC, Hermes config ConfigMap, one `batch/v1` CronJob per enabled intent |
-| [`images/hermes`](../../images/hermes/Dockerfile) | Image build: upstream Hermes plus skills, intents, tools, Python packages |
+| [`images/Dockerfile.hermes`](../../images/Dockerfile.hermes) | Image build: upstream Hermes plus skills, intents, tools, Python packages |
 
 ## Image
 
-The [`images.yml`](../../.github/workflows/images.yml) workflow builds and publishes it as `docker.io/xflops/a7k-hermes`. To build it yourself, from the repository root:
+The [`ci.yaml`](../../.github/workflows/ci.yaml) workflow builds and publishes it as `docker.io/xflops/a7k-hermes`. To build it yourself, from the repository root:
 
 ```sh
-docker build -f images/hermes/Dockerfile -t REGISTRY/a7k-hermes:TAG .
+docker build -f images/Dockerfile.hermes -t REGISTRY/a7k-hermes:TAG .
 docker push REGISTRY/a7k-hermes:TAG   # then --set image.repository=REGISTRY/a7k-hermes
 ```
 

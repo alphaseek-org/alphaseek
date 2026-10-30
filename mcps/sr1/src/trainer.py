@@ -21,7 +21,9 @@ SHARD_BYTES = 512 * 1024 * 1024
 
 @service(resreq=TRAINER_RESREQ, batch_size=TRAINERS)
 class Trainer:
-    def __init__(self, model: str, lr: float = 1e-6, kl_coef: float = 0.001, micro_tokens: int = 16384, run: str = "run"):
+    def __init__(
+        self, model: str, lr: float = 1e-6, kl_coef: float = 0.001, micro_tokens: int = 16384, run: str = "run"
+    ):
         import torch
         from transformers import AutoModelForCausalLM
 
@@ -212,7 +214,12 @@ class Trainer:
             "parts": self._refs[0].version,
             "shards": [{"endpoint": ref.endpoint, "key": ref.key, "version": ref.version} for ref in self._refs],
             # Where the export went: GPU diff, copy and serialization versus the cache upload.
-            "timings": {"encode_s": encoded - started, "put_s": time.time() - encoded, "bytes": sum(map(len, payloads)), "changed": changed / total},
+            "timings": {
+                "encode_s": encoded - started,
+                "put_s": time.time() - encoded,
+                "bytes": sum(map(len, payloads)),
+                "changed": changed / total,
+            },
         }
         self._last = (version, result)
         return result

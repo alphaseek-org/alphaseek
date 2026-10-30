@@ -91,10 +91,15 @@ def train(
     configuration. Follow progress with status; use the job_id with search to try
     the latest weights while it trains.
     """
-    return jobs.start({
-        "name": name, "base_model": base_model, "steps": steps, "prompts_per_step": prompts_per_step,
-        "group_size": group_size,
-    })
+    return jobs.start(
+        {
+            "name": name,
+            "base_model": base_model,
+            "steps": steps,
+            "prompts_per_step": prompts_per_step,
+            "group_size": group_size,
+        }
+    )
 
 
 def status(job_id: str | None = None) -> dict[str, Any]:

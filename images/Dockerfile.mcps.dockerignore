@@ -1,0 +1,7 @@
+# Used only by Dockerfile.mcps (BuildKit prefers <Dockerfile>.dockerignore). Allowlist: the MCP servers,
+# without their tests, caches, and docs.
+*
+!mcps/
+mcps/**/tests
+mcps/**/__pycache__
+mcps/**/*.md

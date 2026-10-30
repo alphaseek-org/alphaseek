@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# AlphaSeek MCP servers (sr1 and crawler) in one image. Build with this directory as the context:
-#   docker build -t REGISTRY/a7k-mcps:TAG mcps
+# AlphaSeek MCP servers (sr1 and crawler) in one image. Build from the repository root:
+#   docker build -f images/Dockerfile.mcps -t REGISTRY/a7k-mcps:TAG .
 # Each Deployment picks its server with a command: python /app/sr1/server.py or python /app/crawler/server.py.
 FROM python:3.12-slim
 
@@ -14,8 +14,8 @@ RUN pip install --no-cache-dir "mcp>=1.9,<2" uvicorn "flamepy>=0.7.0" datasets \
 # flamepy.app packages the server's own directory and uploads it to Flame, so each server runs with
 # its directory as the working directory (server.py enforces it).
 WORKDIR /app
-COPY sr1 sr1
-COPY crawler crawler
+COPY mcps/sr1 sr1
+COPY mcps/crawler crawler
 
 USER mcp
 ENV ALPHASEEK_STATE_DIR=/data HF_HOME=/data/.cache/huggingface HOME=/home/mcp

@@ -1,6 +1,6 @@
 """Pure-Python checks for the shared code; no GPU, vLLM or cluster needed.
 
-    cd examples/rl/search-r1 && python3 -m unittest discover -s tests -v
+cd examples/rl/search-r1 && python3 -m unittest discover -s tests -v
 """
 
 import os
@@ -34,13 +34,17 @@ class DataTest(unittest.TestCase):
 
 class GrpoTest(unittest.TestCase):
     def test_advantages_are_group_normalised(self):
-        samples, metrics = advantages([trajectory("q", 1.0), trajectory("q", 0.0), trajectory("q", 1.0), trajectory("q", 0.0)])
+        samples, metrics = advantages(
+            [trajectory("q", 1.0), trajectory("q", 0.0), trajectory("q", 1.0), trajectory("q", 0.0)]
+        )
         self.assertEqual(len(samples), 4)
         self.assertAlmostEqual(sum(s["advantage"] for s in samples), 0.0, places=6)
         self.assertAlmostEqual(metrics["reward"], 0.5)
 
     def test_groups_without_spread_carry_no_signal(self):
-        samples, metrics = advantages([trajectory("same", 1.0), trajectory("same", 1.0), trajectory("mixed", 1.0), trajectory("mixed", 0.0)])
+        samples, metrics = advantages(
+            [trajectory("same", 1.0), trajectory("same", 1.0), trajectory("mixed", 1.0), trajectory("mixed", 0.0)]
+        )
         self.assertEqual({s["prompt_id"] for s in samples}, {"mixed"})
         self.assertEqual(metrics["trained"], 2)
         self.assertEqual(metrics["samples"], 4)

@@ -54,17 +54,32 @@ class WarmModel:
 
 
 class DeepSearch:
-    def __init__(self, cluster: Callable[[], Any], *, load: Callable[[dict], list[str]] = load_corpus,
-                 idle_seconds: float | None = None, limit: int | None = None):
+    def __init__(
+        self,
+        cluster: Callable[[], Any],
+        *,
+        load: Callable[[dict], list[str]] = load_corpus,
+        idle_seconds: float | None = None,
+        limit: int | None = None,
+    ):
         self._cluster, self._load = cluster, load
-        self.idle_seconds = idle_seconds if idle_seconds is not None else float(os.environ.get("ALPHASEEK_DEEP_IDLE_SECONDS") or 900)
+        self.idle_seconds = (
+            idle_seconds if idle_seconds is not None else float(os.environ.get("ALPHASEEK_DEEP_IDLE_SECONDS") or 900)
+        )
         self.limit = limit if limit is not None else int(os.environ.get("ALPHASEEK_DEEP_MAX_MODELS") or 2)
         self._models: dict[tuple, WarmModel] = {}
         self._guard = asyncio.Lock()
         self._reaper: asyncio.Task | None = None
 
-    async def ask(self, model: str, corpus: dict | None, question: str, max_turns: int,
-                  checkpoint: dict | None = None, web: str | None = None) -> dict:
+    async def ask(
+        self,
+        model: str,
+        corpus: dict | None,
+        question: str,
+        max_turns: int,
+        checkpoint: dict | None = None,
+        web: str | None = None,
+    ) -> dict:
         warm = await self._warm(model, corpus, web)
         item = {"id": "question", "question": question}
         weights, version = (checkpoint["ref"], checkpoint["version"]) if checkpoint else (None, 0)
@@ -78,8 +93,11 @@ class DeepSearch:
             finally:
                 warm.last_used = time.monotonic()
         result = {
-            "answer": trajectory["answer"], "searches": trajectory["searches"], "turns": trajectory["turns"],
-            "reasoning": trajectory["text"], "model": model,
+            "answer": trajectory["answer"],
+            "searches": trajectory["searches"],
+            "turns": trajectory["turns"],
+            "reasoning": trajectory["text"],
+            "model": model,
             "weights_version": version if weights else None,
         }
         if web:
@@ -87,8 +105,11 @@ class DeepSearch:
         return {**result, "retriever": "corpus", "corpus": corpus["dataset"]}
 
     async def _warm(self, model: str, corpus: dict | None, web: str | None) -> WarmModel:
-        key = (model, "web", web) if web else (
-            model, corpus["dataset"], corpus["config"], corpus["split"], corpus["column"], corpus["limit"])
+        key = (
+            (model, "web", web)
+            if web
+            else (model, corpus["dataset"], corpus["config"], corpus["split"], corpus["column"], corpus["limit"])
+        )
         async with self._guard:
             if self._reaper is None:
                 self._reaper = asyncio.create_task(self._reap())
@@ -130,9 +151,17 @@ class DeepSearch:
 
     def status(self) -> list[dict[str, Any]]:
         now = time.monotonic()
-        return [{"model": w.key[0], "retriever": f"web:{w.key[2]}" if w.key[1] == "web" else "corpus",
-                 "corpus": None if w.key[1] == "web" else w.key[1], "passages": w.passages,
-                 "idle_seconds": round(now - w.last_used), "busy": w.lock.locked()} for w in self._models.values()]
+        return [
+            {
+                "model": w.key[0],
+                "retriever": f"web:{w.key[2]}" if w.key[1] == "web" else "corpus",
+                "corpus": None if w.key[1] == "web" else w.key[1],
+                "passages": w.passages,
+                "idle_seconds": round(now - w.last_used),
+                "busy": w.lock.locked(),
+            }
+            for w in self._models.values()
+        ]
 
     def close_all_sync(self) -> None:
         """Release every warm model; used when the server shuts down."""

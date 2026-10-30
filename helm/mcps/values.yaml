@@ -1,4 +1,4 @@
-# One image (mcps/Dockerfile) holds every server; each Deployment picks its server with a command.
+# One image (images/Dockerfile.mcps) holds every server; each Deployment picks its server with a command.
 image:
   repository: docker.io/xflops/a7k-mcps
   tag: latest # pin a tag or digest in production

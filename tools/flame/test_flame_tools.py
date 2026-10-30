@@ -15,8 +15,11 @@ class Result:
     def __init__(self, code=0, out=b"", err=b""):
         self.exit_code, self.stdout, self.stderr = code, out, err
 
-    stdout_text = lambda self: self.stdout.decode()
-    stderr_text = lambda self: self.stderr.decode()
+    def stdout_text(self):
+        return self.stdout.decode()
+
+    def stderr_text(self):
+        return self.stderr.decode()
 
 
 class NotFound(Exception):

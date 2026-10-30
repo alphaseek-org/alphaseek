@@ -20,6 +20,7 @@ from typing import Any
 
 import common
 
+
 def code_hash() -> str:
     digest = hashlib.sha256()
     for path in sorted([common.ROOT / "pyproject.toml", *common.SRC.glob("*.py")]):

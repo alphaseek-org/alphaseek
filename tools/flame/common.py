@@ -15,10 +15,7 @@ DEFAULT_IMAGE = "python:3.12-slim"
 # `pip install pkg` works and the package imports in later calls.
 RUN_ENVS = {"PIP_TARGET": "/tmp/site-packages", "PYTHONPATH": "/tmp/site-packages"}
 
-RESULT_NOTE = (
-    "Returns JSON {exit_code, stdout, stderr}; a nonzero exit_code is a normal result, "
-    "not a tool failure."
-)
+RESULT_NOTE = "Returns JSON {exit_code, stdout, stderr}; a nonzero exit_code is a normal result, not a tool failure."
 
 _suffix: str | None = None
 

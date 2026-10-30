@@ -12,8 +12,14 @@ from runtime import ROLLOUT_RESREQ, ROLLOUTS, service
 
 @service(resreq=ROLLOUT_RESREQ, warmup=ROLLOUTS)
 class Rollout:
-    def __init__(self, model: str, corpus: list[str], app_name: str, web: Optional[str] = None,
-                 gpu_memory_utilization: float = 0.4):
+    def __init__(
+        self,
+        model: str,
+        corpus: list[str],
+        app_name: str,
+        web: Optional[str] = None,
+        gpu_memory_utilization: float = 0.4,
+    ):
         self._app_name = app_name
         from engine import SearchEngine
 
