@@ -1,0 +1,6 @@
+*
+!skills/
+!intents/
+!tools/
+tools/**/__pycache__
+!images/hermes/run-intent.sh

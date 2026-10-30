@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-hermes-config
+  labels: {{- include "alphaseek.labels" . | nindent 4 }}
+data:
+  # No secrets: credentials come from the environment (key_env).
+  config.yaml: |
+    model:
+      default: {{ .Values.model.name | quote }}
+      provider: custom
+      base_url: {{ .Values.model.baseUrl | quote }}
+      key_env: ALPHASEEK_LLM_API_KEY
+      api_mode: chat_completions
+    fallback_providers: []
+    skills:
+      external_dirs:
+        - /opt/alphaseek/skills
+    plugins:
+      enabled:
+        - alphaseek-flame
+    toolsets:
+      - web
+      - terminal
+      - flame
+    agent:
+      max_turns: 90
+      reasoning_effort: medium
+    {{- $servers := list }}
+    {{- range $name, $server := .Values.mcp }}{{ if $server.enabled }}{{ $servers = append $servers $name }}{{ end }}{{ end }}
+    {{- if $servers }}
+    mcp_servers:
+      {{- range $name, $server := .Values.mcp }}
+      {{- if $server.enabled }}
+      {{ $name }}:
+        url: {{ $server.url | quote }}
+        headers:
+          Authorization: "Bearer ${ALPHASEEK_MCP_TOKEN}"
+        connect_timeout: 60
+        tool_timeout: {{ $server.toolTimeout }}
+      {{- end }}
+      {{- end }}
+    {{- end }}
+    terminal:
+      backend: local
+      cwd: /opt/data
+      timeout: 180

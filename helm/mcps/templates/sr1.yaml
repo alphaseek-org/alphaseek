@@ -1,0 +1,128 @@
+{{- $s := .Values.servers.sr1 }}
+{{- if $s.enabled }}
+{{- $ctx := dict "root" $ "name" "sr1" }}
+{{- $fullname := printf "%s-sr1" .Release.Name }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $s.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $s.persistence.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "mcps.selector" $ctx | nindent 4 }}
+  ports:
+    - {name: mcp, port: {{ $s.port }}, targetPort: mcp}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1 # one server owns the drivers and warm workers; the PVC is ReadWriteOnce
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "mcps.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "mcps.labels" $ctx | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: 120 # drivers and workers destroy their Flame applications on the way out
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sr1
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python", "/app/sr1/server.py"]
+          workingDir: /app/sr1
+          ports:
+            - {name: mcp, containerPort: {{ $s.port }}}
+          env:
+            - {name: ALPHASEEK_MCP_PORT, value: {{ $s.port | quote }}}
+            - {name: ALPHASEEK_DEEP_IDLE_SECONDS, value: {{ $s.deepSearch.idleSeconds | quote }}}
+            - {name: ALPHASEEK_DEEP_MAX_MODELS, value: {{ $s.deepSearch.maxModels | quote }}}
+            - {name: ALPHASEEK_RETRIEVER, value: {{ $s.deepSearch.retriever | quote }}}
+            - {name: ALPHASEEK_MAX_JOBS, value: {{ $s.maxJobs | quote }}}
+            - {name: ALPHASEEK_TRAINERS, value: {{ $s.trainers | quote }}}
+            - {name: ALPHASEEK_ROLLOUTS, value: {{ $s.rollouts | quote }}}
+            - {name: ALPHASEEK_CORPUS_COLUMN, value: {{ $s.deepSearch.corpusColumn | quote }}}
+            {{- with $s.huggingface.namespace }}
+            - {name: ALPHASEEK_HF_NAMESPACE, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $s.deepSearch.model }}
+            - {name: ALPHASEEK_DEEP_SEARCH_MODEL, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $s.deepSearch.corpusDataset }}
+            - {name: ALPHASEEK_CORPUS_DATASET, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $.Values.flame.endpoint }}
+            - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $.Values.flame.cacheEndpoint }}
+            - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ $.Values.existingSecret }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: mcp}
+          livenessProbe:
+            httpGet: {path: /healthz, port: mcp}
+            initialDelaySeconds: 10
+          resources: {{- toYaml $s.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            {{- if $.Values.flame.config }}
+            - {name: flame, mountPath: /home/mcp/.flame, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}
+        {{- if $.Values.flame.config }}
+        - name: flame
+          configMap:
+            name: {{ $.Release.Name }}-flame
+        {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "mcps.selector" $ctx | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{ $.Values.clientLabel }}: "true"
+      ports:
+        - {port: mcp, protocol: TCP}
+{{- end }}

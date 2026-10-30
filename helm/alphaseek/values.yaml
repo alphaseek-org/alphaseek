@@ -1,0 +1,47 @@
+# Built from images/hermes/Dockerfile (workflow: images.yml): Hermes + a7k skill + intents + tools + flamepy.
+image:
+  repository: docker.io/xflops/a7k-hermes
+  tag: latest # pin a tag or digest in production
+  pullPolicy: IfNotPresent
+
+# Non-secret model endpoint rendered into the Hermes config.
+model:
+  name: replace-me
+  baseUrl: https://llm.example.com/v1
+
+# Flame cluster for the sandbox and session tools; empty leaves flamepy's own defaults.
+flame:
+  endpoint: ""
+  cacheEndpoint: ""
+  sandboxImage: python:3.12-slim # image of sandbox and session workers
+  maxInstances: 0 # parallel workers for run_codes; 0 = Flame default
+
+# MCP servers from the helm/mcps chart, reached over Streamable HTTP. ALPHASEEK_MCP_TOKEN must be in
+# the Secret below and equal the token in the mcps chart's Secret.
+mcp:
+  sr1:
+    enabled: true
+    url: http://mcps-sr1.alphaseek.svc:8080/mcp # <mcps release>-sr1.<namespace>.svc
+    toolTimeout: 1900 # seconds; search may wait for a cold model load
+  crawler:
+    enabled: true
+    url: http://mcps-crawler.alphaseek.svc:8080/mcp
+    toolTimeout: 300 # seconds; crawl waits for the slowest page
+
+# Existing Secret with ALPHASEEK_LLM_API_KEY and ALPHASEEK_MCP_TOKEN. Chart never creates it.
+existingSecret: hermes-tokens
+
+persistence:
+  size: 5Gi
+  storageClassName: ""
+
+resources:
+  requests: {cpu: 500m, memory: 1Gi}
+  limits: {cpu: "2", memory: 4Gi}
+
+# One CronJob per enabled intent; the name must match intents/<name>/ baked into the image.
+intents:
+  a-share:
+    enabled: true
+    schedule: "30 16 * * 1-5" # after the A-share close
+    timeZone: Asia/Shanghai
