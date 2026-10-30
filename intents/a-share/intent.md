@@ -1,3 +1,7 @@
+---
+skills: [a7k]
+---
+
 # Intent: a-share
 
 Runs on the a7k skill, which supplies sourcing, evidence rules, and the report template. This file adds only the A-share scope.

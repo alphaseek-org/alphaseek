@@ -1,6 +1,6 @@
 # Tools
 
-Capabilities an agent can call, documented once and independent of any intent. Intents name the tools they need; tools never refer to intents.
+Capabilities the AlphaSeek research agent can call, documented once and independent of any intent. Intents name the tools they need; tools never refer to intents.
 
 | Tool | Purpose |
 |---|---|

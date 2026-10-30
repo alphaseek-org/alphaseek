@@ -1,41 +1,69 @@
-# AlphaSeek Agent Skills
+# AlphaSeek
 
-AlphaSeek provides a portable [Agent Skills](https://agentskills.io/) package. The skill package contains instructions and references only.
+**An investment research platform built on [Flame](https://xflops.io).**
 
-- `a7k` — public/private enterprise fundamentals, competitive position, peer comparison, and reproducible non-advisory rankings.
+AlphaSeek turns research questions into scheduled, source-cited analyses. An AI research agent ([Hermes](https://hermes-agent.nousresearch.com/)) follows a written research goal, an *intent*, and does the analysis with *skills*: reusable research methods packaged as [Agent Skills](https://agentskills.io/). The first skill is `a7k`, enterprise analysis, and more will follow. The heavy and parallel work runs on [Flame](https://github.com/xflops/flame), a distributed system for agentic AI: crawling many pages at once, running code in remote sandboxes, and training and serving small search models on GPUs. The output is descriptive research that cites its sources. It is not investment advice, and nothing here gives target prices, allocations, or suitability claims.
 
-The package works independently and has no sibling-file dependency.
+## How it works
 
-## Run an intent
+![AlphaSeek architecture: a CronJob starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the crawler and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.](docs/architecture.svg)
 
-Intents are started through the Helm chart [`helm/alphaseek`](helm/alphaseek), not by installing skills or tools by hand. Each enabled intent becomes a scheduled Kubernetes CronJob that runs Hermes using the AlphaSeek Hermes image (`a7k-hermes`), which bundles the `a7k` skill, the intents, the tools, and flamepy.
+| Layer | What it is | Where |
+|---|---|---|
+| Research agent and skills | Hermes running standalone Agent Skills, each a reusable research method. The first, `a7k`, does source-cited, point-in-time analysis of companies, products, and peer groups, with reproducible non-advisory rankings | [`skills/`](skills/a7k/SKILL.md) |
+| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as a Kubernetes CronJob. First intent: `a-share`, which finds and ranks the strongest China A-share stocks | [`intents/`](intents/README.md) |
+| Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
+| MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, warm models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a warm model | [`mcps/`](mcps/README.md) |
+| Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and two Helm charts: one for the intent CronJobs, one for the MCP servers | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
+
+The skills, the tools, and the MCP servers do not know about intents. An intent only names the skills and tools it needs (`skills: [a7k]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
+
+## Deploy
+
+You need a Kubernetes cluster with Flame installed ([Flame installation guide](https://xflops.io/docs/installation/)) and an OpenAI-compatible LLM endpoint for Hermes. The `sr1` server also needs a Hugging Face token to publish models.
 
 ```sh
 kubectl create namespace alphaseek
-TOKEN="$(openssl rand -hex 32)"   # shared by Hermes and the MCP servers
+
+# One token shared by Hermes and the MCP servers
+TOKEN="$(openssl rand -hex 32)"
 kubectl -n alphaseek create secret generic hermes-tokens \
   --from-literal=ALPHASEEK_LLM_API_KEY=... --from-literal=ALPHASEEK_MCP_TOKEN="$TOKEN"
 kubectl -n alphaseek create secret generic mcp-tokens \
   --from-literal=ALPHASEEK_MCP_TOKEN="$TOKEN" --from-literal=HF_TOKEN=...
 
-# MCP server sr1 (train, search, status): a dedicated, long-lived deployment
-helm upgrade --install mcps helm/mcps -n alphaseek \
-  --set image.tag=TAG \
+# The MCP servers: dedicated, long-lived deployments that talk to Flame
+helm upgrade --install mcps helm/mcps -n alphaseek --set image.tag=TAG \
   --set servers.sr1.huggingface.namespace=NAMESPACE --set-file flame.config=flame.yaml
 
-# Hermes intents
-
-helm upgrade --install alphaseek helm/alphaseek -n alphaseek \
-  --set image.tag=TAG --set model.name=MODEL --set model.baseUrl=https://HOST/v1
+# The research intents: one scheduled CronJob each
+helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \
+  --set model.name=MODEL --set model.baseUrl=https://HOST/v1
 
 kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # run now
 ```
 
-Enable or schedule intents under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). See the [Hermes chart README](helm/alphaseek/README.md), the [MCP chart README](helm/mcps/README.md), and [`intents/`](intents/README.md) for the available intents. [`mcps/`](mcps/README.md) documents the MCP servers.
+Enable or schedule intents under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). The [Hermes chart README](helm/alphaseek/README.md) and the [MCP chart README](helm/mcps/README.md) cover the images, secrets, the Flame client config, and operations.
 
-## Install the skill directly
+## Status
 
-Only for development or hosts that do not use the chart.
+AlphaSeek is early. What has been exercised so far:
+
+- The `crawler` MCP server ran on a staging Flame cluster, fetching HTML, PDF, and text pages through a real MCP client and refusing private and internal addresses. The fixes from that test are merged.
+- Both images build in CI and are published to Docker Hub.
+- Unit tests cover the Flame tools, the intent runner, and both MCP servers with fakes, so they need no Flame cluster.
+
+Not yet run on a cluster: the intent CronJobs end to end, the `sr1` server (training and search), the Flame tools against a live Flame, and Hermes calling the MCP servers.
+
+## Skills
+
+Skills live in `skills/<name>/`. Each is a portable [Agent Skills](https://agentskills.io/) package that works on its own, with no dependency on the rest of the repository. Add one by creating `skills/<name>/SKILL.md`, then name it in the `skills:` front matter of the intents that use it.
+
+| Skill | Does |
+|---|---|
+| [`a7k`](skills/a7k/SKILL.md) | Source-cited, point-in-time analysis of public and private companies, products, and brands: fundamentals, competitive position, peer comparison, and reproducible non-advisory rankings |
+
+Use a skill directly only for development or on hosts that do not use the Helm charts.
 
 ### Install from the private repository
 
@@ -44,15 +72,10 @@ Hermes must authenticate through its GitHub source. Use either:
 - a fine-grained `GITHUB_TOKEN` or `GH_TOKEN` limited to `alphaseek-org/alphaseek` with repository contents read access; or
 - a valid GitHub CLI session from `gh auth login`.
 
-Add the repository as a reusable tap:
+Add the repository as a reusable tap, then install a skill:
 
 ```sh
 hermes skills tap add alphaseek-org/alphaseek
-```
-
-Install the skill:
-
-```sh
 hermes skills install alphaseek-org/alphaseek/skills/a7k
 ```
 
@@ -60,36 +83,30 @@ Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source 
 
 ### Other Agent Skills hosts
 
-For another compatible host, copy any reviewed `skills/<skill-name>/` directory into that host's skill directory or point its loader at that directory's `SKILL.md`.
-
-Hosts may differ in delegation, web access, concurrency, background completion, and filesystem support. The skill performs a capability preflight and falls back to sequential execution or returned artifacts when needed.
+Copy any reviewed `skills/<skill-name>/` directory into that host's skill directory, or point its loader at that directory's `SKILL.md`. Hosts differ in delegation, web access, concurrency, background completion, and filesystem support, so a skill checks what the host offers and falls back to sequential execution or returned artifacts when needed.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `skills/a7k/` | The standalone `a7k` Agent Skill: instructions and references only |
-| `intents/`, `tools/` | Research intents that run on the skill, and the tools they use; neither the skill nor the tools know about intents |
-| `mcps/` | MCP servers (`sr1`, `crawler`) and the image that holds them |
+| `skills/` | The Agent Skills, one directory each (`a7k` so far): instructions and references only, each standalone |
+| `intents/` | Research intents that run on the skills they name |
+| `tools/` | Tools the agent can call, starting with the Flame plugin (`tools/flame`) |
+| `mcps/` | MCP servers (`sr1`, `crawler`) |
 | `images/` | The image builds: `Dockerfile.hermes` and `Dockerfile.mcps`, each with its own `.dockerignore` |
-| `scripts/` | `run-intent.sh`, the intent runner baked into the Hermes image |
-| `helm/alphaseek/`, `helm/mcps/` | The Helm charts: Hermes intent CronJobs, and the MCP servers |
-| `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/` and `mcps/`, then builds the two images |
+| `scripts/` | `run-intent.sh`, the intent runner baked into the Hermes image, and its tests |
+| `helm/alphaseek/`, `helm/mcps/` | The Helm charts: intent CronJobs, and the MCP servers |
+| `docs/` | The architecture diagram |
+| `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/`, `scripts/` and `mcps/`, then builds the two images |
 
-The skill package has no dependency on the rest of the repository.
-
-## Images
+## Images and CI
 
 Two images are built by the [`ci.yaml`](.github/workflows/ci.yaml) workflow and published to the xflops Docker Hub account:
 
-- `docker.io/xflops/a7k-hermes` from [`images/Dockerfile.hermes`](images/Dockerfile.hermes): Hermes with the `a7k` skill, the intents, the tools, and flamepy
+- `docker.io/xflops/a7k-hermes` from [`images/Dockerfile.hermes`](images/Dockerfile.hermes): Hermes with the skills, the intents, the tools, and flamepy
 - `docker.io/xflops/a7k-mcps` from [`images/Dockerfile.mcps`](images/Dockerfile.mcps): both MCP servers; each Deployment starts one of them
 
-The workflow checks Python formatting and lint (`ruff format --check .` and `ruff check .`, configured in [`ruff.toml`](ruff.toml); fix with `ruff format .` and `ruff check --fix .`) and runs the unit tests for `tools/` and `mcps/` first, and an image is built only if all of them pass. Pull requests run the checks and build each image without pushing it. Pushes to `main` and `v*` tags run the same, then a separate push step publishes `latest` and a `sha-` tag (`main`) or the version (`v*`). Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.
-
-## Intents
-
-[`intents/`](intents/README.md) holds research goals that run on top of the skill, and [`tools/`](tools/README.md) documents the tools they use; neither the skill nor the tools know about intents. Intents so far: `a-share` (rank China A-share stocks); more will follow.
+The workflow checks Python formatting and lint (`ruff format --check .` and `ruff check .`, configured in [`ruff.toml`](ruff.toml); fix with `ruff format .` and `ruff check --fix .`) and runs the unit tests for `tools/`, `scripts/` and `mcps/` first. An image is built only if all of them pass. Pull requests run the checks and build each image without pushing it. Pushes to `main` and `v*` tags run the same, then a separate push step publishes `latest` and a `sha-` tag (`main`) or the version (`v*`). Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.
 
 ## Publishing safety
 
