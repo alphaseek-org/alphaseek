@@ -84,7 +84,7 @@ Two images are built by the [`images.yml`](.github/workflows/images.yml) workflo
 - `docker.io/xflops/a7k-hermes` from [`images/hermes`](images/hermes/Dockerfile): Hermes with the `a7k` skill, the intents, the tools, and flamepy
 - `docker.io/xflops/a7k-mcps` from [`mcps/Dockerfile`](mcps/Dockerfile): both MCP servers; each Deployment starts one of them
 
-Pull requests only build. Pushes to `main` publish `latest` and a `sha-` tag, and `v*` tags publish that version. Publishing needs the repository variable `DOCKER_HUB_USERNAME` and the secret `DOCKER_HUB_PAT`.
+Pull requests only build. Pushes to `main` publish `latest` and a `sha-` tag, and `v*` tags publish that version. Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.
 
 ## Intents
 
