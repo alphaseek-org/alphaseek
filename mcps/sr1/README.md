@@ -34,6 +34,8 @@ tests/        no Flame or GPU needed
 - Restarting the server ends running jobs and unloads warm models (checkpoints stay in the Flame cache, but training does not resume yet); `status` then reports such jobs as failed. On shutdown the server stops jobs, closes sessions, and destroys the application
 - Web search uses the `ddgs` package (DuckDuckGo): no API key, but unofficial and rate limited, so it is meant for testing and light use. The rollout executor needs outbound network, and a failed query returns no passages instead of failing the question. The models are trained on a Wikipedia-style corpus, so web snippets may lower answer quality, which is worth measuring. Training always uses the BM25 corpus
 - Training data is HotpotQA, as in the example. The Hugging Face token reaches the trainer as a Flame task argument when publishing
+- vLLM's Triton compiles a small C helper on the first kernel launch, so the GPU executors need a C compiler, libc and Python headers: use the Flame `-devel` executor image (`flame-executor-manager:<tag>-devel`). The executors put the NVIDIA driver container's bin directory first on `PATH`, and its `gcc` cannot start, so `src/toolchain.py` sets `CC=/usr/bin/gcc` when the image has one (and falls back to a wrapper around the driver container's `gcc` when it does not)
+- The server's `HF_TOKEN` is passed to the `Rollout` and `Trainer` services as a constructor argument, so executors can load a private model such as one `train` published. Flame keeps constructor arguments in its object cache until the application is destroyed
 - The trainer uses fp32 weights, Adam state and a frozen reference per replica on one GPU; a lost trainer executor hangs the NCCL group (example limits)
 
 ## Configuration

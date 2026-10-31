@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from data import PROMPT, exact_match, last_answer
+from toolchain import ensure_cc
 
 STOP = ["</search>", "</answer>"]
 
@@ -38,6 +39,7 @@ class SearchEngine:
         os.environ.setdefault("VLLM_RPC_BASE_PATH", "/tmp")
         os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
         os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
+        ensure_cc()
         from vllm import LLM
 
         self.llm = LLM(

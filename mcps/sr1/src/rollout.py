@@ -4,6 +4,7 @@ Declared a Flame service with the `service` declarator from runtime.py; `app_nam
 application whose cache holds the trajectories.
 """
 
+import os
 import time
 from typing import Any, Optional
 
@@ -19,8 +20,11 @@ class Rollout:
         app_name: str,
         web: Optional[str] = None,
         gpu_memory_utilization: float = 0.4,
+        token: Optional[str] = None,
     ):
         self._app_name = app_name
+        if token:  # a private model; the Hugging Face libraries read it from the environment
+            os.environ["HF_TOKEN"] = token
         from engine import SearchEngine
 
         if web:

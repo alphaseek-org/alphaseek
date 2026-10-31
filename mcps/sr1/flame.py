@@ -55,14 +55,14 @@ class Cluster:
         self.start()
         from rollout import Rollout
 
-        return Rollout.remote(model, corpus, self.name, web=web)
+        return Rollout.remote(model, corpus, self.name, web=web, token=os.environ.get("HF_TOKEN"))
 
     def trainer(self, model: str, lr: float, kl_coef: float, run: str) -> Any:
         """A trainer gang of ALPHASEEK_TRAINERS GPU executors."""
         self.start()
         from trainer import Trainer
 
-        return Trainer.remote(model, lr, kl_coef, run=run)
+        return Trainer.remote(model, lr, kl_coef, run=run, token=os.environ.get("HF_TOKEN"))
 
     def get(self, futures: list) -> list:
         return self._app.get(futures)
