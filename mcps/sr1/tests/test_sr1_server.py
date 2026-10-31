@@ -421,7 +421,7 @@ class ClusterTests(unittest.TestCase):
 
     def test_server_initializes_the_app_then_declares_the_services(self):
         app, calls = self.fake_app()
-        env = {"ALPHASEEK_ROLLOUTS": "3", "ALPHASEEK_TRAINERS": "2"}
+        env = {"ALPHASEEK_ROLLOUTS": "3", "ALPHASEEK_TRAINERS": "2", "HF_TOKEN": "hf_test"}
         with (
             mock.patch.dict(sys.modules, {"flamepy": types.ModuleType("flamepy"), "flamepy.app": app}),
             mock.patch.dict(os.environ, env),
@@ -434,14 +434,15 @@ class ClusterTests(unittest.TestCase):
         chdir.assert_called_once_with(common.ROOT)
         self.assertEqual(
             (rollout["cls"], rollout["options"]["warmup"], rollout["args"], rollout["kwargs"]),
-            ("Rollout", 3, ("a/b", ["p"], cluster.name), {"web": None}),
+            ("Rollout", 3, ("a/b", ["p"], cluster.name), {"web": None, "token": "hf_test"}),
         )
         self.assertEqual(
             (rollout["options"]["resreq"], trainer["options"]["resreq"]),
             ("cpu=8,mem=64g,gpu=1", "cpu=16,mem=128g,gpu=1"),
         )
         self.assertEqual(
-            (trainer["cls"], trainer["options"]["batch_size"], trainer["kwargs"]), ("Trainer", 2, {"run": "run1"})
+            (trainer["cls"], trainer["options"]["batch_size"], trainer["kwargs"]),
+            ("Trainer", 2, {"run": "run1", "token": "hf_test"}),
         )
 
     def test_an_executor_imports_plain_classes_and_never_initializes_an_app(self):
@@ -455,6 +456,28 @@ class ClusterTests(unittest.TestCase):
         self.assertIsNone(runtime.app)
         self.assertFalse(hasattr(rollout.Rollout, "remote"))
         self.assertFalse(hasattr(trainer.Trainer, "remote"))
+
+    def test_a_rollout_exports_its_token_before_the_model_loads(self):
+        seen = {}
+
+        class Engine:
+            def __init__(self, model, search, gpu_memory_utilization=0.4):
+                seen["token"] = os.environ.get("HF_TOKEN")
+
+        engine = types.ModuleType("engine")
+        engine.SearchEngine = Engine
+        index = types.ModuleType("index")
+        index.Bm25Index = lambda corpus: types.SimpleNamespace(search=None)
+        with (
+            mock.patch.dict(os.environ, {"FLAME_INSTANCE_ENDPOINT": "/tmp/x.sock"}),
+            mock.patch.dict(sys.modules, {"flamepy": None, "flamepy.app": None, "engine": engine, "index": index}),
+        ):
+            import rollout
+
+            os.environ.pop("HF_TOKEN", None)
+            self.addCleanup(os.environ.pop, "HF_TOKEN", None)
+            rollout.Rollout("a/private", ["p"], "app", token="hf_secret")
+        self.assertEqual(seen["token"], "hf_secret")
 
     def test_application_name_follows_the_executor_code(self):
         self.assertRegex(flame.Cluster().name, r"^alphaseek-sr1-[0-9a-f]{10}$")

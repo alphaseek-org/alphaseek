@@ -6,6 +6,7 @@ so each takes a slice of the batch and all stay identical after every step. See
 `join` for how the group forms without addressing executors individually.
 """
 
+import os
 import socket
 import time
 import uuid
@@ -22,8 +23,16 @@ SHARD_BYTES = 512 * 1024 * 1024
 @service(resreq=TRAINER_RESREQ, batch_size=TRAINERS)
 class Trainer:
     def __init__(
-        self, model: str, lr: float = 1e-6, kl_coef: float = 0.001, micro_tokens: int = 16384, run: str = "run"
+        self,
+        model: str,
+        lr: float = 1e-6,
+        kl_coef: float = 0.001,
+        micro_tokens: int = 16384,
+        run: str = "run",
+        token: Optional[str] = None,
     ):
+        if token:  # a private base model; the Hugging Face libraries read it from the environment
+            os.environ["HF_TOKEN"] = token
         import torch
         from transformers import AutoModelForCausalLM
 
