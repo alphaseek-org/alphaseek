@@ -21,21 +21,8 @@ from common import REPO_ID, ToolError
 from deep import DeepSearch
 from jobs import Jobs
 
-DEFAULT_CORPUS_COLUMN = "text"
 jobs = Jobs(flame.cluster)
 deep = DeepSearch(flame.cluster)
-
-
-def corpus_from(dataset: str | None, column: str | None, split: str | None) -> dict:
-    dataset = dataset or os.environ.get("ALPHASEEK_CORPUS_DATASET")
-    if not dataset or not REPO_ID.fullmatch(dataset):
-        raise ToolError("corpus_dataset must be a Hugging Face dataset id like owner/name (none configured)")
-    column = column or os.environ.get("ALPHASEEK_CORPUS_COLUMN") or DEFAULT_CORPUS_COLUMN
-    split = split or "train"
-    for label, value in (("corpus_column", column), ("corpus_split", split)):
-        if not common.NAME.fullmatch(value):
-            raise ToolError(f"{label} has invalid characters")
-    return {"dataset": dataset, "config": None, "split": split, "column": column, "limit": 100000}
 
 
 def published_model() -> str | None:
@@ -48,39 +35,30 @@ async def search(
     question: str,
     model: str | None = None,
     job_id: str | None = None,
-    corpus_dataset: str | None = None,
-    corpus_column: str | None = None,
-    corpus_split: str | None = None,
     max_turns: int = 4,
-    retriever: str | None = None,
 ) -> dict[str, Any]:
-    """Answer a hard factual question by deep search.
+    """Answer a hard factual question by deep search of the web.
 
-    A Hugging Face model reasons, issues search queries, reads the results, and answers. It runs on a
-    Flame GPU executor; the model stays warm between calls, so the first call for a model takes
-    minutes and later ones seconds. `retriever` picks what it searches: "corpus" (BM25 over a Hugging
-    Face dataset; the corpus_* arguments) or "web" (a web search provider, DuckDuckGo by default;
-    the corpus_* arguments are ignored). Pass job_id (from train) to use that training run's latest
-    weights instead of `model`. Returns answer (null when the model gave none), searches, turns,
-    reasoning, model, retriever, and sources (the URLs read) for web or corpus for corpus.
+    A Hugging Face model reasons, issues web searches (DuckDuckGo by default), reads the results, and
+    answers. It runs on a Flame GPU executor; the model stays warm between calls, so the first call for
+    a model takes minutes and later ones seconds. The model is the one `train` publishes by default;
+    pass `model` (a Hugging Face repo id) for another, or job_id (from train) to use that training
+    run's latest weights. Returns answer (null when the model gave none), searches, turns, reasoning,
+    model, retriever, and sources (the URLs read).
     """
     if not isinstance(question, str) or not question.strip():
         raise ToolError("question must be a non-empty string")
     turns = common.bounded_int({"max_turns": max_turns}, "max_turns", 4, 1, 8)
-    retriever = retriever or os.environ.get("ALPHASEEK_RETRIEVER") or "corpus"
-    if retriever not in ("corpus", "web"):
-        raise ToolError("retriever must be 'corpus' or 'web'")
-    web = (os.environ.get("ALPHASEEK_WEB_PROVIDER") or "ddg") if retriever == "web" else None
-    corpus = None if web else corpus_from(corpus_dataset, corpus_column, corpus_split)
+    web = os.environ.get("ALPHASEEK_WEB_PROVIDER") or "ddg"
     checkpoint = None
     if job_id:
         checkpoint = await asyncio.to_thread(jobs.checkpoint, job_id)
         model = checkpoint["model"]
     else:
-        model = model or os.environ.get("ALPHASEEK_DEEP_SEARCH_MODEL") or published_model()
+        model = model or published_model()
     if not model or not REPO_ID.fullmatch(model):
         raise ToolError("model must be a Hugging Face repo id like owner/name (none configured)")
-    return await deep.ask(model, corpus, question, turns, checkpoint, web)
+    return await deep.ask(model, None, question, turns, checkpoint, web)
 
 
 def train(

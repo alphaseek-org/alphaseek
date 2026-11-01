@@ -7,7 +7,7 @@ Based on [xflops/flame `examples/rl/search-r1`](https://github.com/xflops/flame/
 | Tool | Does |
 |---|---|
 | `train` | Trains a new model by GRPO on Flame GPUs and publishes it to Hugging Face as a private repo `<namespace>/<name>`; returns a `job_id` at once |
-| `search` | Answers a question with a Hugging Face model that searches either a BM25 index of a Hugging Face dataset (`retriever=corpus`) or the web (`retriever=web`, DuckDuckGo). The model stays warm between calls. With a `job_id` it uses that run's latest weights over the base model, so it follows the training |
+| `search` | Answers a question with a Hugging Face model that searches the web (DuckDuckGo). It uses the model `train` publishes by default (`<namespace>/<model>`); `model` picks another. The model stays warm between calls. With a `job_id` it uses that run's latest weights over the base model, so it follows the training |
 | `status` | One job's state (`running`, `published`, `failed`, `stopped`), latest metrics and repo; without `job_id`, the jobs and the warm models |
 | `stop` | Cancels a running job at its next step |
 
@@ -44,10 +44,9 @@ tests/        no Flame or GPU needed
 |---|---|
 | `ALPHASEEK_MCP_TOKEN` | Bearer token clients must send (secret, required) |
 | `HF_TOKEN` | Hugging Face token for publishing and private repos (secret) |
-| `ALPHASEEK_HF_NAMESPACE`, `ALPHASEEK_HF_MODEL` | Namespace for published models, and the default model name: `train` without `name` publishes `<namespace>/<model>`, and `search` without `model` uses it |
-| `ALPHASEEK_DEEP_SEARCH_MODEL`, `ALPHASEEK_CORPUS_DATASET`, `ALPHASEEK_CORPUS_COLUMN` | Defaults for `search` |
-| `ALPHASEEK_RETRIEVER`, `ALPHASEEK_WEB_PROVIDER` | Default retriever for `search` (`corpus` or `web`, default `corpus`) and the web provider (`ddg`) |
-| `ALPHASEEK_DEEP_IDLE_SECONDS`, `ALPHASEEK_DEEP_MAX_MODELS` | Warm-model lifetime and bound |
+| `ALPHASEEK_HF_NAMESPACE`, `ALPHASEEK_HF_MODEL` | Namespace for published models, and the model name: `train` without `name` publishes `<namespace>/<model>`, and `search` without `model` uses it |
+| `ALPHASEEK_WEB_PROVIDER` | The web search provider of `search` (`ddg`) |
+| `ALPHASEEK_DEEP_IDLE_SECONDS`, `ALPHASEEK_DEEP_MAX_MODELS` | Warm-model lifetime (default 900) and bound (default 2) |
 | `ALPHASEEK_TRAINERS`, `ALPHASEEK_ROLLOUTS` | Trainer replicas (default 1) and rollout executors per instance (default 1) |
 | `ALPHASEEK_ROLLOUT_RESREQ`, `ALPHASEEK_TRAINER_RESREQ` | Executor resources, default `cpu=8,mem=64g,gpu=1` and `cpu=16,mem=128g,gpu=1` |
 | `FLAME_ENDPOINT`, `FLAME_CACHE_ENDPOINT`, `FLAME_CA_FILE`, ... | The Flame cluster. Package storage can only be set in `~/.flame/flame.yaml`; the chart mounts one |

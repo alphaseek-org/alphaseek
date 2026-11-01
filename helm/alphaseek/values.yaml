@@ -39,15 +39,8 @@ mcp:
     toolTimeout: 1900 # seconds; Hermes waits this long for a call, as search may wait for a cold model load
     huggingface:
       namespace: "" # published models go to <namespace>/<name>
-      model: "" # default <name> for train; search uses <namespace>/<name> when deepSearch.model is empty
+      model: "" # <name> of the model: train publishes <namespace>/<name> and search uses it
       token: "" # write access to the namespace; also lets the executors load private models
-    deepSearch:
-      model: "" # default model, e.g. <namespace>/<name>
-      corpusDataset: "" # Hugging Face dataset id searched by search
-      corpusColumn: text
-      retriever: corpus # corpus or web; web uses DuckDuckGo (executors need outbound network)
-      idleSeconds: 900 # a warm worker releases its GPU after this long idle
-      maxModels: 2 # warm search models; each holds a GPU
     rl: # one training job runs at a time; its rollout executors start at one and Flame autoscales them
       trainers: 4 # GPU trainer replicas of the training job (a gang)
     persistence:
