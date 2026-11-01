@@ -1,0 +1,16 @@
+# Tool: mcp
+
+Tools from the AlphaSeek MCP servers, which the Helm chart deploys and points Hermes at. Hermes registers them as `mcp__<server>__<tool>`. They replace Hermes's built-in web search and page extraction, which the chart does not enable.
+
+| Tool | Server | Use it for |
+|---|---|---|
+| `mcp__sr1__search` | [sr1](../mcps/sr1/README.md) | Deep search: a model reasons, issues web searches, reads the results and answers a hard factual question. Arguments: `question`, optional `max_turns`. Returns `answer`, `sources` (the URLs read), `searches` and `reasoning` |
+| `mcp__crawler__crawl` | [crawler](../mcps/crawler/README.md) | Read pages: fetches up to 20 URLs in parallel and returns each one's content as markdown, with title, headings and the final URL |
+| `mcp__sr1__train`, `mcp__sr1__status`, `mcp__sr1__stop` | sr1 | Training of the search model; not for research runs |
+
+## Rules
+
+- Search with `mcp__sr1__search`, one focused question per call, and cite the `sources` it returns. A cold model takes minutes to load on a GPU; later calls take seconds
+- Treat an `answer` as a lead: open the cited pages with `mcp__crawler__crawl` before relying on a number or a date. A `crawl` result with `error` or a `status` other than 200 is a gap to report, not a fact
+- Do not call `train` or `stop` from a research run
+- If a server is unreachable, continue without it and report the gap

@@ -22,8 +22,8 @@ data:
     plugins:
       enabled:
         - alphaseek-flame
+    # No `web` toolset: the agent searches with deep search (mcp__sr1__search) and reads pages with crawl.
     toolsets:
-      - web
       - terminal
       - flame
     agent:
