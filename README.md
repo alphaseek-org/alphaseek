@@ -54,7 +54,7 @@ Skills live in `skills/<name>/`. Each is a portable [Agent Skills](https://agent
 
 | Skill | Does |
 |---|---|
-| [`industry-trend`](skills/industry-trend/SKILL.md) | How the AI industry is moving: compute and chips, capex and funding, data-centre power, models, price, adoption, and policy, in the US and China |
+| [`industry-trend`](skills/industry-trend/SKILL.md) | How the AI industry is moving over 12 months, from arXiv papers, major companies' news and blogs, acquisitions and investment, and government policy, in the US and China |
 | [`usa-macro`](skills/usa-macro/SKILL.md) | The US economy as of a date: growth, inflation, labor, Federal Reserve policy, financial conditions, fiscal and trade, with release dates and revisions |
 | [`china-macro`](skills/china-macro/SKILL.md) | China's mainland economy as of a date: growth, prices, employment, money and credit, fiscal, trade, exchange rate, and policy direction |
 | [`usa-top-company`](skills/usa-top-company/SKILL.md) | The United States' leading AI companies by AI layer, with a reproducible non-advisory ranking |

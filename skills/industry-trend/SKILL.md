@@ -1,6 +1,6 @@
 ---
 name: industry-trend
-description: Use when researching how the AI industry is moving: compute and chip supply, capital spending and funding, data-centre power, model releases and capability, price and cost, enterprise adoption, and policy and export controls, in the United States and China, as a source-cited, point-in-time trend report that keeps evidence, judgment, and scenarios apart.
+description: Use when researching how the AI industry is moving over the last 12 months, from four streams of evidence: arXiv research papers, news and blogs of the major AI companies, acquisitions, investment and startups, and government AI policy, in the United States and China, as a source-cited, point-in-time trend report that keeps evidence, judgment, and scenarios apart.
 license: Apache-2.0
 metadata:
   hermes:
@@ -18,7 +18,7 @@ Standalone source-cited, point-in-time report on trends in the AI industry. Do n
 Open each file with the host skill-reference tool:
 
 - [ ] [research-and-sourcing.md](references/research-and-sourcing.md) — shared fetch layer (time contract, tiers, user evidence, ledger, citations)
-- [ ] [industry-trend.md](references/industry-trend.md) — stage: scope, dimensions and indicators, trend rules, report template
+- [ ] [industry-trend.md](references/industry-trend.md) — stage: scope, four evidence streams, synthesis, report template
 
 ## Run
 
@@ -29,7 +29,7 @@ Open each file with the host skill-reference tool:
 
 Fetch every external fact through research-and-sourcing.md. Do not collect data outside that layer.
 
-1. **Collect and analyze** — run industry-trend.md. Declare the window, regions, and indicators first, then collect, then judge each trend.
+1. **Collect and analyze** — run industry-trend.md. Declare the window, regions, and layers first, work the four streams in order (papers, companies, capital, policy), trace each concept from idea to practice, draw the last 12 months as diagrams, then call each layer's trend from the streams together.
 
 ## Persist
 
@@ -44,5 +44,5 @@ Do not overwrite an existing run. Do not persist credentials, private source tex
 ## Capabilities
 
 - Use the host's public web-reading tools: in AlphaSeek, deep search (`mcp__sr1__search`) to find sources and `mcp__crawler__crawl` to read them; Hermes's `web` toolset when it is enabled
-- Do not create an executable collector or install a runtime in the host; computations run where the host provides code execution (in AlphaSeek, the Flame sandbox)
+- Do not create a standing collector or install a runtime in the host; short calls to the public APIs named in industry-trend.md (arXiv, Hugging Face daily papers) and the computations run where the host provides code execution (in AlphaSeek, the Flame sandbox)
 - Hermes: `delegate_task` may delegate; children inherit parent capabilities
