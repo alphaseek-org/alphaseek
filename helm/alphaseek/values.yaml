@@ -28,8 +28,11 @@ mcp:
     url: http://mcps-crawler.alphaseek.svc:8080/mcp
     toolTimeout: 300 # seconds; crawl waits for the slowest page
 
-# Existing Secret with ALPHASEEK_LLM_API_KEY and ALPHASEEK_MCP_TOKEN. Chart never creates it.
-existingSecret: hermes-tokens
+# Tokens reach the runs as environment variables from the Secret <release>-tokens, which the chart
+# creates. Keep real values out of git: pass them with `--set` or a values file that is not committed.
+tokens:
+  llm: "" # required; key for the model endpoint
+  mcp: "" # required; same value as tokens.mcp of the mcps chart
 
 persistence:
   size: 5Gi

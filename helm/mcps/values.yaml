@@ -48,8 +48,11 @@ flame:
   endpoint: "" # optional env overrides
   cacheEndpoint: ""
 
-# Existing Secret with ALPHASEEK_MCP_TOKEN (required) and HF_TOKEN. The chart never creates it.
-existingSecret: mcp-tokens
+# Tokens reach the servers as environment variables from the Secret <release>-tokens, which the chart
+# creates. Keep real values out of git: pass them with `--set` or a values file that is not committed.
+tokens:
+  mcp: "" # required; bearer token for the servers, same as tokens.mcp of the Hermes chart
+  hf: "" # Hugging Face token: private models, publishing; also sent to the Flame executors
 
 # Only pods carrying this label may connect to the servers.
 clientLabel: alphaseek.org/mcp-client

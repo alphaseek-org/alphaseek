@@ -25,20 +25,19 @@ You need a Kubernetes cluster with Flame installed ([Flame installation guide](h
 ```sh
 kubectl create namespace alphaseek
 
-# One token shared by Hermes and the MCP servers
+# One token shared by Hermes and the MCP servers. The charts create the Secrets from these values;
+# keep real values out of git.
 TOKEN="$(openssl rand -hex 32)"
-kubectl -n alphaseek create secret generic hermes-tokens \
-  --from-literal=ALPHASEEK_LLM_API_KEY=... --from-literal=ALPHASEEK_MCP_TOKEN="$TOKEN"
-kubectl -n alphaseek create secret generic mcp-tokens \
-  --from-literal=ALPHASEEK_MCP_TOKEN="$TOKEN" --from-literal=HF_TOKEN=...
 
 # The MCP servers: dedicated, long-lived deployments that talk to Flame
 helm upgrade --install mcps helm/mcps -n alphaseek --set image.tag=TAG \
-  --set servers.sr1.huggingface.namespace=NAMESPACE --set-file flame.config=flame.yaml
+  --set servers.sr1.huggingface.namespace=NAMESPACE --set-file flame.config=flame.yaml \
+  --set tokens.mcp="$TOKEN" --set tokens.hf=...
 
 # The research intents: one scheduled CronJob each
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \
-  --set model.name=MODEL --set model.baseUrl=https://HOST/v1
+  --set model.name=MODEL --set model.baseUrl=https://HOST/v1 \
+  --set tokens.llm=... --set tokens.mcp="$TOKEN"
 
 kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # run now
 ```

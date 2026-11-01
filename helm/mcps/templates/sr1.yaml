@@ -83,7 +83,7 @@ spec:
             {{- end }}
           envFrom:
             - secretRef:
-                name: {{ $.Values.existingSecret }}
+                name: {{ $.Release.Name }}-tokens
           readinessProbe:
             httpGet: {path: /healthz, port: mcp}
           livenessProbe:
