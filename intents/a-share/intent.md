@@ -1,19 +1,32 @@
 ---
-skills: [china-top-company]
+skills: [china-macro, usa-macro, industry-trend, usa-top-company, china-top-company, enterprise-analysis]
 ---
 
 # Intent: a-share
 
-Runs on the china-top-company skill, which supplies sourcing, evidence rules, the AI layers, the ranking formulas, and the report template. This file adds only the A-share scope.
+Find the most valuable China A-share stock in the AI industry to buy over the horizon, and write the report that argues for it. The pick is not a screen result alone: it depends on the six skills below for its inputs, in order, and is decided by a fixed rubric over what they found.
 
-Find and rank the strongest China A-share stocks in the AI industry. Output is a reproducible, source-cited screen, not investment advice.
+Output is a source-cited research conclusion for a reader who decides for themselves. It is not personalized advice, and it states plainly what would change it.
+
+## Skills
+
+Each skill supplies one input. Run its procedure on the narrow scope given in the phase, and hand over the packet named here. Use one evidence ledger and one run of evidence IDs across all phases.
+
+| Phase | Skill | Packet it supplies |
+|---|---|---|
+| 1 | `china-macro` | The state of China's economy and policy as it bears on A-share AI equities: growth, prices, money and credit, policy direction |
+| 1 | `usa-macro` | US rates, the dollar, and growth as they bear on global liquidity and AI spending |
+| 1 | `industry-trend` | The direction of each AI layer (compute and chips, capex, power, models, price, adoption, policy) in the US and China |
+| 1 | `usa-top-company` | What the leading US AI companies disclose that reads through to Chinese suppliers: capex guidance, demand, supply-chain dependence |
+| 2 | `china-top-company` | The A-share AI universe, the screen, and the verified ranking |
+| 3 | `enterprise-analysis` | A profile of each finalist: business, moat, financials, valuation context, governance, risks |
 
 ## Tools
 
 - [mcp](../../tools/mcp.md): research the web with deep search (`mcp__sr1__search`) and read pages with `mcp__crawler__crawl`; Hermes's own web search is not available
 - [flame](../../tools/flame.md): run every data pull and calculation in the Flame sandbox (`run_code`, `run_codes`) rather than the local terminal, which has no Python packages. Keep each call short: it has a hard 420 s ceiling and the work continues after it
 
-Sourcing and analysis come from the china-top-company skill. If a tool is missing, continue without it and report the gap.
+Sourcing and analysis come from the skills above. If a tool is missing, continue without it and report the gap.
 
 ## Parameters
 
@@ -22,8 +35,9 @@ Sourcing and analysis come from the china-top-company skill. If a tool is missin
 | `cutoff` | latest closed trading session, Asia/Shanghai | Point-in-time `as_of`; no later facts |
 | `top_x` | 100 | Universe size: the largest AI-exposed issuers by total-issuer market capitalization in CNY |
 | `theme` | AI | The AI industry, defined under AI exposure below. Another theme, e.g. semiconductors, replaces it; `none` means the whole market |
-| `horizon` | 12 months | Used only to label the screen |
-| `list_size` | 10 | Maximum ranked names; a shorter verified list is correct |
+| `horizon` | 12 months | The period the pick is judged over |
+| `list_size` | 10 | Maximum names in the verified ranking; a shorter verified list is correct |
+| `finalists` | 5 | Top names of the verified ranking that get a full profile and enter the decision |
 
 ## Budget and sources
 
@@ -31,8 +45,22 @@ Sourcing and analysis come from the china-top-company skill. If a tool is missin
 - [ ] Time one per-company call, multiply by `top_x` and the number of calls per name, and split the pull into batches that each finish within about 2 minutes
 - [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. Public sources that can work: Eastmoney's F10 financial summary (`datacenter.eastmoney.com`) for per-company financials, and `baostock` for prices and financials; the Eastmoney quote list (`push2`) is best-effort and may be blocked
 - [ ] Take every time from the system clock, never from your own estimate: run `date -u +%FT%TZ` when you start and again just before you write the report, and state those two times. The report's start, end and duration must match them
-- [ ] Budget: about 40 minutes, about 15 for stage 1 and up to 25 for stage 2. It is a ceiling for stopping, not a target to stop early: stage 2 ends only when `list_size` names have passed verification, the shortlist is exhausted, or the clock reaches the ceiling. If it ends on the ceiling, say which names were not reached
+- [ ] Budget: about 80 minutes in all, as a ceiling for stopping, not a target. Plan about 20 for phase 1, 30 for phase 2 (15 for the screen, 15 or more for verification), 15 for phase 3 and 10 for phase 4. A phase ends when its output exists or its share is spent; say in the report which phases were cut short and what is missing. The job is killed at 90 minutes
 - [ ] Write reports under the absolute path `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable
+
+## Phase 1: context
+
+Run the four context skills in this order, each on the scope below, and stop each when its packet is complete. Their own report files are not written in this intent; only the final report is persisted, and it cites their evidence IDs.
+
+- [ ] **china-macro.** As of the cutoff: growth and demand, prices, money and credit, and policy direction. Hand over 5 to 8 indicators, each with value, reference period, release date and basis, and one sentence on what it means for A-share AI equities
+- [ ] **usa-macro.** As of the cutoff: policy rate and its guidance, Treasury yields, the dollar, and growth. Hand over 4 to 6 indicators in the same form, and one sentence on what they mean for global AI spending and for A-shares
+- [ ] **industry-trend.** For the last 12 months, in the US and China: one direction (`rising`, `flat`, `falling`, `unclear`) per AI layer (energy and power, hardware, software and platforms, models, applications), with the size of the change, the strongest evidence against, and the largest policy headwind (for example export controls)
+- [ ] **usa-top-company.** For about five leading US AI companies spread across the layers: capex guidance, demand and backlog statements, and named supplier or customer dependence, from their latest filings. This is a read-through to Chinese suppliers, not a US ranking and not a US pick
+- [ ] End the phase with a **context verdict**, labelled as judgment: whether the market backdrop is supportive, neutral or adverse for A-share AI equities, and which layers it favours and which it disfavours, each reason tied to evidence IDs. This verdict is used in phase 4 only. It does not change the screen
+
+## Phase 2: candidates
+
+Run the china-top-company skill. The next two sections, Universe and Screen and rank, are phase 2: they build the universe, screen it, and verify the shortlist.
 
 ## Universe
 
@@ -80,6 +108,52 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 - [ ] Write the drivers, the strongest counter-evidence, and the invalidators of every ranked name from what stage 2 found, each with its evidence ID. Repeating a sentence across names, restating a score as a driver, or using sector-wide risks as a name's counter-evidence does not count
 - [ ] Flag A-share constraints that affect accessibility: T+1, price limits, suspensions, lot size, foreign-access rules
 
+## Phase 3: finalists
+
+- [ ] Take the first `finalists` names of the verified ranking. If fewer than three names passed verification, stop here and publish the ranking with the statement that no pick can be supported
+- [ ] Run the enterprise-analysis skill on each finalist as a company profile: business model and revenue drivers, products, customers and regions, market position and moat, financials and unit economics, management, governance and capital allocation, supply chain and key dependencies, catalysts, scenarios and risks. Build on the evidence already collected; do not repeat it
+- [ ] Add valuation context from the sandbox: each finalist's P/E and P/B against its AI-layer peers in the universe, and against its own history if the data is available. State the basis and period
+- [ ] Spend about three minutes per name. A profile that is thin because evidence is missing says so; it is not padded
+
+## Phase 4: decision
+
+- [ ] Score each finalist 0 to 100 on the five components below, with these fixed weights, and take the weighted sum. The weights and the component definitions must not be changed after the scores are seen
+
+| Component | Weight | How it is scored |
+|---|---|---|
+| Fundamental quality and growth | 30% | The finalist's quality and growth percentiles from the phase 2 screen, adjusted only for figures corrected in verification |
+| Valuation attractiveness | 25% | Lower-is-better percentile of P/E and P/B among the finalists, plus the finalist's position in its own history, averaged |
+| Industry and macro alignment | 20% | 25 points for each yes: its AI layer is favoured in the context verdict; the layer's industry trend is `rising`; the US read-through supports its layer; the macro backdrop is not adverse |
+| Verification and evidence | 10% | The share of its driver, filing and exposure checks that passed, with the strength of its sources |
+| Risk | 15% | 25 points for each no: leverage or liquidity stress; customer or supplier concentration; regulatory, export-control or governance exposure; a material invalidator from phase 2 or 3 |
+
+- [ ] The pick is the finalist with the highest total. Break ties by higher verification score, then by security code. If the top two totals differ by less than 3 points, call it a close call and name both
+- [ ] The report states the runner-ups in score order, and for every finalist the component scores, so the reader can see why the pick won
+- [ ] State the conditions that would change the pick: evidence that would lower its score below the runner-up (an earnings miss, a valuation percentile rise, a policy change) and what to watch. Do not give a target price, a position size, an allocation, or a claim that it suits any particular person
+- [ ] If the phase 1 verdict could not be established, or the top finalist's evidence is thin, say so in the conclusion and lower the stated confidence; do not hide it in the body
+
 ## Output
 
-Use the china-top-company skill's report template. Title the ranking section `## A股优选排名` and state the cutoff, theme, universe size, weights, and evidence IDs. Give each ranked name its AI layer, and say how the ranked names spread across the layers. Add a `### 核验表` with one row per input checked for each ranked name (name, input, stage-1 value, filed value, difference, source URL) and a `### 未入榜` list of shortlisted names that failed verification, with reasons. Rankings are screen results, not recommendations: no target prices, allocations, suitability claims, or promised outcomes.
+Write the final report to `/opt/data/reports/a7k/<date>/run-<time>/` as `a_share_pick.md`, `a_share_pick_evidence.md` and `a_share_pick_handoff.md` (handoff in the form the skills use). Body text at most 14,000 Unicode code points, excluding citations and evidence. Simplified Chinese.
+
+```markdown
+## A股AI产业：最值得买入的股票
+
+**报告截至：** <cutoff，含时区> ｜ **研究起止：** <date -u 开始与结束时间> ｜ **持有期：** <horizon>
+**结论：** <最值得买入的一只：名称、代码、AI 层、总分；备选依次；是否为势均力敌；置信度>
+**声明：** 本报告是基于公开资料的研究结论，不是针对任何个人的投资建议；不含目标价、仓位或配置建议；不保证结果。
+
+### 结论与理由
+### 环境：宏观与产业（中国宏观、美国宏观、产业趋势、美国龙头外溢）
+### 候选筛选与排名（A股优选排名）
+### 入围者概况与估值
+### 决策表
+| 入围者 | 基本面与成长 | 估值 | 产业与宏观 | 验证 | 风险 | 总分 |
+### 使结论改变的条件与观察清单
+### 核验表
+### 未入榜
+### 方法与数据缺口
+### 数据来源
+```
+
+The ranking section keeps the title `## A股优选排名` and states the cutoff, theme, universe size, weights and evidence IDs, gives each ranked name its AI layer, and says how the names spread across the layers. The `### 核验表` has one row per input checked for each ranked name (name, input, stage-1 value, filed value, difference, source URL), and `### 未入榜` lists shortlisted names that failed verification, with reasons.

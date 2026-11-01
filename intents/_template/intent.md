@@ -26,4 +26,4 @@ List the tools from [`tools/`](../../tools/README.md) this intent uses, or delet
 
 ## Output
 
-Name the report section and its required fields. Keep results descriptive and non-advisory.
+Name the report section and its required fields. Keep results descriptive and non-advisory unless the intent exists to make a recommendation; then say exactly what the report may and may not state.
