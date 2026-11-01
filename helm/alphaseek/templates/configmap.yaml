@@ -22,10 +22,16 @@ data:
     plugins:
       enabled:
         - alphaseek-flame
-    # No `web` toolset: the agent searches with deep search (mcp__sr1__search) and reads pages with crawl.
-    toolsets:
-      - terminal
-      - flame
+    # Hermes reads the toolsets of a run from platform_toolsets (a top-level `toolsets` key is ignored).
+    # No web, browser or code_execution: the agent searches with deep search (mcp__sr1__search), reads pages
+    # with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on.
+    platform_toolsets:
+      cli:
+        - terminal
+        - file
+        - skills
+        - todo
+        - flame
     agent:
       max_turns: 90
       reasoning_effort: medium
