@@ -1,5 +1,6 @@
 {{- range $name, $intent := .Values.intents }}
 {{- if $intent.enabled }}
+{{- if ne $intent.agent "hermes" }}{{ fail (printf "intents.%s.agent must be hermes" $name) }}{{ end }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -19,9 +20,6 @@ spec:
       activeDeadlineSeconds: 5400
       ttlSecondsAfterFinished: 604800
       template:
-        metadata:
-          labels:
-            {{ $.Values.clientLabel }}: "true" # admitted by the MCP servers' NetworkPolicy
         spec:
           restartPolicy: Never
           containers:
@@ -44,19 +42,19 @@ spec:
                 - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
                 {{- end }}
                 - name: ALPHASEEK_LLM_API_KEY
-                  valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_LLM_API_KEY}}
+                  valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: llm-api-key-{{ $name }}}}
                 - name: ALPHASEEK_MCP_TOKEN
                   valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
-              resources: {{- toYaml $.Values.resources | nindent 16 }}
+              resources: {{- toYaml $intent.resources | nindent 16 }}
               volumeMounts:
                 - {name: data, mountPath: /opt/data}
                 - {name: hermes-config, mountPath: /etc/alphaseek/hermes, readOnly: true}
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: {{ $.Release.Name }}-data
+                claimName: {{ $.Release.Name }}-{{ $name }}-data
             - name: hermes-config
               configMap:
-                name: {{ $.Release.Name }}-hermes-config
+                name: {{ $.Release.Name }}-{{ $name }}-hermes
 {{- end }}
 {{- end }}

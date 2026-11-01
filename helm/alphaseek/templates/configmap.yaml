@@ -1,15 +1,18 @@
+{{- range $name, $intent := .Values.intents }}
+{{- if $intent.enabled }}
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ .Release.Name }}-hermes-config
-  labels: {{- include "alphaseek.labels" . | nindent 4 }}
+  name: {{ $.Release.Name }}-{{ $name }}-hermes
+  labels: {{- include "alphaseek.labels" $ | nindent 4 }}
 data:
   # No secrets: credentials come from the environment (key_env).
   config.yaml: |
     model:
-      default: {{ .Values.model.name | quote }}
+      default: {{ $intent.model.name | quote }}
       provider: custom
-      base_url: {{ .Values.model.baseUrl | quote }}
+      base_url: {{ $intent.model.baseUrl | quote }}
       key_env: ALPHASEEK_LLM_API_KEY
       api_mode: chat_completions
     fallback_providers: []
@@ -44,3 +47,5 @@ data:
       backend: local
       cwd: /opt/data
       timeout: 180
+{{- end }}
+{{- end }}

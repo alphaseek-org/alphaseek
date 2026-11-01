@@ -100,9 +100,7 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector:
-            matchLabels:
-              {{ $.Values.clientLabel }}: "true"
+        - podSelector: {} # any pod of this namespace
       ports:
         - {port: mcp, protocol: TCP}
 {{- end }}

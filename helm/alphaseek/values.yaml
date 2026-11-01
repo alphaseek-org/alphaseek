@@ -7,14 +7,6 @@ image:
   tag: latest # pin a tag or digest in production
   pullPolicy: IfNotPresent
 
-# The model endpoint. name and baseUrl are rendered into the Hermes config; apiKey never is: it goes into
-# the Secret <release>-tokens and reaches the runs as ALPHASEEK_LLM_API_KEY. Keep real values out of git:
-# pass them with `--set` or a values file that is not committed.
-model:
-  name: replace-me
-  baseUrl: https://llm.example.com/v1
-  apiKey: "" # required
-
 # The Flame cluster, for the Hermes sandbox and session tools and for the MCP servers.
 flame:
   endpoint: ""
@@ -63,20 +55,23 @@ mcp:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {cpu: "1", memory: 1Gi}
 
-# Only pods carrying this label may connect to the MCP servers; the Hermes CronJobs carry it.
-clientLabel: alphaseek.org/mcp-client
-
-persistence:
-  size: 5Gi
-  storageClassName: ""
-
-resources:
-  requests: {cpu: 500m, memory: 1Gi}
-  limits: {cpu: "2", memory: 4Gi}
-
-# One CronJob per enabled intent; the name must match intents/<name>/ baked into the image.
+# One CronJob per enabled intent; the name must match intents/<name>/ baked into the image. Each intent
+# names its agent, its model endpoint, and the resources and storage of its runs. apiKey never goes into
+# the Hermes config: it is stored in the Secret <release>-tokens and reaches the run as ALPHASEEK_LLM_API_KEY.
+# Keep real values out of git: pass them with `--set` or a values file that is not committed.
 intents:
   a-share:
     enabled: true
+    agent: hermes # the agent that runs the intent; only hermes for now
     schedule: "30 16 * * 1-5" # after the A-share close
     timeZone: Asia/Shanghai
+    model:
+      name: replace-me
+      baseUrl: https://llm.example.com/v1
+      apiKey: "" # required
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {cpu: "2", memory: 4Gi}
+    storage: # the reports volume, /opt/data
+      size: 5Gi
+      storageClassName: ""

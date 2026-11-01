@@ -4,8 +4,8 @@ One chart for AlphaSeek, an investment research platform built on [Flame](https:
 
 | Path | Purpose |
 |---|---|
-| `values.yaml` | Images, model endpoint, Flame, the `mcp:` servers, and the `intents:` list |
-| `templates/` | Hermes config ConfigMap, data PVC, one `batch/v1` CronJob per enabled intent; per enabled MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
+| `values.yaml` | Images, Flame, the `mcp:` servers, and the `intents:` list with each intent's agent, model, resources and storage |
+| `templates/` | Per enabled intent a `batch/v1` CronJob, a Hermes config ConfigMap and a reports PVC; per enabled MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
 | [`images/Dockerfile.hermes`](../../images/Dockerfile.hermes), [`images/Dockerfile.mcps`](../../images/Dockerfile.mcps) | Image builds: Hermes plus skills, intents, tools, Python packages; and every MCP server |
 
 ## Images
@@ -30,7 +30,7 @@ Each run installs the `alphaseek-flame` Hermes plugin from [`tools/flame`](../..
 
 ## MCP servers
 
-The model also gets `train`, `search`, `status` and `stop` from the [`sr1`](../../mcps/sr1/README.md) server (Hermes names them `mcp_sr1_*`) and `crawl` from the [`crawler`](../../mcps/crawler/README.md) server (`mcp_crawler_crawl`). They are under `mcp:` in `values.yaml`, and the chart deploys every enabled one: a Deployment (one replica), a ClusterIP Service `<release>-<server>`, a NetworkPolicy that admits only pods labelled `alphaseek.org/mcp-client: "true"` (the CronJob pods carry it), and a PVC for sr1. It also writes them into the Hermes config as `http://<release>-<server>.<namespace>.svc:<port>/mcp` with the bearer token, so enabling or disabling a server is one value. `mcp.<server>.toolTimeout` is how long Hermes waits for a call.
+The model also gets `train`, `search`, `status` and `stop` from the [`sr1`](../../mcps/sr1/README.md) server (Hermes names them `mcp_sr1_*`) and `crawl` from the [`crawler`](../../mcps/crawler/README.md) server (`mcp_crawler_crawl`). They are under `mcp:` in `values.yaml`, and the chart deploys every enabled one: a Deployment (one replica), a ClusterIP Service `<release>-<server>`, a NetworkPolicy that admits only pods of the release's namespace, and a PVC for sr1. It also writes them into the Hermes config as `http://<release>-<server>.<namespace>.svc:<port>/mcp` with the bearer token, so enabling or disabling a server is one value. `mcp.<server>.toolTimeout` is how long Hermes waits for a call.
 
 Training and warm models live in the long-lived server, so a one-shot CronJob pod can start a job and exit.
 
@@ -40,7 +40,8 @@ Training and warm models live in the long-lived server, so a one-shot CronJob po
 
 ```sh
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \
-  --set model.name=MODEL --set model.baseUrl=https://HOST/v1 --set model.apiKey=... \
+  --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
+  --set intents.a-share.model.apiKey=... \
   --set mcp.sr1.huggingface.namespace=NAMESPACE --set mcp.sr1.huggingface.model=a7k-sr1 \
   --set mcp.sr1.huggingface.token="$HF_TOKEN" \
   --set-file flame.config=flame.yaml
@@ -76,11 +77,11 @@ The chart creates the Secret `<release>-tokens`:
 
 | Key | Value | Read by |
 |---|---|---|
-| `ALPHASEEK_LLM_API_KEY` | `model.apiKey` (required) | Hermes |
+| `llm-api-key-<intent>` (the run sees `ALPHASEEK_LLM_API_KEY`) | `intents.<intent>.model.apiKey` (required for each enabled intent) | that intent's runs |
 | `ALPHASEEK_MCP_TOKEN` | `mcp.token`, or generated | Hermes and the MCP servers |
 | `HF_TOKEN` | `mcp.sr1.huggingface.token` | sr1 only |
 
-Each pod reads only the keys it needs, as environment variables, with `secretKeyRef`: Hermes never sees the Hugging Face token and the crawler sees only the MCP token. Nothing secret goes into the Hermes config or a ConfigMap; the non-secret endpoint is `model.name` / `model.baseUrl`.
+Each pod reads only the keys it needs, as environment variables, with `secretKeyRef`: Hermes never sees the Hugging Face token and the crawler sees only the MCP token. Nothing secret goes into the Hermes config or a ConfigMap; the non-secret endpoint is `intents.<intent>.model.name` / `baseUrl`.
 
 The MCP token is generated on the first install and kept on upgrades (the chart reads it back from the Secret). Set `mcp.token` to choose it or to rotate it; the pods restart on a change. Two caveats: `helm template` and a GitOps renderer cannot read the cluster, so they generate a new token on every render, and with them you should set `mcp.token`; and deleting the Secret regenerates the token on the next upgrade.
 
@@ -93,11 +94,12 @@ The cluster also needs an image pull secret if the registry is private.
 ```sh
 kubectl create namespace alphaseek
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek \
-  --set image.tag=TAG --set model.name=MODEL --set model.baseUrl=https://HOST/v1 --set model.apiKey=...
+  --set image.tag=TAG --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
+  --set intents.a-share.model.apiKey=...
 kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # test run
 ```
 
-Reports land on the PVC as `/opt/data/reports/<intent>/YYYY-MM-DD/report-YYYYMMDD-HHMMSSZ-<pod>.md`. The name carries the UTC date, the time, and the pod, and a file is never overwritten (a clash in the same second gets `-2`, `-3`, ...), so runs of an intent can share the volume. The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.
+Reports land on the intent's PVC (`<release>-<intent>-data`, sized by `intents.<intent>.storage`) as `/opt/data/reports/<intent>/YYYY-MM-DD/report-YYYYMMDD-HHMMSSZ-<pod>.md`. The name carries the UTC date, the time, and the pod, and a file is never overwritten (a clash in the same second gets `-2`, `-3`, ...), so runs of an intent can share the volume. The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.
 
 ## Shared Flame sandbox and session
 
@@ -105,7 +107,19 @@ Every run of a release shares one Flame sandbox and one session, named `alphasee
 
 ## Add an intent
 
-Add `intents/<name>/intent.md` (start from `intents/_template/intent.md`), rebuild and push the image, and add an entry under `intents:` in `values.yaml` with its schedule.
+Add `intents/<name>/intent.md` (start from `intents/_template/intent.md`), rebuild and push the image, and add an entry under `intents:` in `values.yaml`:
+
+```yaml
+intents:
+  a-share:
+    enabled: true
+    agent: hermes # the agent that runs the intent; only hermes for now
+    schedule: "30 16 * * 1-5"
+    timeZone: Asia/Shanghai
+    model: {name: ..., baseUrl: ..., apiKey: ...} # each intent has its own model endpoint
+    resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: "2", memory: 4Gi}}
+    storage: {size: 5Gi, storageClassName: ""} # the reports volume
+```
 
 ## Status
 
