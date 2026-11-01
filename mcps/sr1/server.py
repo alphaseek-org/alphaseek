@@ -38,6 +38,12 @@ def corpus_from(dataset: str | None, column: str | None, split: str | None) -> d
     return {"dataset": dataset, "config": None, "split": split, "column": column, "limit": 100000}
 
 
+def published_model() -> str | None:
+    """The model `train` publishes by default, <namespace>/<name>, when both are configured."""
+    namespace, name = os.environ.get("ALPHASEEK_HF_NAMESPACE"), os.environ.get("ALPHASEEK_HF_MODEL")
+    return f"{namespace}/{name}" if namespace and name else None
+
+
 async def search(
     question: str,
     model: str | None = None,
@@ -71,14 +77,14 @@ async def search(
         checkpoint = await asyncio.to_thread(jobs.checkpoint, job_id)
         model = checkpoint["model"]
     else:
-        model = model or os.environ.get("ALPHASEEK_DEEP_SEARCH_MODEL")
+        model = model or os.environ.get("ALPHASEEK_DEEP_SEARCH_MODEL") or published_model()
     if not model or not REPO_ID.fullmatch(model):
         raise ToolError("model must be a Hugging Face repo id like owner/name (none configured)")
     return await deep.ask(model, corpus, question, turns, checkpoint, web)
 
 
 def train(
-    name: str,
+    name: str | None = None,
     base_model: str | None = None,
     steps: int = 100,
     prompts_per_step: int = 64,
@@ -87,7 +93,7 @@ def train(
     """Train a new Search-R1 model on the Flame GPU cluster and publish it to Hugging Face.
 
     Starts the run and returns a job_id at once; training takes hours. The model is published as a
-    private repo <namespace>/<name>. The number of GPU trainers and rollout executors is the server's
+    private repo <namespace>/<name>; name defaults to the server's configured model name. The number of GPU trainers and rollout executors is the server's
     configuration. Follow progress with status; use the job_id with search to try
     the latest weights while it trains.
     """

@@ -11,6 +11,8 @@ servers:
     port: 8080
     huggingface:
       namespace: "" # published models go to <namespace>/<name>
+      model: "" # default <name> for train; search uses <namespace>/<name> when deepSearch.model is empty
+      token: "" # write access to the namespace; also lets the executors load private models
     deepSearch:
       model: "" # default model, e.g. <namespace>/<name>
       corpusDataset: "" # Hugging Face dataset id searched by search
@@ -49,10 +51,10 @@ flame:
   cacheEndpoint: ""
 
 # Tokens reach the servers as environment variables from the Secret <release>-tokens, which the chart
-# creates. Keep real values out of git: pass them with `--set` or a values file that is not committed.
+# creates (with servers.sr1.huggingface.token). Keep real values out of git: pass them with `--set` or a
+# values file that is not committed.
 tokens:
   mcp: "" # required; bearer token for the servers, same as tokens.mcp of the Hermes chart
-  hf: "" # Hugging Face token: private models, publishing; also sent to the Flame executors
 
 # Only pods carrying this label may connect to the servers.
 clientLabel: alphaseek.org/mcp-client

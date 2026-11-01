@@ -44,7 +44,7 @@ tests/        no Flame or GPU needed
 |---|---|
 | `ALPHASEEK_MCP_TOKEN` | Bearer token clients must send (secret, required) |
 | `HF_TOKEN` | Hugging Face token for publishing and private repos (secret) |
-| `ALPHASEEK_HF_NAMESPACE` | Namespace for published models |
+| `ALPHASEEK_HF_NAMESPACE`, `ALPHASEEK_HF_MODEL` | Namespace for published models, and the default model name: `train` without `name` publishes `<namespace>/<model>`, and `search` without `model` uses it |
 | `ALPHASEEK_DEEP_SEARCH_MODEL`, `ALPHASEEK_CORPUS_DATASET`, `ALPHASEEK_CORPUS_COLUMN` | Defaults for `search` |
 | `ALPHASEEK_RETRIEVER`, `ALPHASEEK_WEB_PROVIDER` | Default retriever for `search` (`corpus` or `web`, default `corpus`) and the web provider (`ddg`) |
 | `ALPHASEEK_DEEP_IDLE_SECONDS`, `ALPHASEEK_DEEP_MAX_MODELS`, `ALPHASEEK_MAX_JOBS` | Warm-model lifetime and bounds |

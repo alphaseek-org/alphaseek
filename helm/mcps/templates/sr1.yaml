@@ -69,6 +69,15 @@ spec:
             {{- with $s.huggingface.namespace }}
             - {name: ALPHASEEK_HF_NAMESPACE, value: {{ . | quote }}}
             {{- end }}
+            {{- with $s.huggingface.model }}
+            - {name: ALPHASEEK_HF_MODEL, value: {{ . | quote }}}
+            {{- end }}
+            - name: ALPHASEEK_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
+            {{- if $s.huggingface.token }}
+            - name: HF_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: HF_TOKEN}}
+            {{- end }}
             {{- with $s.deepSearch.model }}
             - {name: ALPHASEEK_DEEP_SEARCH_MODEL, value: {{ . | quote }}}
             {{- end }}
@@ -81,9 +90,6 @@ spec:
             {{- with $.Values.flame.cacheEndpoint }}
             - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
             {{- end }}
-          envFrom:
-            - secretRef:
-                name: {{ $.Release.Name }}-tokens
           readinessProbe:
             httpGet: {path: /healthz, port: mcp}
           livenessProbe:
