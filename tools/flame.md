@@ -27,6 +27,16 @@ All three return JSON `{exit_code, stdout, stderr}` (`run_codes` returns an arra
 - Do not use `run_codes` for steps that depend on each other's files or order
 - Never put secrets in code; the remote environment is not trusted with them
 
+## Keep every call short
+
+Hermes stops waiting for any tool call after 420 seconds, whatever `timeout` you pass. The code keeps running in the sandbox afterwards, on the one executor, so later calls queue behind it and the sandbox looks hung. A call that timed out is not a call that stopped.
+
+- Keep each `run_code` and `run` under about 5 minutes and pass `timeout` of 300 or less
+- Never loop over an unbounded set (a whole market, every page). Bound the loop by count and by a wall-clock deadline (`time.monotonic()`), and set `socket.setdefaulttimeout(15)` or a request timeout on every network call
+- Split a large pull into batches of work that finish in a minute or two, write each batch's result under `/tmp`, and resume from what is there. Independent batches can go to `run_codes`
+- Time one call first and extrapolate (calls x seconds per call) before looping over many
+- After a timeout, stop the leftover process before retrying: `run` with `pkill -f <script name>`
+
 ## One shared sandbox and session
 
 Every run shares one sandbox (`run`, `run_code`) and one session (`run_codes`), named `alphaseek-sandbox-<id>` and `alphaseek-session-<id>`. The id is `ALPHASEEK_FLAME_ID`, which the Helm chart sets to `<namespace>-<release>`; without it the id is `default`. The plugin connects to the sandbox and session if they exist and creates them if not. Nothing ever closes them: a later run reuses the same ones, so installed packages and files under `/tmp` carry over, and a run does not pay to create them again.
