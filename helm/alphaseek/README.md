@@ -67,8 +67,8 @@ flame:
 
 - One server owns the Flame application, the training runs and the warm search models, so there is one replica and the strategy is `Recreate`. A pod restart ends running jobs and unloads warm models; `terminationGracePeriodSeconds` lets the server close its Flame sessions first
 - The crawler has no state: no PVC, and it fetches pages on Flame executors, so put the egress restriction on the executors' network (block private ranges), since the fetcher's checks cannot close a DNS-rebinding race
-- Warm search models hold a GPU: tune `mcp.sr1.deepSearch.idleSeconds`, `deepSearch.maxModels` and `maxJobs`
-- `trainers` and `rollouts` are server-wide because the services are declared with the `@service` decorator, which fixes them at import
+- Warm search models hold a GPU: tune `mcp.sr1.search.idleSeconds` and `search.maxModels`
+- One training job runs at a time. `mcp.sr1.rl.trainers` (default 4) is the number of GPU trainers of that job, a gang; rollout executors are not configured: the job starts one and Flame autoscales them. Both are server-wide because the services are declared with the `@service` decorator, which fixes them at import
 
 ## Secret
 

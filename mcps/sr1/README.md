@@ -30,7 +30,7 @@ tests/        no Flame or GPU needed
 ## Behaviour and limits
 
 - The decorator fixes the executor counts for the whole server: `ALPHASEEK_TRAINERS` trainer replicas (a gang) and `ALPHASEEK_ROLLOUTS` rollout executors per service instance, started up front and autoscaled from there. `train` therefore has no trainer or rollout arguments. Rollout warmup applies to every search model too, so keep it small unless you train
-- A search model holds a GPU until idle for `ALPHASEEK_DEEP_IDLE_SECONDS` (default 900); at most `ALPHASEEK_DEEP_MAX_MODELS` (default 2) are warm. One training job runs at a time (`ALPHASEEK_MAX_JOBS`)
+- A search model holds a GPU until idle for `ALPHASEEK_DEEP_IDLE_SECONDS` (default 900); at most `ALPHASEEK_DEEP_MAX_MODELS` (default 2) are warm. One training job runs at a time
 - Restarting the server ends running jobs and unloads warm models (checkpoints stay in the Flame cache, but training does not resume yet); `status` then reports such jobs as failed. On shutdown the server stops jobs, closes sessions, and destroys the application
 - Web search uses the `ddgs` package (DuckDuckGo): no API key, but unofficial and rate limited, so it is meant for testing and light use. The rollout executor needs outbound network, and a failed query returns no passages instead of failing the question. The models are trained on a Wikipedia-style corpus, so web snippets may lower answer quality, which is worth measuring. Training always uses the BM25 corpus
 - Training data is HotpotQA, as in the example. The Hugging Face token reaches the trainer as a Flame task argument when publishing
@@ -47,7 +47,7 @@ tests/        no Flame or GPU needed
 | `ALPHASEEK_HF_NAMESPACE`, `ALPHASEEK_HF_MODEL` | Namespace for published models, and the default model name: `train` without `name` publishes `<namespace>/<model>`, and `search` without `model` uses it |
 | `ALPHASEEK_DEEP_SEARCH_MODEL`, `ALPHASEEK_CORPUS_DATASET`, `ALPHASEEK_CORPUS_COLUMN` | Defaults for `search` |
 | `ALPHASEEK_RETRIEVER`, `ALPHASEEK_WEB_PROVIDER` | Default retriever for `search` (`corpus` or `web`, default `corpus`) and the web provider (`ddg`) |
-| `ALPHASEEK_DEEP_IDLE_SECONDS`, `ALPHASEEK_DEEP_MAX_MODELS`, `ALPHASEEK_MAX_JOBS` | Warm-model lifetime and bounds |
+| `ALPHASEEK_DEEP_IDLE_SECONDS`, `ALPHASEEK_DEEP_MAX_MODELS` | Warm-model lifetime and bound |
 | `ALPHASEEK_TRAINERS`, `ALPHASEEK_ROLLOUTS` | Trainer replicas (default 1) and rollout executors per instance (default 1) |
 | `ALPHASEEK_ROLLOUT_RESREQ`, `ALPHASEEK_TRAINER_RESREQ` | Executor resources, default `cpu=8,mem=64g,gpu=1` and `cpu=16,mem=128g,gpu=1` |
 | `FLAME_ENDPOINT`, `FLAME_CACHE_ENDPOINT`, `FLAME_CA_FILE`, ... | The Flame cluster. Package storage can only be set in `~/.flame/flame.yaml`; the chart mounts one |

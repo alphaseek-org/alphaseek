@@ -66,9 +66,7 @@ spec:
             - {name: ALPHASEEK_DEEP_IDLE_SECONDS, value: {{ $s.deepSearch.idleSeconds | quote }}}
             - {name: ALPHASEEK_DEEP_MAX_MODELS, value: {{ $s.deepSearch.maxModels | quote }}}
             - {name: ALPHASEEK_RETRIEVER, value: {{ $s.deepSearch.retriever | quote }}}
-            - {name: ALPHASEEK_MAX_JOBS, value: {{ $s.maxJobs | quote }}}
-            - {name: ALPHASEEK_TRAINERS, value: {{ $s.trainers | quote }}}
-            - {name: ALPHASEEK_ROLLOUTS, value: {{ $s.rollouts | quote }}}
+            - {name: ALPHASEEK_TRAINERS, value: {{ $s.rl.trainers | quote }}}
             - {name: ALPHASEEK_CORPUS_COLUMN, value: {{ $s.deepSearch.corpusColumn | quote }}}
             {{- with $s.huggingface.namespace }}
             - {name: ALPHASEEK_HF_NAMESPACE, value: {{ . | quote }}}

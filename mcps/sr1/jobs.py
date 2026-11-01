@@ -53,9 +53,8 @@ class Jobs:
         steps = common.bounded_int(values, "steps", 100, 1, 1000)
         prompts = common.bounded_int(values, "prompts_per_step", 64, 1, 512)
         group = common.bounded_int(values, "group_size", 5, 2, 16)
-        limit = int(os.environ.get("ALPHASEEK_MAX_JOBS") or 1)
-        if sum(1 for job in self._jobs.values() if job.running) >= limit:
-            raise ToolError(f"{limit} training job(s) already running; check status or stop one")
+        if any(job.running for job in self._jobs.values()):
+            raise ToolError("a training job is already running; check status or stop it")
 
         repo = f"{namespace}/{name}"
         job_id = f"sr1-{time.strftime('%Y%m%d-%H%M%S', now())}-{name[:24]}".lower()
