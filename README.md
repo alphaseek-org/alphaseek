@@ -28,14 +28,15 @@ kubectl create namespace alphaseek
 # The intent CronJobs and the MCP servers they use, in one release. The chart generates the token the
 # servers and Hermes share. Keep real values out of git: pass them with `--set` or an uncommitted values file.
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \
-  --set model.name=MODEL --set model.baseUrl=https://HOST/v1 --set model.apiKey=... \
+  --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
+  --set intents.a-share.model.apiKey=... \
   --set mcp.sr1.huggingface.namespace=NAMESPACE --set mcp.sr1.huggingface.model=a7k-sr1 \
   --set mcp.sr1.huggingface.token=... --set-file flame.config=flame.yaml
 
 kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # run now
 ```
 
-Enable or schedule intents under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). The [chart README](helm/alphaseek/README.md) covers the images, secrets, the MCP servers, the Flame client config, and operations.
+Enable or schedule intents, and set each one's model, resources and storage, under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). The [chart README](helm/alphaseek/README.md) covers the images, secrets, the MCP servers, the Flame client config, and operations.
 
 ## Status
 
