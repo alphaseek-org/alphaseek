@@ -29,7 +29,7 @@ rm -rf "$dest"
 cp -r "$root/tools/flame" "$dest"
 find "$dest" -name 'test_*.py' -delete
 
-prompt="Run the '$intent' intent. Read $root/intents/$intent/intent.md and the tool docs it links under $root/tools/, then carry it out with the skills it names ($skills) and the intent's default parameters. Follow the skills' persistence rules, cite every fact, and stay descriptive and non-advisory. Write in Simplified Chinese."
+prompt="Run the '$intent' intent. Read $root/intents/$intent/intent.md and the tool docs it links under $root/tools/, then carry it out with the skills it names ($skills) and the intent's default parameters. Follow the intent's output rules and the skills' persistence rules, and cite every fact. Write in Simplified Chinese."
 
 # One file per run, named with the UTC date, the time, and the pod, and never overwritten: runs of an intent
 # share the data volume and can start in the same second. The date is also the directory, to browse by day.

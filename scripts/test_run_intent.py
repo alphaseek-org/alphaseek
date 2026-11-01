@@ -138,8 +138,18 @@ class RepositoryTests(unittest.TestCase):
             for skill in skills:
                 self.assertTrue((REPO / "skills" / skill / "SKILL.md").is_file(), f"{path}: no skills/{skill}/SKILL.md")
 
-    def test_the_real_a_share_intent_runs_on_china_top_company(self):
-        self.assertEqual(self.declared(REPO / "intents" / "a-share" / "intent.md"), ["china-top-company"])
+    def test_the_real_a_share_intent_runs_on_all_six_skills(self):
+        self.assertEqual(
+            self.declared(REPO / "intents" / "a-share" / "intent.md"),
+            [
+                "china-macro",
+                "usa-macro",
+                "industry-trend",
+                "usa-top-company",
+                "china-top-company",
+                "enterprise-analysis",
+            ],
+        )
 
 
 if __name__ == "__main__":
