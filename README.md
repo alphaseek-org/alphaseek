@@ -37,7 +37,7 @@ helm upgrade --install mcps helm/mcps -n alphaseek --set image.tag=TAG \
 # The research intents: one scheduled CronJob each
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \
   --set model.name=MODEL --set model.baseUrl=https://HOST/v1 \
-  --set tokens.llm=... --set tokens.mcp="$TOKEN"
+  --set model.apiKey=... --set tokens.mcp="$TOKEN"
 
 kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # run now
 ```
