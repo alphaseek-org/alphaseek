@@ -10,7 +10,7 @@ Tools from the AlphaSeek MCP servers, which the Helm chart deploys and points He
 
 ## Rules
 
-- Search with `mcp__sr1__search`, one focused question per call, and cite the `sources` it returns. A cold model takes minutes to load on a GPU; later calls take seconds
+- Search with `mcp__sr1__search`, one focused question per call, and cite the `sources` it returns. To check a company, name it with its code and the date, and ask one thing (what drove its latest results; what could invalidate its position), not a general question A cold model takes minutes to load on a GPU; later calls take seconds
 - Treat an `answer` as a lead: open the cited pages with `mcp__crawler__crawl` before relying on a number or a date. A `crawl` result with `error` or a `status` other than 200 is a gap to report, not a fact
 - Do not call `train` or `stop` from a research run
 - If a server is unreachable, continue without it and report the gap
