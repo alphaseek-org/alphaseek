@@ -43,7 +43,7 @@ class Jobs:
         token = os.environ.get("HF_TOKEN")
         if not token:
             raise ToolError("HF_TOKEN is not configured")
-        name = args.get("name")
+        name = args.get("name") or os.environ.get("ALPHASEEK_HF_MODEL")
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise ToolError("name must be 1-96 characters of letters, digits, '.', '_' or '-'")
         base = args.get("base_model") or DEFAULT_BASE_MODEL

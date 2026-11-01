@@ -32,7 +32,7 @@ TOKEN="$(openssl rand -hex 32)"
 # The MCP servers: dedicated, long-lived deployments that talk to Flame
 helm upgrade --install mcps helm/mcps -n alphaseek --set image.tag=TAG \
   --set servers.sr1.huggingface.namespace=NAMESPACE --set-file flame.config=flame.yaml \
-  --set tokens.mcp="$TOKEN" --set tokens.hf=...
+  --set tokens.mcp="$TOKEN" --set servers.sr1.huggingface.token=...
 
 # The research intents: one scheduled CronJob each
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \

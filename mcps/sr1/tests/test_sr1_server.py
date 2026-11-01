@@ -207,6 +207,13 @@ class JobsTests(StateDirCase):
             with mock.patch.dict(os.environ, {key: ""}), self.assertRaises(common.ToolError):
                 registry.start({"name": "x"})
 
+    def test_name_defaults_to_the_configured_model(self):
+        factory = mock.Mock()
+        registry = self.jobs(factory=factory)
+        with mock.patch.dict(os.environ, {"ALPHASEEK_HF_MODEL": "a7k-sr1", "ALPHASEEK_MAX_JOBS": "5"}):
+            self.assertEqual(registry.start({})["repo"], "acme/a7k-sr1")
+            self.assertEqual(registry.start({"name": "other"})["repo"], "acme/other")
+
     def test_start_status_stop_and_the_running_limit(self):
         started = threading.Event()
         release = threading.Event()
@@ -391,6 +398,17 @@ class WebSearchTests(unittest.TestCase):
         )
         self.assertEqual(cluster.rollouts[0].web, "ddg")
         self.assertEqual((warm[0]["retriever"], warm[0]["corpus"]), ("web:ddg", None))
+
+
+class PublishedModelTests(unittest.TestCase):
+    def test_it_needs_both_the_namespace_and_the_name(self):
+        for env, expected in (
+            ({"ALPHASEEK_HF_NAMESPACE": "acme", "ALPHASEEK_HF_MODEL": "a7k-sr1"}, "acme/a7k-sr1"),
+            ({"ALPHASEEK_HF_NAMESPACE": "acme", "ALPHASEEK_HF_MODEL": ""}, None),
+            ({"ALPHASEEK_HF_NAMESPACE": "", "ALPHASEEK_HF_MODEL": "a7k-sr1"}, None),
+        ):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env):
+                self.assertEqual(server.published_model(), expected)
 
 
 class ClusterTests(unittest.TestCase):

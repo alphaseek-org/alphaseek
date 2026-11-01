@@ -49,15 +49,14 @@ spec:
             - {name: ALPHASEEK_CRAWL_TIMEOUT, value: {{ $s.timeoutSeconds | quote }}}
             - {name: ALPHASEEK_CRAWLER_WARMUP, value: {{ $s.warmup | quote }}}
             - {name: ALPHASEEK_CRAWLER_RESREQ, value: {{ $s.executorResources | quote }}}
+            - name: ALPHASEEK_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
             {{- with $.Values.flame.endpoint }}
             - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
             {{- end }}
             {{- with $.Values.flame.cacheEndpoint }}
             - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
             {{- end }}
-          envFrom:
-            - secretRef:
-                name: {{ $.Release.Name }}-tokens
           readinessProbe:
             httpGet: {path: /healthz, port: mcp}
           livenessProbe:

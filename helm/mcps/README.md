@@ -4,10 +4,12 @@ Dedicated, long-lived deployments of the [MCP servers](../../mcps/README.md) of 
 
 ## Secret
 
-`tokens.mcp` (required) and `tokens.hf` reach the servers as the environment variables `ALPHASEEK_MCP_TOKEN` and `HF_TOKEN`. The chart creates the Secret `<release>-tokens` from them:
+`tokens.mcp` (required) is the bearer token of every server and `servers.sr1.huggingface.token` is the Hugging Face token of sr1. The chart creates the Secret `<release>-tokens` from them. Each pod reads only what it needs as environment variables, so the crawler never sees the Hugging Face token.
 
 ```sh
-helm upgrade --install mcps helm/mcps -n alphaseek --set tokens.mcp="$TOKEN" --set tokens.hf="$HF_TOKEN"
+helm upgrade --install mcps helm/mcps -n alphaseek --set tokens.mcp="$TOKEN" \
+  --set servers.sr1.huggingface.namespace=NAMESPACE --set servers.sr1.huggingface.model=a7k-sr1 \
+  --set servers.sr1.huggingface.token="$HF_TOKEN"
 ```
 
 Or in a values file that stays out of git:
@@ -15,12 +17,15 @@ Or in a values file that stays out of git:
 ```yaml
 tokens:
   mcp: ...
-  hf: ...
+servers:
+  sr1:
+    huggingface:
+      namespace: ...
+      model: a7k-sr1
+      token: ...
 ```
 
-`tokens.hf` is also passed to the Flame executors as a constructor argument of the sr1 service, so private models load there.
-
-The Hermes chart needs the same `ALPHASEEK_MCP_TOKEN` in its own Secret, so use one value for both.
+The token needs write access to the namespace: it publishes the trained models, and it is also passed to the Flame executors as a constructor argument of the sr1 service so they can load private models. `model` is the default name: `train` without a `name` publishes `<namespace>/<model>`, and `search` without a `model` uses it.
 
 ## Flame client config
 
