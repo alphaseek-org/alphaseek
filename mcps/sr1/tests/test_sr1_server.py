@@ -374,7 +374,7 @@ class WebSearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             web.WebIndex("nope")
 
-    def test_search_tool_uses_the_web_retriever(self):
+    def test_search_tool_searches_the_web_with_the_published_model(self):
         pool = deep.DeepSearch(lambda: cluster, load=lambda c: self.fail("no corpus should load for web"))
         cluster = FakeCluster()
         text = (
@@ -386,16 +386,14 @@ class WebSearchTests(unittest.TestCase):
         self.addCleanup(lambda: setattr(FakeRollout, "generate", original))
         with (
             mock.patch.object(server, "deep", pool),
-            mock.patch.dict(os.environ, {"ALPHASEEK_DEEP_SEARCH_MODEL": "a/model"}),
+            mock.patch.dict(os.environ, {"ALPHASEEK_HF_NAMESPACE": "acme", "ALPHASEEK_HF_MODEL": "a7k-sr1"}),
         ):
-            out = asyncio.run(server.search("who?", retriever="web"))
+            out = asyncio.run(server.search("who?"))
             warm = pool.status()
-            with self.assertRaises(common.ToolError):
-                asyncio.run(server.search("who?", retriever="bing"))
         self.assertEqual(
             (out["retriever"], out["sources"]), ("web:ddg", ["https://a.test/Paris_(city)", "https://b.test"])
         )
-        self.assertEqual(cluster.rollouts[0].web, "ddg")
+        self.assertEqual((out["model"], cluster.rollouts[0].web), ("acme/a7k-sr1", "ddg"))
         self.assertEqual((warm[0]["retriever"], warm[0]["corpus"]), ("web:ddg", None))
 
 
@@ -537,12 +535,12 @@ class ToolTests(unittest.TestCase):
         for kwargs in (
             {"question": " "},
             {"question": "q", "max_turns": 99},
-            {"question": "q", "corpus_dataset": "../x"},
+            {"question": "q", "model": "../x"},
         ):
             with self.assertRaises(common.ToolError):
                 asyncio.run(server.search(**kwargs))
         with (
-            mock.patch.dict(os.environ, {"ALPHASEEK_CORPUS_DATASET": "org/c"}, clear=True),
+            mock.patch.dict(os.environ, {"ALPHASEEK_HF_NAMESPACE": "acme"}, clear=True),
             self.assertRaises(common.ToolError),
         ):
             asyncio.run(server.search("q"))  # no model configured

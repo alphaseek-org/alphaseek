@@ -4,7 +4,7 @@ The MCP servers of AlphaSeek, an investment research platform built on [Flame](h
 
 | Server | Tools | Purpose |
 |---|---|---|
-| [sr1](sr1/README.md) | `train`, `search`, `status`, `stop` | Search-R1 on Flame: train a model and publish it to Hugging Face, and answer questions with a warm Hugging Face model over a BM25 corpus or the web (DuckDuckGo), both embedded with `flamepy.app` |
+| [sr1](sr1/README.md) | `train`, `search`, `status`, `stop` | Search-R1 on Flame: train a model and publish it to Hugging Face, and answer questions with a warm Hugging Face model that searches the web (DuckDuckGo), both embedded with `flamepy.app` |
 | [crawler](crawler/README.md) | `crawl` | Fetches web pages in parallel on Flame executors and returns their content as markdown with an overview (title, description, headings), embedded with `flamepy.app` |
 
 Every server requires `Authorization: Bearer $ALPHASEEK_MCP_TOKEN` and serves `/healthz` without it. Hermes sees the tools prefixed with the server name, e.g. `mcp_sr1_search` or `mcp_crawler_crawl`. A server embeds what it needs (here `flamepy.app`) rather than launching subprocesses, so it holds its Flame application and sessions for as long as it runs.

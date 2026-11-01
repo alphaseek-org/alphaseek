@@ -63,11 +63,7 @@ spec:
             - {name: mcp, containerPort: {{ $s.port }}}
           env:
             - {name: ALPHASEEK_MCP_PORT, value: {{ $s.port | quote }}}
-            - {name: ALPHASEEK_DEEP_IDLE_SECONDS, value: {{ $s.deepSearch.idleSeconds | quote }}}
-            - {name: ALPHASEEK_DEEP_MAX_MODELS, value: {{ $s.deepSearch.maxModels | quote }}}
-            - {name: ALPHASEEK_RETRIEVER, value: {{ $s.deepSearch.retriever | quote }}}
             - {name: ALPHASEEK_TRAINERS, value: {{ $s.rl.trainers | quote }}}
-            - {name: ALPHASEEK_CORPUS_COLUMN, value: {{ $s.deepSearch.corpusColumn | quote }}}
             {{- with $s.huggingface.namespace }}
             - {name: ALPHASEEK_HF_NAMESPACE, value: {{ . | quote }}}
             {{- end }}
@@ -79,12 +75,6 @@ spec:
             {{- if $s.huggingface.token }}
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: HF_TOKEN}}
-            {{- end }}
-            {{- with $s.deepSearch.model }}
-            - {name: ALPHASEEK_DEEP_SEARCH_MODEL, value: {{ . | quote }}}
-            {{- end }}
-            {{- with $s.deepSearch.corpusDataset }}
-            - {name: ALPHASEEK_CORPUS_DATASET, value: {{ . | quote }}}
             {{- end }}
             {{- with $.Values.flame.endpoint }}
             - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
