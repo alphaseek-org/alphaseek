@@ -30,7 +30,8 @@ Sourcing and analysis come from the a7k skill. If a tool is missing, continue wi
 - [ ] Work on the `top_x` names only. Take the universe from a ranked market-cap list, then fetch per-company data for those names; never scan every listed stock
 - [ ] Time one per-company call, multiply by `top_x` and the number of calls per name, and split the pull into batches that each finish within about 2 minutes
 - [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. Public sources that can work: Eastmoney's F10 financial summary (`datacenter.eastmoney.com`) for per-company financials, and `baostock` for prices and financials; the Eastmoney quote list (`push2`) is best-effort and may be blocked
-- [ ] Finish within about 40 minutes: about 15 for the screen and 25 for the verification below. If the inputs cover less than the a7k threshold by then, publish the shorter verified result and say what is missing
+- [ ] Take every time from the system clock, never from your own estimate: run `date -u +%FT%TZ` when you start and again just before you write the report, and state those two times. The report's start, end and duration must match them
+- [ ] Budget: about 40 minutes, about 15 for stage 1 and up to 25 for stage 2. It is a ceiling for stopping, not a target to stop early: stage 2 ends only when `list_size` names have passed verification, the shortlist is exhausted, or the clock reaches the ceiling. If it ends on the ceiling, say which names were not reached
 - [ ] Write reports under the absolute path `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable
 
 ## Universe
@@ -55,13 +56,14 @@ The ranking has two stages. The first is mechanical and cheap; the second is wha
 
 ### Stage 2: verify the shortlist (deep search, crawl, sandbox)
 
-- [ ] For each shortlisted name, ask deep search at least two focused questions with the company name, code and cutoff: what drove its latest results, and what could invalidate its position (regulatory action, ST or delisting risk, suspension, restatement, large disposals, guidance cuts). Cite the `sources` it returns
-- [ ] Open at least one cited source per name with `crawl` before using a claim from it. An answer with no source, or a source that does not say it, is not evidence: report the gap
-- [ ] For each name in the top `list_size`, check at least three scored inputs (for example net profit, operating cash flow, total equity) against the company's periodic report or exchange disclosure. If a figure differs by more than 5%, use the filed figure, recompute, and say so
-- [ ] Write the drivers, the strongest counter-evidence, and the invalidators of every ranked name from what stage 2 found, each with its evidence ID. Repeating the same sentence for several names, or restating a score as a driver, does not count
-- [ ] A name whose stage-2 evidence cannot be obtained is not ranked; the list may be shorter than `list_size`
+Walk down the shortlist in rank order. A name enters the final ranking only after it passes both checks below; the final list is the first `list_size` names that pass.
+
+- [ ] **Driver check.** Ask deep search two separate, focused questions with the company name, code and cutoff: what drove its latest results, and what could invalidate its position (regulatory action, ST or delisting risk, suspension, restatement, large disposals, guidance cuts). Do not merge them into one question. Open at least one cited source with `crawl` and confirm it says what you rely on. An answer with no source, or a source that does not say it, is not evidence
+- [ ] **Filing check.** Take at least three scored inputs (for example revenue, net profit, operating cash flow, total equity) from the company's own periodic report or an exchange disclosure, opened with `crawl` (cninfo's `static.cninfo.com.cn` PDFs are fetchable), and compare each with the stage-1 value. A re-pull from the data source stage 1 used is not a check. If a figure differs by more than 5%, use the filed figure, recompute the name's score, and rank again
+- [ ] A name that fails either check, or whose evidence cannot be obtained, is **not ranked**. List it under `### 未入榜` with the reason, and move on to the next shortlisted name. There is no option to keep an unverified name in the ranking with a note, and the list may be shorter than `list_size`
+- [ ] Write the drivers, the strongest counter-evidence, and the invalidators of every ranked name from what stage 2 found, each with its evidence ID. Repeating a sentence across names, restating a score as a driver, or using sector-wide risks as a name's counter-evidence does not count
 - [ ] Flag A-share constraints that affect accessibility: T+1, price limits, suspensions, lot size, foreign-access rules
 
 ## Output
 
-Use the a7k skill's report template. Title the ranking section `## A股优选排名` and state the cutoff, universe size, weights, and evidence IDs. Rankings are screen results, not recommendations: no target prices, allocations, suitability claims, or promised outcomes.
+Use the a7k skill's report template. Title the ranking section `## A股优选排名` and state the cutoff, universe size, weights, and evidence IDs. Add a `### 核验表` with one row per input checked for each ranked name (name, input, stage-1 value, filed value, difference, source URL) and a `### 未入榜` list of shortlisted names that failed verification, with reasons. Rankings are screen results, not recommendations: no target prices, allocations, suitability claims, or promised outcomes.
