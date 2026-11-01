@@ -48,9 +48,8 @@ mcp:
       retriever: corpus # corpus or web; web uses DuckDuckGo (executors need outbound network)
       idleSeconds: 900 # a warm worker releases its GPU after this long idle
       maxModels: 2 # warm search models; each holds a GPU
-    maxJobs: 1 # concurrent training jobs
-    trainers: 1 # GPU trainer replicas per training job (a gang)
-    rollouts: 1 # rollout executors per service instance, started up front; autoscaled from there
+    rl: # one training job runs at a time; its rollout executors start at one and Flame autoscales them
+      trainers: 4 # GPU trainer replicas of the training job (a gang)
     persistence:
       size: 5Gi
       storageClassName: ""

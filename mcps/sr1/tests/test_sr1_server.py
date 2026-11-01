@@ -208,9 +208,8 @@ class JobsTests(StateDirCase):
                 registry.start({"name": "x"})
 
     def test_name_defaults_to_the_configured_model(self):
-        factory = mock.Mock()
-        registry = self.jobs(factory=factory)
-        with mock.patch.dict(os.environ, {"ALPHASEEK_HF_MODEL": "a7k-sr1", "ALPHASEEK_MAX_JOBS": "5"}):
+        registry = self.jobs(factory=lambda *args, **options: mock.Mock(running=False))
+        with mock.patch.dict(os.environ, {"ALPHASEEK_HF_MODEL": "a7k-sr1"}):
             self.assertEqual(registry.start({})["repo"], "acme/a7k-sr1")
             self.assertEqual(registry.start({"name": "other"})["repo"], "acme/other")
 
