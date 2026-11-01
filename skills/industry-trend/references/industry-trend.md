@@ -58,6 +58,26 @@ What governments allow, require, fund and restrict. Source: official gazettes an
 
 Finding form: country, instrument and status, layer, supports or restricts, and the date it takes effect.
 
+## Concepts and practices over time
+
+The four streams are read together as a history, not a snapshot: how each concept moved from an idea to a practice during the window.
+
+- [ ] List the 6 to 10 concepts or practices that mattered (for example chain-of-thought reasoning models, agents and tool use, mixture-of-experts and efficient inference, small and on-device models, open-weight releases, AI coding assistants, robotics foundation models, test-time compute, data-centre power build-out)
+- [ ] For each, record the date and evidence ID of every stage it reached, or `not reached`: `idea` (first papers in the window), `demo` (a company release or model card shows it), `product` (a priced product, API or deployment uses it), `capital` (deals or capacity commitments follow it), `policy` (a measure names or targets it)
+- [ ] Mark each concept `emerging`, `accelerating`, `mature`, `fading` or `stalled` by comparing its quarters (paper share, release count, deal count), and say which stage is the bottleneck
+- [ ] Note the links between concepts that the evidence supports (for example reasoning models raised inference demand, which raised power and chip orders). Draw a link only if a source states it or two dated items show the order; otherwise leave it out
+
+## Diagrams
+
+Draw the last 12 months as diagrams in the report, as fenced `mermaid` blocks, each built only from ledger data and followed by the table it was drawn from, so it still reads if it is not rendered. Label every axis with the unit and the quarters, and cite evidence IDs in the caption.
+
+- [ ] **Timeline** (`timeline`): the quarters of the window across, and under each the dated events that mattered, grouped by stream (a paper theme that surged, a model or product release, a large deal, a policy measure)
+- [ ] **Concept lifecycle** (`gantt` or a table of stages): one row per concept from the section above, with the quarter each stage was reached
+- [ ] **Theme share** (`xychart-beta`, lines): share of sampled papers per theme per quarter, for the five themes that changed most
+- [ ] **Capital by layer** (`xychart-beta`, bars): deal count or amount per quarter per layer
+- [ ] **Concept map** (`flowchart LR`): concepts as nodes, supported links as arrows, nodes grouped by layer, each arrow carrying the evidence ID of the sources that justify it
+- [ ] Do not draw a point you have no number for; leave the gap and name it in the data gaps
+
 ## Synthesis
 
 - [ ] Put the findings of the four streams in one table per layer: the layers down the side, the streams across, each cell a one-line finding with its evidence ID, or `none found`
@@ -85,6 +105,15 @@ Body text at most 10,000 Unicode code points, excluding citations and evidence.
 ### 并购、投资与初创企业
 ### 各国政策
 ### 美国与中国对比
+### 过去12个月的时间线
+```mermaid
+<timeline>
+```
+### 概念与实践的演进
+| 概念/实践 | 想法 | 演示 | 产品 | 资本 | 政策 | 状态 | 瓶颈 |
+```mermaid
+<概念生命周期、主题占比、资本分层、概念关系图>
+```
 ### 趋势判断与置信度
 | 层 | 论文 | 公司动态 | 资本 | 政策 | 方向 | 变化幅度与期间 | 最强反证 |
 ### 情景与失效条件

@@ -29,7 +29,7 @@ Open each file with the host skill-reference tool:
 
 Fetch every external fact through research-and-sourcing.md. Do not collect data outside that layer.
 
-1. **Collect and analyze** — run industry-trend.md. Declare the window, regions, and layers first, work the four streams in order (papers, companies, capital, policy), then call each layer's trend from the streams together.
+1. **Collect and analyze** — run industry-trend.md. Declare the window, regions, and layers first, work the four streams in order (papers, companies, capital, policy), trace each concept from idea to practice, draw the last 12 months as diagrams, then call each layer's trend from the streams together.
 
 ## Persist
 
