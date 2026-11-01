@@ -16,7 +16,7 @@ Each skill supplies one input. Run its procedure on the narrow scope given in th
 |---|---|---|
 | 1 | `china-macro` | The state of China's economy and policy as it bears on A-share AI equities: growth, prices, money and credit, policy direction |
 | 1 | `usa-macro` | US rates, the dollar, and growth as they bear on global liquidity and AI spending |
-| 1 | `industry-trend` | The direction of each AI layer (compute and chips, capex, power, models, price, adoption, policy) in the US and China |
+| 1 | `industry-trend` | How each AI layer moved over the last 12 months in the US and China, from papers, company news, deals and policy |
 | 1 | `usa-top-company` | What the leading US AI companies disclose that reads through to Chinese suppliers: capex guidance, demand, supply-chain dependence |
 | 2 | `china-top-company` | The A-share AI universe, the screen, and the verified ranking |
 | 3 | `enterprise-analysis` | A profile of each finalist: business, moat, financials, valuation context, governance, risks |
@@ -41,21 +41,26 @@ Sourcing and analysis come from the skills above. If a tool is missing, continue
 
 ## Budget and sources
 
-- [ ] Work on the `top_x` names only. Take the universe from a ranked market-cap list, then fetch per-company data for those names; never scan every listed stock
+- [ ] Work on the `top_x` names only. Take the universe from the candidate pool under AI exposure below, then fetch per-company data for those names; never loop over every listed stock
 - [ ] Time one per-company call, multiply by `top_x` and the number of calls per name, and split the pull into batches that each finish within about 2 minutes
-- [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. Public sources that can work: Eastmoney's F10 financial summary (`datacenter.eastmoney.com`) for per-company financials, and `baostock` for prices and financials; the Eastmoney quote list (`push2`) is best-effort and may be blocked
+- [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. Public sources that work from the cluster: `baostock` for the stock list, industries, prices and financials, and Eastmoney's F10 financial summary (`datacenter.eastmoney.com`) for per-company financials. Do not use the Eastmoney quote list (`push2`): it returns 502 from the cluster
 - [ ] Take every time from the system clock, never from your own estimate: run `date -u +%FT%TZ` when you start and again just before you write the report, and state those two times. The report's start, end and duration must match them
 - [ ] Budget: about 80 minutes in all, as a ceiling for stopping, not a target. Plan about 20 for phase 1, 30 for phase 2 (15 for the screen, 15 or more for verification), 15 for phase 3 and 10 for phase 4. A phase ends when its output exists or its share is spent; say in the report which phases were cut short and what is missing. The job is killed at 90 minutes
 - [ ] Write reports under the absolute path `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable
 
 ## Phase 1: context
 
-Run the four context skills in this order, each on the scope below, and stop each when its packet is complete. Their own report files are not written in this intent; only the final report is persisted, and it cites their evidence IDs.
+Run the four context skills in this order, each on the scope below, and stop each when its packet is complete. Their own report files are not written in this intent; only the final report is persisted, and it cites their evidence IDs. Phase 1 is not optional and a quote from a company report is not a substitute for a skill: the packets below feed the decision.
 
 - [ ] **china-macro.** As of the cutoff: growth and demand, prices, money and credit, and policy direction. Hand over 5 to 8 indicators, each with value, reference period, release date and basis, and one sentence on what it means for A-share AI equities
 - [ ] **usa-macro.** As of the cutoff: policy rate and its guidance, Treasury yields, the dollar, and growth. Hand over 4 to 6 indicators in the same form, and one sentence on what they mean for global AI spending and for A-shares
 - [ ] **industry-trend.** For the last 12 months, in the US and China, from papers, company news, deals and policy: one direction (`rising`, `flat`, `falling`, `unclear`) per AI layer (energy and power, hardware, software and platforms, models, applications), with the size of the change, the strongest evidence against, and the largest policy headwind (for example export controls)
 - [ ] **usa-top-company.** For about five leading US AI companies spread across the layers: capex guidance, demand and backlog statements, and named supplier or customer dependence, from their latest filings. This is a read-through to Chinese suppliers, not a US ranking and not a US pick
+- [ ] **Packet gate.** A packet is complete only when it meets its minimum, with every fact opened from its source (`crawl`, or a sandbox call to the named API) and dated:
+  - china-macro: at least 5 indicators; usa-macro: at least 4
+  - industry-trend: all four streams were worked (arXiv papers, major companies' news and blogs, deals and startups, government policy), at least three of them have dated findings, and each of the five layers has a direction or `unclear` with the reason
+  - usa-top-company: at least 5 companies, each with a capex or demand statement and a dependence statement taken from its latest filing (SEC EDGAR) or earnings release
+  - A packet that falls short after three attempts is `failed`; list it with the reason and what was tried. Do not start phase 2 until each packet is complete or failed. If less than 12 minutes of the phase have passed and a packet is short, keep working on it
 - [ ] End the phase with a **context verdict**, labelled as judgment: whether the market backdrop is supportive, neutral or adverse for A-share AI equities, and which layers it favours and which it disfavours, each reason tied to evidence IDs. This verdict is used in phase 4 only. It does not change the screen
 
 ## Phase 2: candidates
@@ -80,7 +85,10 @@ The AI industry here is the companies whose disclosed operations materially serv
 | Models | foundation and domain models developed or operated by the issuer |
 | Applications | products whose revenue comes from AI-based features or services |
 
-- [ ] Build the candidate pool from a wide market-cap list (the top 300 or more) by industry classification and main products, then keep the `top_x` largest candidates by total market capitalization. This is only a candidate pool: exposure is confirmed in stage 2
+- [ ] Build the candidate pool and the universe in the Flame sandbox with `baostock`, which works from the cluster. A hand-picked list of well-known names is not a universe
+  - Industries: list the codes with `bs.query_all_stock(day=<cutoff>)` (about a minute; keep SSE and SZSE A-share codes, not indices, not ST), then get each code's CSRC industry with `bs.query_stock_industry(code=...)` (about 0.2 s per call; do not call it without a code, it hangs). Run the lookups as concurrent batches of at most 500 codes with `run_codes`, each logging in on its own. Keep the industries that can serve AI: 计算机、通信和其他电子设备制造业, 软件和信息技术服务业, 互联网和相关服务, 电气机械和器材制造业, 专用设备制造业, 通用设备制造业, 电力、热力生产和供应业. Add an industry when a layer needs it
+  - Market cap: for each pool name, in batches of at most 100 names per sandbox call, take the close on the cutoff session (`query_history_k_data_plus` with fields `date,close,peTTM,pbMRQ,amount,turn`) and `totalShare` from the latest `query_profit_data`; market cap is close times `totalShare`. In every `while rs.next()` loop call `rs.get_row_data()`, or the loop never ends. Write each batch to a file under `/tmp` so later calls reuse it. A name with no value is dropped and counted as a gap
+  - Keep the `top_x` largest by total market capitalization. If you end with fewer, say how many and why. This is only a candidate pool: exposure is confirmed in stage 2
 - [ ] Exposure is shown by the company's own disclosure: a revenue line, product, order or customer that serves AI, in a periodic report or exchange announcement. Concept-index membership, a theme label and news mentions do not count
 
 ## Screen and rank
@@ -102,7 +110,7 @@ The ranking has two stages. The first is mechanical and cheap; the second is wha
 Walk down the shortlist in rank order. A name enters the final ranking only after it passes all three checks below; the final list is the first `list_size` names that pass.
 
 - [ ] **Driver check.** Ask deep search two separate, focused questions with the company name, code and cutoff: what drove its latest results, and what could invalidate its position (regulatory action, ST or delisting risk, suspension, restatement, large disposals, guidance cuts). Do not merge them into one question. Open at least one cited source with `crawl` and confirm it says what you rely on. An answer with no source, or a source that does not say it, is not evidence
-- [ ] **Filing check.** Take at least three scored inputs (for example revenue, net profit, operating cash flow, total equity) from the company's own periodic report or an exchange disclosure, opened with `crawl` (cninfo's `static.cninfo.com.cn` PDFs are fetchable), and compare each with the stage-1 value. A re-pull from the data source stage 1 used is not a check. If a figure differs by more than 5%, use the filed figure, recompute the name's score, and rank again
+- [ ] **Filing check.** Take at least three scored inputs (for example revenue, net profit, operating cash flow, total equity) from the company's own periodic report or an exchange disclosure, opened with `crawl` (cninfo's `static.cninfo.com.cn` PDFs are fetchable), and compare each with the stage-1 value for the same period. If the filing is for another period (a half-year report against a Q3 vintage), get the matching report; a comparison across periods is not a check, and `not recomputed` is not an allowed result. A re-pull from the data source stage 1 used is not a check. If a figure differs by more than 5%, use the filed figure, recompute the name's score, and rank again
 - [ ] **Exposure check.** State the name's AI layer and the disclosed evidence for it (revenue line, product, order or customer) from the company's own report or announcement, opened with `crawl`. A name with no disclosed AI exposure, or only a concept label, is not in the industry and is not ranked
 - [ ] A name that fails any check, or whose evidence cannot be obtained, is **not ranked**. List it under `### 未入榜` with the reason, and move on to the next shortlisted name. There is no option to keep an unverified name in the ranking with a note, and the list may be shorter than `list_size`
 - [ ] Write the drivers, the strongest counter-evidence, and the invalidators of every ranked name from what stage 2 found, each with its evidence ID. Repeating a sentence across names, restating a score as a driver, or using sector-wide risks as a name's counter-evidence does not count
@@ -123,7 +131,7 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 |---|---|---|
 | Fundamental quality and growth | 30% | The finalist's quality and growth percentiles from the phase 2 screen, adjusted only for figures corrected in verification |
 | Valuation attractiveness | 25% | Lower-is-better percentile of P/E and P/B among the finalists, plus the finalist's position in its own history, averaged |
-| Industry and macro alignment | 20% | 25 points for each yes: its AI layer is favoured in the context verdict; the layer's industry trend is `rising`; the US read-through supports its layer; the macro backdrop is not adverse |
+| Industry and macro alignment | 20% | 25 points for each yes: its AI layer is favoured in the context verdict; the layer's industry trend is `rising`; the US read-through supports its layer; the macro backdrop is not adverse. A yes needs a complete packet behind it: a failed or missing packet counts as no |
 | Verification and evidence | 10% | The share of its driver, filing and exposure checks that passed, with the strength of its sources |
 | Risk | 15% | 25 points for each no: leverage or liquidity stress; customer or supplier concentration; regulatory, export-control or governance exposure; a material invalidator from phase 2 or 3 |
 
@@ -131,6 +139,16 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 - [ ] The report states the runner-ups in score order, and for every finalist the component scores, so the reader can see why the pick won
 - [ ] State the conditions that would change the pick: evidence that would lower its score below the runner-up (an earnings miss, a valuation percentile rise, a policy change) and what to watch. Do not give a target price, a position size, an allocation, or a claim that it suits any particular person
 - [ ] If the phase 1 verdict could not be established, or the top finalist's evidence is thin, say so in the conclusion and lower the stated confidence; do not hide it in the body
+
+## Completion check
+
+Before writing the report, run `date -u +%FT%TZ` and check each item. If an item is incomplete and less than 50 minutes have passed, go back and finish it; do not stop early with budget left. If time is up, write the report anyway with the open items under `### 方法与数据缺口` and the confidence lowered.
+
+- [ ] All four phase 1 packets are complete, or failed with a stated reason
+- [ ] The universe is the `top_x` names built in the sandbox, or a stated, explained shortfall
+- [ ] Every name in the final ranking passed all three stage 2 checks, and each finalist has at least three filing rows in the verification table with a recomputed difference
+- [ ] Each finalist has a profile and the decision table has every component for every finalist
+- [ ] The report's start, end and duration match the two `date -u` readings
 
 ## Output
 
