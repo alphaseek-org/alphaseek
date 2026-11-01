@@ -8,4 +8,4 @@ Intents run on top of the standalone skills in [`skills/`](../skills): they tell
 
 | Intent | Goal |
 |---|---|
-| [a-share](a-share/intent.md) | Find and rank the strongest China A-share stocks |
+| [a-share](a-share/intent.md) | Find and rank the strongest China A-share stocks in the AI industry |

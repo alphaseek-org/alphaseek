@@ -11,7 +11,7 @@ AlphaSeek turns research questions into scheduled, source-cited analyses. An AI 
 | Layer | What it is | Where |
 |---|---|---|
 | Research agent and skills | Hermes running standalone Agent Skills, each a reusable research method. The first, `a7k`, does source-cited, point-in-time analysis of companies, products, and peer groups, with reproducible non-advisory rankings | [`skills/`](skills/a7k/SKILL.md) |
-| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as a Kubernetes CronJob. First intent: `a-share`, which finds and ranks the strongest China A-share stocks | [`intents/`](intents/README.md) |
+| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as a Kubernetes CronJob. First intent: `a-share`, which finds and ranks the strongest China A-share stocks in the AI industry | [`intents/`](intents/README.md) |
 | Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
 | MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, warm models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a warm model | [`mcps/`](mcps/README.md) |
 | Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronJobs and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
