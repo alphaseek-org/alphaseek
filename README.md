@@ -14,7 +14,7 @@ AlphaSeek turns research questions into scheduled, source-cited analyses. An AI 
 | Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as a Kubernetes CronJob. First intent: `a-share`, which finds and ranks the strongest China A-share stocks | [`intents/`](intents/README.md) |
 | Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
 | MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, warm models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a warm model | [`mcps/`](mcps/README.md) |
-| Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and two Helm charts: one for the intent CronJobs, one for the MCP servers | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
+| Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronJobs and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
 
 The skills, the tools, and the MCP servers do not know about intents. An intent only names the skills and tools it needs (`skills: [a7k]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
 
@@ -25,24 +25,17 @@ You need a Kubernetes cluster with Flame installed ([Flame installation guide](h
 ```sh
 kubectl create namespace alphaseek
 
-# One token shared by Hermes and the MCP servers. The charts create the Secrets from these values;
-# keep real values out of git.
-TOKEN="$(openssl rand -hex 32)"
-
-# The MCP servers: dedicated, long-lived deployments that talk to Flame
-helm upgrade --install mcps helm/mcps -n alphaseek --set image.tag=TAG \
-  --set servers.sr1.huggingface.namespace=NAMESPACE --set-file flame.config=flame.yaml \
-  --set tokens.mcp="$TOKEN" --set servers.sr1.huggingface.token=...
-
-# The research intents: one scheduled CronJob each
+# The intent CronJobs and the MCP servers they use, in one release. The chart generates the token the
+# servers and Hermes share. Keep real values out of git: pass them with `--set` or an uncommitted values file.
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \
-  --set model.name=MODEL --set model.baseUrl=https://HOST/v1 \
-  --set model.apiKey=... --set tokens.mcp="$TOKEN"
+  --set model.name=MODEL --set model.baseUrl=https://HOST/v1 --set model.apiKey=... \
+  --set mcp.sr1.huggingface.namespace=NAMESPACE --set mcp.sr1.huggingface.model=a7k-sr1 \
+  --set mcp.sr1.huggingface.token=... --set-file flame.config=flame.yaml
 
 kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # run now
 ```
 
-Enable or schedule intents under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). The [Hermes chart README](helm/alphaseek/README.md) and the [MCP chart README](helm/mcps/README.md) cover the images, secrets, the Flame client config, and operations.
+Enable or schedule intents under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). The [chart README](helm/alphaseek/README.md) covers the images, secrets, the MCP servers, the Flame client config, and operations.
 
 ## Status
 
@@ -94,7 +87,7 @@ Copy any reviewed `skills/<skill-name>/` directory into that host's skill direct
 | `mcps/` | MCP servers (`sr1`, `crawler`) |
 | `images/` | The image builds: `Dockerfile.hermes` and `Dockerfile.mcps`, each with its own `.dockerignore` |
 | `scripts/` | `run-intent.sh`, the intent runner baked into the Hermes image, and its tests |
-| `helm/alphaseek/`, `helm/mcps/` | The Helm charts: intent CronJobs, and the MCP servers |
+| `helm/alphaseek/` | The Helm chart: intent CronJobs and the MCP servers |
 | `docs/` | The architecture diagram |
 | `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/`, `scripts/` and `mcps/`, then builds the two images |
 

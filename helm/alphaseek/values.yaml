@@ -1,40 +1,78 @@
-# Built from images/Dockerfile.hermes (workflow: ci.yaml): Hermes + skills + intents + tools + flamepy.
+# Two images built by the workflow ci.yaml from the same commit, so they share one tag:
+# hermes (images/Dockerfile.hermes: Hermes + skills + intents + tools + flamepy) runs the intents;
+# mcps (images/Dockerfile.mcps) holds every MCP server and each Deployment picks its server with a command.
 image:
-  repository: docker.io/xflops/a7k-hermes
+  hermes: docker.io/xflops/a7k-hermes
+  mcps: docker.io/xflops/a7k-mcps
   tag: latest # pin a tag or digest in production
   pullPolicy: IfNotPresent
 
 # The model endpoint. name and baseUrl are rendered into the Hermes config; apiKey never is: it goes into
-# the Secret <release>-tokens and reaches the runs as ALPHASEEK_LLM_API_KEY.
+# the Secret <release>-tokens and reaches the runs as ALPHASEEK_LLM_API_KEY. Keep real values out of git:
+# pass them with `--set` or a values file that is not committed.
 model:
   name: replace-me
   baseUrl: https://llm.example.com/v1
   apiKey: "" # required
 
-# Flame cluster for the sandbox and session tools; empty leaves flamepy's own defaults.
+# The Flame cluster, for the Hermes sandbox and session tools and for the MCP servers.
 flame:
   endpoint: ""
   cacheEndpoint: ""
   sandboxImage: python:3.12-slim # image of sandbox and session workers
   maxInstances: 0 # parallel workers for run_codes; 0 = Flame default
+  # The MCP servers embed flamepy.app, which reads ~/.flame/flame.yaml; package storage can only be set
+  # there. Put the whole client config here (current-context, cluster, cache, package, tls) and the chart
+  # mounts it into them. TLS files and tokens must come from the image or a volume.
+  config: ""
 
-# MCP servers from the helm/mcps chart, reached over Streamable HTTP. ALPHASEEK_MCP_TOKEN must be in
-# the Secret below and equal the token in the mcps chart's Secret.
+# The MCP servers, long-lived and reached by Hermes over Streamable HTTP at http://<release>-<server>.<namespace>.svc:<port>/mcp.
+# The chart points Hermes at every enabled server. One Deployment and Service per server, and a PVC for sr1.
 mcp:
+  # Bearer token of the servers and of Hermes. Empty: the chart generates one on the first install and keeps
+  # it on upgrades (read from the Secret). Set it to choose your own or to rotate it.
+  token: ""
+
   sr1:
     enabled: true
-    url: http://mcps-sr1.alphaseek.svc:8080/mcp # <mcps release>-sr1.<namespace>.svc
-    toolTimeout: 1900 # seconds; search may wait for a cold model load
+    port: 8080
+    toolTimeout: 1900 # seconds; Hermes waits this long for a call, as search may wait for a cold model load
+    huggingface:
+      namespace: "" # published models go to <namespace>/<name>
+      model: "" # default <name> for train; search uses <namespace>/<name> when deepSearch.model is empty
+      token: "" # write access to the namespace; also lets the executors load private models
+    deepSearch:
+      model: "" # default model, e.g. <namespace>/<name>
+      corpusDataset: "" # Hugging Face dataset id searched by search
+      corpusColumn: text
+      retriever: corpus # corpus or web; web uses DuckDuckGo (executors need outbound network)
+      idleSeconds: 900 # a warm worker releases its GPU after this long idle
+      maxModels: 2 # warm search models; each holds a GPU
+    maxJobs: 1 # concurrent training jobs
+    trainers: 1 # GPU trainer replicas per training job (a gang)
+    rollouts: 1 # rollout executors per service instance, started up front; autoscaled from there
+    persistence:
+      size: 5Gi
+      storageClassName: ""
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {cpu: "2", memory: 4Gi}
+
   crawler:
     enabled: true
-    url: http://mcps-crawler.alphaseek.svc:8080/mcp
+    port: 8080
     toolTimeout: 300 # seconds; crawl waits for the slowest page
+    maxUrls: 20 # URLs per crawl call
+    maxInflight: 32 # pages fetched at once across calls
+    timeoutSeconds: 120 # per page
+    warmup: 1 # crawler executors up front; Flame autoscales from there
+    executorResources: "cpu=1,mem=1g"
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
 
-# Tokens reach the runs as environment variables from the Secret <release>-tokens, which the chart
-# creates (with model.apiKey). Keep real values out of git: pass them with `--set` or a values file that
-# is not committed.
-tokens:
-  mcp: "" # required; same value as tokens.mcp of the mcps chart
+# Only pods carrying this label may connect to the MCP servers; the Hermes CronJobs carry it.
+clientLabel: alphaseek.org/mcp-client
 
 persistence:
   size: 5Gi
