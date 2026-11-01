@@ -39,7 +39,7 @@ Training and warm models live in the long-lived server, so a one-shot CronJob po
 `mcp.sr1.huggingface.token` publishes the trained models to `mcp.sr1.huggingface.namespace` and needs write access to it; it is also passed to the Flame executors as a constructor argument of the sr1 service so they can load private models. `mcp.sr1.huggingface.model` is the model's name: `train` without a `name` publishes `<namespace>/<model>`, and `search` answers with that model. `search` always searches the web (DuckDuckGo).
 
 ```sh
-helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set image.tag=TAG \
+helm upgrade --install alphaseek helm/alphaseek -n alphaseek-system --set image.tag=TAG \
   --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
   --set intents.a-share.model.apiKey=... \
   --set mcp.sr1.huggingface.namespace=NAMESPACE --set mcp.sr1.huggingface.model=a7k-sr1 \
@@ -92,11 +92,11 @@ The cluster also needs an image pull secret if the registry is private.
 ## Deploy
 
 ```sh
-kubectl create namespace alphaseek
-helm upgrade --install alphaseek helm/alphaseek -n alphaseek \
+kubectl create namespace alphaseek-system
+helm upgrade --install alphaseek helm/alphaseek -n alphaseek-system \
   --set image.tag=TAG --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
   --set intents.a-share.model.apiKey=...
-kubectl -n alphaseek create job --from=cronjob/alphaseek-a-share a-share-manual   # test run
+kubectl -n alphaseek-system create job --from=cronjob/alphaseek-a-share a-share-manual   # test run
 ```
 
 Reports land on the intent's PVC (`<release>-<intent>-data`, sized by `intents.<intent>.storage`) as `/opt/data/reports/<intent>/YYYY-MM-DD/report-YYYYMMDD-HHMMSSZ-<pod>.md`. The name carries the UTC date, the time, and the pod, and a file is never overwritten (a clash in the same second gets `-2`, `-3`, ...), so runs of an intent can share the volume. The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.

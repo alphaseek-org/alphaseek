@@ -10,7 +10,8 @@ Find and rank the strongest China A-share stocks. Output is a reproducible, sour
 
 ## Tools
 
-- [flame](../../tools/flame.md), optional, to run analysis code remotely
+- [mcp](../../tools/mcp.md): research the web with deep search (`mcp__sr1__search`) and read pages with `mcp__crawler__crawl`; Hermes's own web search is not available
+- [flame](../../tools/flame.md): run every data pull and calculation in the Flame sandbox (`run_code`, `run_codes`) rather than the local terminal, which has no Python packages
 
 Sourcing and analysis come from the a7k skill. If a tool is missing, continue without it and report the gap.
 
