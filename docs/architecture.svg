@@ -22,7 +22,7 @@
   <text x="226" y="86" font-size="16" font-weight="700" fill="#0A1830">Hermes agent</text>
   <rect x="226" y="100" width="240" height="56" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
   <text x="346.0" y="124.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Skills</text>
-  <text x="346.0" y="142.0" text-anchor="middle" font-size="12.5" fill="#51617E">a7k, and more to come</text>
+  <text x="346.0" y="142.0" text-anchor="middle" font-size="12.5" fill="#51617E">trend, macro, top AI, enterprise</text>
   <rect x="226" y="170" width="240" height="56" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
   <text x="346.0" y="194.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Intent</text>
   <text x="346.0" y="212.0" text-anchor="middle" font-size="12.5" fill="#51617E">intents/&lt;name&gt;/intent.md</text>

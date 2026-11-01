@@ -14,7 +14,6 @@ Add concise macro or industry context only when it changes demand, costs, financ
 - [ ] Product/brand comparison → one common category, geography, period, unit, and method; compare like units
 - [ ] Ecosystem or supply-chain map when requested
 - [ ] Screen or rank only when requested
-- [ ] Optional China A-share AI vendor ranking only when requested
 - [ ] Keep public and private scoring cohorts separate unless inputs are genuinely comparable under one declared schema
 
 Cover the output-template sections. Do not publish a generic score for a single-company analysis.
@@ -99,29 +98,9 @@ Evidence quality does not change eligibility or coverage:
 - [ ] Publish every input tier or user-evidence label and strength
 - [ ] If no non-evidence input is eligible, or a default is inapplicable, mark that component unavailable or declare a replacement before collection
 
-## Optional China A-share AI vendor mode
-
-Use only when requested.
-
-- [ ] Limit eligibility to a verified RMB-denominated A-share class on SSE, SZSE, or BSE at the cutoff (venue alone is not enough)
-- [ ] For multiple listings, pick and identify one eligible A-share for market inputs; count the entity once; use consolidated financials only when their scope is declared
-- [ ] Classify material disclosed exposure across energy, hardware, software, models, and applications; reject theme-only labels
-- [ ] Publish up to 10 core vendors per layer and up to three per requested value, high-growth, or emerging view; shorter verified lists are correct
-- [ ] Treat listing recency as eligibility, not a positive score
-- [ ] Apply the coverage formula above
-
-| Preset | Weights |
-| --- | --- |
-| Core | business exposure 25%, moat 20%, financial resilience 20%, disclosed growth 15%, supply-chain importance 15%, evidence quality 5% |
-| Value | peer-relative valuation 35%, cash generation 25%, balance-sheet resilience 20%, core score 20% |
-| High-growth | comparable revenue CAGR 40%, profit/cash-flow trend 25%, AI-exposure growth 20%, core score 15% |
-| Emerging | AI-exposure growth 30%, differentiated capability 30%, commercialization evidence 25%, evidence quality 15% |
-
-Title the section `## 中国A股AI供应商排名（可选模式）`. `value`, `growth`, and `emerging` are screen labels, not recommendations.
-
 ## Output contract
 
-Body text at most 8,000 Unicode code points, or 12,000 for China A-share AI mode, excluding citations and evidence. Descriptive research only: do not invent exposure, metric, score, or citation; do not direct investment actions, give target prices or personalized allocations, make suitability claims, or promise outcomes.
+Body text at most 8,000 Unicode code points, excluding citations and evidence. Descriptive research only: do not invent exposure, metric, score, or citation; do not direct investment actions, give target prices or personalized allocations, make suitability claims, or promise outcomes.
 
 ```markdown
 ## 企业分析：<法律实体、产品、品牌或同业组>

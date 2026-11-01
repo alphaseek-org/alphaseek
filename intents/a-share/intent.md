@@ -1,10 +1,10 @@
 ---
-skills: [a7k]
+skills: [china-top-company]
 ---
 
 # Intent: a-share
 
-Runs on the a7k skill, which supplies sourcing, evidence rules, and the report template. This file adds only the A-share scope.
+Runs on the china-top-company skill, which supplies sourcing, evidence rules, the AI layers, the ranking formulas, and the report template. This file adds only the A-share scope.
 
 Find and rank the strongest China A-share stocks in the AI industry. Output is a reproducible, source-cited screen, not investment advice.
 
@@ -13,7 +13,7 @@ Find and rank the strongest China A-share stocks in the AI industry. Output is a
 - [mcp](../../tools/mcp.md): research the web with deep search (`mcp__sr1__search`) and read pages with `mcp__crawler__crawl`; Hermes's own web search is not available
 - [flame](../../tools/flame.md): run every data pull and calculation in the Flame sandbox (`run_code`, `run_codes`) rather than the local terminal, which has no Python packages. Keep each call short: it has a hard 420 s ceiling and the work continues after it
 
-Sourcing and analysis come from the a7k skill. If a tool is missing, continue without it and report the gap.
+Sourcing and analysis come from the china-top-company skill. If a tool is missing, continue without it and report the gap.
 
 ## Parameters
 
@@ -61,9 +61,9 @@ The ranking has two stages. The first is mechanical and cheap; the second is wha
 
 ### Stage 1: screen (Flame sandbox)
 
-- [ ] Run the a7k skill: its market stage supplies identity, financial vintages, and prices for each universe member
+- [ ] Run the china-top-company skill: its market stage supplies identity, financial vintages, and prices for each universe member
 - [ ] Use one financial vintage for every name: the latest period that at least 70% of the universe had published by the cutoff, stated in the report. Do not mix annual and quarterly figures
-- [ ] Score each name on quality (ROE, net margin, gross margin, operating cash flow to net profit, leverage), growth (net profit and equity growth), valuation (P/E, P/B), and liquidity (turnover, traded value), as percentile averages with the a7k formulas
+- [ ] Score each name on quality (ROE, net margin, gross margin, operating cash flow to net profit, leverage), growth (net profit and equity growth), valuation (P/E, P/B), and liquidity (turnover, traded value), as percentile averages with the china-top-company formulas
 - [ ] The weights are fixed by this intent and must not be changed: quality 40%, growth 25%, valuation 20%, liquidity 15%
 - [ ] Banks, insurers and brokers have a different balance-sheet and cash-flow meaning: take their percentiles within the financials only, and everyone else's within the non-financials
 - [ ] Rank deterministically (ties by average rank, then by security code) and keep the top `2 x list_size` names as the shortlist
@@ -82,4 +82,4 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 
 ## Output
 
-Use the a7k skill's report template. Title the ranking section `## A股优选排名` and state the cutoff, theme, universe size, weights, and evidence IDs. Give each ranked name its AI layer, and say how the ranked names spread across the layers. Add a `### 核验表` with one row per input checked for each ranked name (name, input, stage-1 value, filed value, difference, source URL) and a `### 未入榜` list of shortlisted names that failed verification, with reasons. Rankings are screen results, not recommendations: no target prices, allocations, suitability claims, or promised outcomes.
+Use the china-top-company skill's report template. Title the ranking section `## A股优选排名` and state the cutoff, theme, universe size, weights, and evidence IDs. Give each ranked name its AI layer, and say how the ranked names spread across the layers. Add a `### 核验表` with one row per input checked for each ranked name (name, input, stage-1 value, filed value, difference, source URL) and a `### 未入榜` list of shortlisted names that failed verification, with reasons. Rankings are screen results, not recommendations: no target prices, allocations, suitability claims, or promised outcomes.
