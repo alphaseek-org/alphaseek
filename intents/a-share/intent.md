@@ -11,7 +11,7 @@ Find and rank the strongest China A-share stocks. Output is a reproducible, sour
 ## Tools
 
 - [mcp](../../tools/mcp.md): research the web with deep search (`mcp__sr1__search`) and read pages with `mcp__crawler__crawl`; Hermes's own web search is not available
-- [flame](../../tools/flame.md): run every data pull and calculation in the Flame sandbox (`run_code`, `run_codes`) rather than the local terminal, which has no Python packages
+- [flame](../../tools/flame.md): run every data pull and calculation in the Flame sandbox (`run_code`, `run_codes`) rather than the local terminal, which has no Python packages. Keep each call short: it has a hard 420 s ceiling and the work continues after it
 
 Sourcing and analysis come from the a7k skill. If a tool is missing, continue without it and report the gap.
 
@@ -24,6 +24,14 @@ Sourcing and analysis come from the a7k skill. If a tool is missing, continue wi
 | `theme` | none | Optional, e.g. AI, semiconductors; verify exposure from operating disclosures |
 | `horizon` | 12 months | Used only to label the screen |
 | `list_size` | 10 | Maximum ranked names; a shorter verified list is correct |
+
+## Budget and sources
+
+- [ ] Work on the `top_x` names only. Take the universe from a ranked market-cap list, then fetch per-company data for those names; never scan every listed stock
+- [ ] Time one per-company call, multiply by `top_x` and the number of calls per name, and split the pull into batches that each finish within about 2 minutes
+- [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. Public sources that can work: Eastmoney's F10 financial summary (`datacenter.eastmoney.com`) for per-company financials, and `baostock` for prices and financials; the Eastmoney quote list (`push2`) is best-effort and may be blocked
+- [ ] Finish within about 25 minutes. If quality and growth inputs cover less than the a7k threshold by then, publish the shorter verified result and say what is missing
+- [ ] Write reports under the absolute path `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable
 
 ## Universe
 
