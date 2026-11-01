@@ -38,11 +38,11 @@ The model also gets `train`, `search`, `status` and `stop` from the sr1 MCP serv
 | `ALPHASEEK_LLM_API_KEY` | Model endpoint key |
 | `ALPHASEEK_MCP_TOKEN` | Bearer token for the MCP servers (same value as in the `helm/mcps` Secret) |
 
-They are set as `tokens.llm` and `tokens.mcp`. The chart creates the Secret `<release>-tokens` from them. They reach the container as environment variables and never go into the Hermes config or ConfigMaps. The non-secret endpoint is `model.name` / `model.baseUrl`.
+They are set as `model.apiKey` and `tokens.mcp`. The chart creates the Secret `<release>-tokens` from them. They reach the container as environment variables and never go into the Hermes config or ConfigMaps. The non-secret endpoint is `model.name` / `model.baseUrl`.
 
 ```sh
 kubectl create namespace alphaseek
-helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set tokens.llm=... --set tokens.mcp="$TOKEN"
+helm upgrade --install alphaseek helm/alphaseek -n alphaseek --set model.apiKey=... --set tokens.mcp="$TOKEN"
 ```
 
 Keep the values out of git: use `--set` or a values file you do not commit.

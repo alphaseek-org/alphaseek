@@ -4,10 +4,12 @@ image:
   tag: latest # pin a tag or digest in production
   pullPolicy: IfNotPresent
 
-# Non-secret model endpoint rendered into the Hermes config.
+# The model endpoint. name and baseUrl are rendered into the Hermes config; apiKey never is: it goes into
+# the Secret <release>-tokens and reaches the runs as ALPHASEEK_LLM_API_KEY.
 model:
   name: replace-me
   baseUrl: https://llm.example.com/v1
+  apiKey: "" # required
 
 # Flame cluster for the sandbox and session tools; empty leaves flamepy's own defaults.
 flame:
@@ -29,9 +31,9 @@ mcp:
     toolTimeout: 300 # seconds; crawl waits for the slowest page
 
 # Tokens reach the runs as environment variables from the Secret <release>-tokens, which the chart
-# creates. Keep real values out of git: pass them with `--set` or a values file that is not committed.
+# creates (with model.apiKey). Keep real values out of git: pass them with `--set` or a values file that
+# is not committed.
 tokens:
-  llm: "" # required; key for the model endpoint
   mcp: "" # required; same value as tokens.mcp of the mcps chart
 
 persistence:
