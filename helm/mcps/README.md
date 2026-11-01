@@ -4,15 +4,23 @@ Dedicated, long-lived deployments of the [MCP servers](../../mcps/README.md) of 
 
 ## Secret
 
-The chart never creates it:
+`tokens.mcp` (required) and `tokens.hf` reach the servers as the environment variables `ALPHASEEK_MCP_TOKEN` and `HF_TOKEN`. The chart creates the Secret `<release>-tokens` from them:
 
 ```sh
-kubectl -n alphaseek create secret generic mcp-tokens \
-  --from-literal=ALPHASEEK_MCP_TOKEN="$(openssl rand -hex 32)" \
-  --from-literal=HF_TOKEN=...
+helm upgrade --install mcps helm/mcps -n alphaseek --set tokens.mcp="$TOKEN" --set tokens.hf="$HF_TOKEN"
 ```
 
-The Hermes chart needs the same `ALPHASEEK_MCP_TOKEN` in its own Secret (`hermes-tokens`), so create both from one value.
+Or in a values file that stays out of git:
+
+```yaml
+tokens:
+  mcp: ...
+  hf: ...
+```
+
+`tokens.hf` is also passed to the Flame executors as a constructor argument of the sr1 service, so private models load there.
+
+The Hermes chart needs the same `ALPHASEEK_MCP_TOKEN` in its own Secret, so use one value for both.
 
 ## Flame client config
 

@@ -45,7 +45,7 @@ spec:
                 {{- end }}
               envFrom:
                 - secretRef:
-                    name: {{ $.Values.existingSecret }}
+                    name: {{ $.Release.Name }}-tokens
               resources: {{- toYaml $.Values.resources | nindent 16 }}
               volumeMounts:
                 - {name: data, mountPath: /opt/data}
