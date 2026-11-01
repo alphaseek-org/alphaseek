@@ -30,7 +30,7 @@ Sourcing and analysis come from the a7k skill. If a tool is missing, continue wi
 - [ ] Work on the `top_x` names only. Take the universe from a ranked market-cap list, then fetch per-company data for those names; never scan every listed stock
 - [ ] Time one per-company call, multiply by `top_x` and the number of calls per name, and split the pull into batches that each finish within about 2 minutes
 - [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. Public sources that can work: Eastmoney's F10 financial summary (`datacenter.eastmoney.com`) for per-company financials, and `baostock` for prices and financials; the Eastmoney quote list (`push2`) is best-effort and may be blocked
-- [ ] Finish within about 25 minutes. If quality and growth inputs cover less than the a7k threshold by then, publish the shorter verified result and say what is missing
+- [ ] Finish within about 40 minutes: about 15 for the screen and 25 for the verification below. If the inputs cover less than the a7k threshold by then, publish the shorter verified result and say what is missing
 - [ ] Write reports under the absolute path `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable
 
 ## Universe
@@ -41,10 +41,25 @@ Sourcing and analysis come from the a7k skill. If a tool is missing, continue wi
 
 ## Screen and rank
 
+The ranking has two stages. The first is mechanical and cheap; the second is what makes a ranked name defensible.
+
+### Stage 1: screen (Flame sandbox)
+
 - [ ] Run the a7k skill: its market stage supplies identity, financial vintages, and prices for each universe member
-- [ ] Score each name on quality (profitability, cash conversion, leverage), growth (revenue/earnings trend), valuation context, and liquidity, using the same vintages for every name
-- [ ] Publish weights and formulas; rank deterministically with a stated tie-break
-- [ ] Per ranked name: three drivers, the strongest counter-evidence, and invalidators
+- [ ] Use one financial vintage for every name: the latest period that at least 70% of the universe had published by the cutoff, stated in the report. Do not mix annual and quarterly figures
+- [ ] Score each name on quality (ROE, net margin, gross margin, operating cash flow to net profit, leverage), growth (net profit and equity growth), valuation (P/E, P/B), and liquidity (turnover, traded value), as percentile averages with the a7k formulas
+- [ ] The weights are fixed by this intent and must not be changed: quality 40%, growth 25%, valuation 20%, liquidity 15%
+- [ ] Banks, insurers and brokers have a different balance-sheet and cash-flow meaning: take their percentiles within the financials only, and everyone else's within the non-financials
+- [ ] Rank deterministically (ties by average rank, then by security code) and keep the top `2 x list_size` names as the shortlist
+- [ ] Test sensitivity in the sandbox: move each weight by 5 points and note which shortlist names change places or leave the top `list_size`; mark ties and gaps under one point as unstable
+
+### Stage 2: verify the shortlist (deep search, crawl, sandbox)
+
+- [ ] For each shortlisted name, ask deep search at least two focused questions with the company name, code and cutoff: what drove its latest results, and what could invalidate its position (regulatory action, ST or delisting risk, suspension, restatement, large disposals, guidance cuts). Cite the `sources` it returns
+- [ ] Open at least one cited source per name with `crawl` before using a claim from it. An answer with no source, or a source that does not say it, is not evidence: report the gap
+- [ ] For each name in the top `list_size`, check at least three scored inputs (for example net profit, operating cash flow, total equity) against the company's periodic report or exchange disclosure. If a figure differs by more than 5%, use the filed figure, recompute, and say so
+- [ ] Write the drivers, the strongest counter-evidence, and the invalidators of every ranked name from what stage 2 found, each with its evidence ID. Repeating the same sentence for several names, or restating a score as a driver, does not count
+- [ ] A name whose stage-2 evidence cannot be obtained is not ranked; the list may be shorter than `list_size`
 - [ ] Flag A-share constraints that affect accessibility: T+1, price limits, suspensions, lot size, foreign-access rules
 
 ## Output
