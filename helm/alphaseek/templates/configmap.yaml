@@ -27,18 +27,17 @@ data:
       max_turns: 90
       reasoning_effort: medium
     {{- $servers := list }}
-    {{- range $name, $server := .Values.mcp }}{{ if $server.enabled }}{{ $servers = append $servers $name }}{{ end }}{{ end }}
+    {{- range $name := list "sr1" "crawler" }}{{ if (index $.Values.mcp $name).enabled }}{{ $servers = append $servers $name }}{{ end }}{{ end }}
     {{- if $servers }}
     mcp_servers:
-      {{- range $name, $server := .Values.mcp }}
-      {{- if $server.enabled }}
+      {{- range $name := $servers }}
+      {{- $server := index $.Values.mcp $name }}
       {{ $name }}:
-        url: {{ $server.url | quote }}
+        url: {{ printf "http://%s-%s.%s.svc:%v/mcp" $.Release.Name $name $.Release.Namespace $server.port | quote }}
         headers:
           Authorization: "Bearer ${ALPHASEEK_MCP_TOKEN}"
         connect_timeout: 60
         tool_timeout: {{ $server.toolTimeout }}
-      {{- end }}
       {{- end }}
     {{- end }}
     terminal:

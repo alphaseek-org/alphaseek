@@ -1,4 +1,4 @@
-{{- $s := .Values.servers.sr1 }}
+{{- $s := .Values.mcp.sr1 }}
 {{- if $s.enabled }}
 {{- $ctx := dict "root" $ "name" "sr1" }}
 {{- $fullname := printf "%s-sr1" .Release.Name }}
@@ -6,7 +6,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ $fullname }}
-  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
 spec:
   accessModes: [ReadWriteOnce]
   {{- with $s.persistence.storageClassName }}
@@ -20,10 +20,10 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ $fullname }}
-  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
 spec:
   type: ClusterIP
-  selector: {{- include "mcps.selector" $ctx | nindent 4 }}
+  selector: {{- include "alphaseek.selector" $ctx | nindent 4 }}
   ports:
     - {name: mcp, port: {{ $s.port }}, targetPort: mcp}
 ---
@@ -31,16 +31,20 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $fullname }}
-  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
 spec:
   replicas: 1 # one server owns the drivers and warm workers; the PVC is ReadWriteOnce
   strategy:
     type: Recreate
   selector:
-    matchLabels: {{- include "mcps.selector" $ctx | nindent 6 }}
+    matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "mcps.labels" $ctx | nindent 8 }}
+      labels: {{- include "alphaseek.componentLabels" $ctx | nindent 8 }}
+      {{- with $.Values.mcp.token }}
+      annotations:
+        checksum/mcp-token: {{ sha256sum . }}
+      {{- end }}
     spec:
       terminationGracePeriodSeconds: 120 # drivers and workers destroy their Flame applications on the way out
       securityContext:
@@ -51,7 +55,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sr1
-          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+          image: "{{ $.Values.image.mcps }}:{{ $.Values.image.tag }}"
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command: ["python", "/app/sr1/server.py"]
           workingDir: /app/sr1
@@ -123,10 +127,10 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ $fullname }}
-  labels: {{- include "mcps.labels" $ctx | nindent 4 }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
 spec:
   podSelector:
-    matchLabels: {{- include "mcps.selector" $ctx | nindent 6 }}
+    matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     - from:

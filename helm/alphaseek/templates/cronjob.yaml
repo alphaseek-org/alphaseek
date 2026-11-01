@@ -21,12 +21,12 @@ spec:
       template:
         metadata:
           labels:
-            alphaseek.org/mcp-client: "true" # admitted by the mcps NetworkPolicy
+            {{ $.Values.clientLabel }}: "true" # admitted by the MCP servers' NetworkPolicy
         spec:
           restartPolicy: Never
           containers:
             - name: hermes
-              image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+              image: "{{ $.Values.image.hermes }}:{{ $.Values.image.tag }}"
               imagePullPolicy: {{ $.Values.image.pullPolicy }}
               # The image entrypoint runs a bare command as the hermes user.
               args: ["/opt/alphaseek/bin/run-intent", {{ $name | quote }}]
@@ -43,9 +43,10 @@ spec:
                 {{- with $.Values.flame.cacheEndpoint }}
                 - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
                 {{- end }}
-              envFrom:
-                - secretRef:
-                    name: {{ $.Release.Name }}-tokens
+                - name: ALPHASEEK_LLM_API_KEY
+                  valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_LLM_API_KEY}}
+                - name: ALPHASEEK_MCP_TOKEN
+                  valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
               resources: {{- toYaml $.Values.resources | nindent 16 }}
               volumeMounts:
                 - {name: data, mountPath: /opt/data}

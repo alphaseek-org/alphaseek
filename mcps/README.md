@@ -1,6 +1,6 @@
 # MCP servers
 
-The MCP servers of AlphaSeek, an investment research platform built on [Flame](https://xflops.io). They give the research agent (Hermes) access to Flame compute over [MCP](https://modelcontextprotocol.io) and Streamable HTTP. A server stays up, so it can hold what its tools need alive across calls and across Hermes pods: Flame applications, warm models, and background jobs. Each server is deployed on its own by the [`helm/mcps`](../helm/mcps) chart, separately from the Hermes CronJobs in [`helm/alphaseek`](../helm/alphaseek).
+The MCP servers of AlphaSeek, an investment research platform built on [Flame](https://xflops.io). They give the research agent (Hermes) access to Flame compute over [MCP](https://modelcontextprotocol.io) and Streamable HTTP. A server stays up, so it can hold what its tools need alive across calls and across Hermes pods: Flame applications, warm models, and background jobs. Each server is its own Deployment, installed by the [`helm/alphaseek`](../helm/alphaseek) chart together with the Hermes CronJobs that call them; the chart also points Hermes at them and generates their bearer token.
 
 | Server | Tools | Purpose |
 |---|---|---|
@@ -11,4 +11,4 @@ Every server requires `Authorization: Bearer $ALPHASEEK_MCP_TOKEN` and serves `/
 
 ## Add a server
 
-Create `mcps/<name>/` with a `server.py` and tests, copy it into [`images/Dockerfile.mcps`](../images/Dockerfile.mcps) (one image holds every server) and add its packages there if the server needs its own, add a template for it in `helm/mcps/templates/` (its `command` is `python /app/<name>/server.py`), and point Hermes at it under `mcp:` in `helm/alphaseek/values.yaml`.
+Create `mcps/<name>/` with a `server.py` and tests, copy it into [`images/Dockerfile.mcps`](../images/Dockerfile.mcps) (one image holds every server) and add its packages there if the server needs its own, add a template for it in `helm/alphaseek/templates/` (its `command` is `python /app/<name>/server.py`), and point Hermes at it under `mcp:` in `helm/alphaseek/values.yaml`.
