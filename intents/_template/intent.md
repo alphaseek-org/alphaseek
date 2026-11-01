@@ -1,10 +1,10 @@
 ---
-skills: [a7k]  # the skills this intent runs on, from skills/; the runner preloads them
+skills: [enterprise-analysis]  # the skills this intent runs on, from skills/; the runner preloads them
 ---
 
 # Intent: <name>
 
-One sentence on the research goal. Runs on the skills named above (here a7k, which supplies sourcing, evidence rules, and the report template); this file adds only the scope below.
+One sentence on the research goal. Runs on the skills named above (here enterprise-analysis, which supplies sourcing, evidence rules, and the report template); this file adds only the scope below.
 
 ## Tools
 

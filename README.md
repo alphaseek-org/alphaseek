@@ -2,7 +2,7 @@
 
 **An investment research platform built on [Flame](https://xflops.io).**
 
-AlphaSeek turns research questions into scheduled, source-cited analyses. An AI research agent ([Hermes](https://hermes-agent.nousresearch.com/)) follows a written research goal, an *intent*, and does the analysis with *skills*: reusable research methods packaged as [Agent Skills](https://agentskills.io/). The first skill is `a7k`, enterprise analysis, and more will follow. The heavy and parallel work runs on [Flame](https://github.com/xflops/flame), a distributed system for agentic AI: crawling many pages at once, running code in remote sandboxes, and training and serving small search models on GPUs. The output is descriptive research that cites its sources. It is not investment advice, and nothing here gives target prices, allocations, or suitability claims.
+AlphaSeek turns research questions into scheduled, source-cited analyses. An AI research agent ([Hermes](https://hermes-agent.nousresearch.com/)) follows a written research goal, an *intent*, and does the analysis with *skills*: reusable research methods packaged as [Agent Skills](https://agentskills.io/). There are six: AI industry trend, US and China macroeconomy, US and China top AI companies, and enterprise analysis. The heavy and parallel work runs on [Flame](https://github.com/xflops/flame), a distributed system for agentic AI: crawling many pages at once, running code in remote sandboxes, and training and serving small search models on GPUs. The output is descriptive research that cites its sources. It is not investment advice, and nothing here gives target prices, allocations, or suitability claims.
 
 ## How it works
 
@@ -10,13 +10,13 @@ AlphaSeek turns research questions into scheduled, source-cited analyses. An AI 
 
 | Layer | What it is | Where |
 |---|---|---|
-| Research agent and skills | Hermes running standalone Agent Skills, each a reusable research method. The first, `a7k`, does source-cited, point-in-time analysis of companies, products, and peer groups, with reproducible non-advisory rankings | [`skills/`](skills/a7k/SKILL.md) |
+| Research agent and skills | Hermes running standalone Agent Skills, each a reusable research method. Six so far: AI industry trend, US and China macroeconomy, US and China top AI companies, and enterprise analysis, each source-cited and point-in-time, with reproducible non-advisory rankings | [`skills/`](skills/) |
 | Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as a Kubernetes CronJob. First intent: `a-share`, which finds and ranks the strongest China A-share stocks in the AI industry | [`intents/`](intents/README.md) |
 | Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
 | MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, warm models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a warm model | [`mcps/`](mcps/README.md) |
 | Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronJobs and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
 
-The skills, the tools, and the MCP servers do not know about intents. An intent only names the skills and tools it needs (`skills: [a7k]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
+The skills, the tools, and the MCP servers do not know about intents. An intent only names the skills and tools it needs (`skills: [china-top-company]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
 
 ## Deploy
 
@@ -54,7 +54,12 @@ Skills live in `skills/<name>/`. Each is a portable [Agent Skills](https://agent
 
 | Skill | Does |
 |---|---|
-| [`a7k`](skills/a7k/SKILL.md) | Source-cited, point-in-time analysis of public and private companies, products, and brands: fundamentals, competitive position, peer comparison, and reproducible non-advisory rankings |
+| [`industry-trend`](skills/industry-trend/SKILL.md) | How the AI industry is moving: compute and chips, capex and funding, data-centre power, models, price, adoption, and policy, in the US and China |
+| [`usa-macro`](skills/usa-macro/SKILL.md) | The US economy as of a date: growth, inflation, labor, Federal Reserve policy, financial conditions, fiscal and trade, with release dates and revisions |
+| [`china-macro`](skills/china-macro/SKILL.md) | China's mainland economy as of a date: growth, prices, employment, money and credit, fiscal, trade, exchange rate, and policy direction |
+| [`usa-top-company`](skills/usa-top-company/SKILL.md) | The United States' leading AI companies by AI layer, with a reproducible non-advisory ranking |
+| [`china-top-company`](skills/china-top-company/SKILL.md) | China's leading AI companies (A-share by default) by AI layer, with a reproducible non-advisory ranking |
+| [`enterprise-analysis`](skills/enterprise-analysis/SKILL.md) | Source-cited, point-in-time analysis of public and private companies, products, and brands: fundamentals, competitive position, peer comparison, and ranking |
 
 Use a skill directly only for development or on hosts that do not use the Helm charts.
 
@@ -69,7 +74,7 @@ Add the repository as a reusable tap, then install a skill:
 
 ```sh
 hermes skills tap add alphaseek-org/alphaseek
-hermes skills install alphaseek-org/alphaseek/skills/a7k
+hermes skills install alphaseek-org/alphaseek/skills/china-top-company
 ```
 
 Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source does not attach GitHub credentials, while its GitHub source does. Never commit access tokens or place literal tokens in installation commands.
@@ -82,7 +87,7 @@ Copy any reviewed `skills/<skill-name>/` directory into that host's skill direct
 
 | Path | Contents |
 |---|---|
-| `skills/` | The Agent Skills, one directory each (`a7k` so far): instructions and references only, each standalone |
+| `skills/` | The Agent Skills, one directory each (six so far): instructions and references only, each standalone, with its own copy of the shared sourcing rules |
 | `intents/` | Research intents that run on the skills they name |
 | `tools/` | Tools the agent can call, starting with the Flame plugin (`tools/flame`) |
 | `mcps/` | MCP servers (`sr1`, `crawler`) |

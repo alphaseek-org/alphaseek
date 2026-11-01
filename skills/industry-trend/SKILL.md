@@ -1,0 +1,48 @@
+---
+name: industry-trend
+description: Use when researching how the AI industry is moving: compute and chip supply, capital spending and funding, data-centre power, model releases and capability, price and cost, enterprise adoption, and policy and export controls, in the United States and China, as a source-cited, point-in-time trend report that keeps evidence, judgment, and scenarios apart.
+license: Apache-2.0
+metadata:
+  hermes:
+    tags: [ai, industry, trend, research]
+    category: business-finance
+    requires_toolsets: []
+---
+
+# AI Industry Trend
+
+Standalone source-cited, point-in-time report on trends in the AI industry. Do not load files outside this directory. Each reference below is the source of truth for its topic; do not restate it here.
+
+## Load references
+
+Open each file with the host skill-reference tool:
+
+- [ ] [research-and-sourcing.md](references/research-and-sourcing.md) — shared fetch layer (time contract, tiers, user evidence, ledger, citations)
+- [ ] [industry-trend.md](references/industry-trend.md) — stage: scope, dimensions and indicators, trend rules, report template
+
+## Run
+
+- [ ] Stop if there is neither user-provided evidence nor public-research access
+- [ ] Write Simplified Chinese unless the user requests another language
+- [ ] Delegate only public read-only research when the host can contain it; otherwise run sequential bounded passes
+- [ ] Three attempts per artifact, then keep accepted work, mark the run incomplete, and report exact gaps
+
+Fetch every external fact through research-and-sourcing.md. Do not collect data outside that layer.
+
+1. **Collect and analyze** — run industry-trend.md. Declare the window, regions, and indicators first, then collect, then judge each trend.
+
+## Persist
+
+When the host can write safely and the request has no non-public or sensitive material, write:
+
+- `reports/a7k/<report-date>/run-<UTC-time>/industry_trend.md`
+- `industry_trend_evidence.md`
+- `industry_trend_handoff.md` (vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+
+Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
+
+## Capabilities
+
+- Use the host's public web-reading tools: in AlphaSeek, deep search (`mcp__sr1__search`) to find sources and `mcp__crawler__crawl` to read them; Hermes's `web` toolset when it is enabled
+- Do not create an executable collector or install a runtime in the host; computations run where the host provides code execution (in AlphaSeek, the Flame sandbox)
+- Hermes: `delegate_task` may delegate; children inherit parent capabilities

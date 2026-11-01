@@ -1,5 +1,5 @@
 ---
-name: a7k
+name: enterprise-analysis
 description: Use when analyzing current or historical public or private enterprises, products, or brands; business models, fundamentals, unit economics, competitive position, management, capital allocation, supply chains, company, product, or brand comparisons, valuation context, or requested named-company screens, scorecards, and rankings, including an optional China A-share AI vendor mode.
 license: Apache-2.0
 metadata:
@@ -9,7 +9,7 @@ metadata:
     requires_toolsets: []
 ---
 
-# A7K Enterprise
+# Enterprise Analysis
 
 Standalone source-cited, point-in-time analysis of named organizations, products, brands, or peer groups. Do not load files outside this directory. Each reference below is the source of truth for its topic; do not restate it here.
 
@@ -47,6 +47,6 @@ Do not overwrite an existing run. Do not persist credentials, private source tex
 
 ## Capabilities
 
-- Use the host's public web-reading tools
-- Do not create an executable collector or install a runtime
-- Hermes: `web` for research; `delegate_task` may delegate; children inherit parent capabilities
+- Use the host's public web-reading tools: in AlphaSeek, deep search (`mcp__sr1__search`) to find sources and `mcp__crawler__crawl` to read them; Hermes's `web` toolset when it is enabled
+- Do not create an executable collector or install a runtime in the host; computations run where the host provides code execution (in AlphaSeek, the Flame sandbox)
+- Hermes: `delegate_task` may delegate; children inherit parent capabilities
