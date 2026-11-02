@@ -1,6 +1,6 @@
 # Design Document Template
 
-This template should be used for all design documents in the AlphaSeek project. Each design document should follow this structure to ensure consistency and completeness.
+This template should be used for all design documents in the Flame project. Each design document should follow this structure to ensure consistency and completeness.
 
 ## 1. Motivation
 
@@ -78,7 +78,7 @@ High-level architecture overview and how this feature fits into the overall syst
 
 **Dependencies:**
 - External dependencies
-- Internal dependencies on other AlphaSeek components
+- Internal dependencies on other Flame components
 - Version requirements
 
 ## 4. Use Cases
