@@ -105,10 +105,10 @@ class Text(unittest.TestCase):
         import os
         from unittest import mock
 
-        with mock.patch.dict(os.environ, {"ALPHASEEK_SEC_CONTACT": ""}):
+        with mock.patch.dict(os.environ, {"ALPHASEEK_SUPPORT_EMAIL": ""}):
             with self.assertRaises(SystemExit):
                 sec.user_agent()
-        with mock.patch.dict(os.environ, {"ALPHASEEK_SEC_CONTACT": "a@b.example"}):
+        with mock.patch.dict(os.environ, {"ALPHASEEK_SUPPORT_EMAIL": "a@b.example"}):
             self.assertEqual(sec.user_agent(), "AlphaSeek research a@b.example")
 
 

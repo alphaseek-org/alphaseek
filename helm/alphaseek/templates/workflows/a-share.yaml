@@ -1,0 +1,64 @@
+{{- /* The a-share workflow, an Argo CronWorkflow: the a-share intent, then the eval intent, which reads the run's reports
+and decides whether the search model is retrained, then the training run if it said so. It is specific to a-share; another
+workflow gets its own template file. Needs Argo Workflows and its CRDs. */ -}}
+{{- $w := index .Values.workflows "a-share" }}
+{{- $run := "a-share" }}
+{{- $eval := "eval" }}
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: {{ .Release.Name }}-a-share
+  labels: {{- include "alphaseek.labels" $ | nindent 4 }}
+spec:
+  schedules: [{{ $w.schedule | quote }}]
+  timezone: {{ $w.timeZone | default "UTC" | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  workflowSpec:
+    serviceAccountName: argo-workflow
+    entrypoint: main
+    ttlStrategy: {secondsAfterCompletion: 604800}
+    templates:
+      - name: main
+        steps:
+          - - name: run
+              template: run
+              continueOn: {failed: true} # a failed run is still evaluated
+          - - name: eval
+              template: eval
+          - - name: train # the workflow condition: only when the evaluation wrote `true`
+              template: train
+              when: "{{ "{{" }}steps.eval.outputs.parameters.train{{ "}}" }} == true"
+      - name: run
+        activeDeadlineSeconds: 5400
+        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main") | nindent 10 }}
+        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run) | nindent 10 }}
+      # evaluates the run, measures the search model's calls since the last evaluation, and decides about training
+      - name: eval
+        activeDeadlineSeconds: 3600
+        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $eval "containerName" "main" "inputFrom" $run) | nindent 10 }}
+        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $eval "inputFrom" $run) | nindent 10 }}
+        outputs:
+          parameters:
+            - name: train
+              valueFrom:
+                path: /opt/data/eval/train # `true` or `false`, written by the evaluation
+                default: "false" # no file, no training
+      - name: train
+        activeDeadlineSeconds: 43200
+        container:
+          name: main
+          image: "{{ .Values.image.hermes }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - python3
+            - /opt/alphaseek/skills/evaluation/scripts/sr1_train.py
+            - --url={{ printf "http://%s-sr1.%s.svc:%v/mcp" .Release.Name .Release.Namespace .Values.mcp.sr1.port }}
+            - --steps={{ $w.train.steps }}
+            # a dated name: the default name is the model `search` serves, and training must not replace it unseen
+            - --name={{ .Values.mcp.sr1.huggingface.model }}-{{ "{{" }}workflow.creationTimestamp.Y{{ "}}" }}{{ "{{" }}workflow.creationTimestamp.m{{ "}}" }}{{ "{{" }}workflow.creationTimestamp.d{{ "}}" }}
+          env:
+            - name: ALPHASEEK_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}

@@ -13,3 +13,69 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .name }}
 {{- end -}}
+{{- /* The Hermes container of one intent run, used by the Argo workflow steps. Takes a dict with root, name (the intent) and optionally args (default: run-intent NAME), containerName (default hermes) and inputFrom (an intent whose reports are mounted read-only at /opt/inputs/NAME). */ -}}
+{{- define "alphaseek.intentContainer" -}}
+{{- $root := .root -}}
+{{- $intent := index $root.Values.intents .name -}}
+{{- if not $intent }}{{ fail (printf "%s is not under intents" .name) }}{{ end -}}
+{{- if ne $intent.agent "hermes" }}{{ fail (printf "intents.%s.agent must be hermes" .name) }}{{ end -}}
+{{- if not $intent.models }}{{ fail (printf "intents.%s.models needs at least one model" .name) }}{{ end -}}
+{{- $args := .args | default (list "/opt/alphaseek/bin/run-intent" .name) -}}
+name: {{ .containerName | default "hermes" }}
+image: "{{ $root.Values.image.hermes }}:{{ $root.Values.image.tag }}"
+imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+# The image entrypoint runs a bare command as the hermes user.
+args: {{ toJson $args }}
+env:
+  # every run of this release shares one Flame sandbox and one session, named after it
+  - {name: ALPHASEEK_FLAME_ID, value: {{ printf "%s-%s" $root.Release.Namespace $root.Release.Name | quote }}}
+  - {name: ALPHASEEK_SANDBOX_IMAGE, value: {{ $root.Values.flame.sandboxImage | quote }}}
+  - {name: ALPHASEEK_SR1_METRICS_URL, value: {{ printf "http://%s-sr1.%s.svc:%v/metrics" $root.Release.Name $root.Release.Namespace $root.Values.mcp.sr1.port | quote }}}
+  {{- with $root.Values.support.email }}
+  - {name: ALPHASEEK_SUPPORT_EMAIL, value: {{ . | quote }}}
+  {{- end }}
+  {{- with $root.Values.flame.maxInstances }}
+  - {name: ALPHASEEK_MAX_INSTANCES, value: {{ . | quote }}}
+  {{- end }}
+  {{- with $root.Values.flame.endpoint }}
+  - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
+  {{- end }}
+  {{- with $root.Values.flame.cacheEndpoint }}
+  - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
+  {{- end }}
+  - name: ALPHASEEK_LLM_API_KEY
+    valueFrom: {secretKeyRef: {name: {{ $root.Release.Name }}-tokens, key: llm-api-key-{{ first $intent.models }}}}
+  {{- range rest $intent.models }}
+  - name: {{ include "alphaseek.modelKeyEnv" . }}
+    valueFrom: {secretKeyRef: {name: {{ $root.Release.Name }}-tokens, key: llm-api-key-{{ . }}}}
+  {{- end }}
+  - name: ALPHASEEK_MCP_TOKEN
+    valueFrom: {secretKeyRef: {name: {{ $root.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
+resources: {{- toYaml $intent.resources | nindent 2 }}
+volumeMounts:
+  - {name: data, mountPath: /opt/data}
+  - {name: hermes-config, mountPath: /etc/alphaseek/hermes, readOnly: true}
+  {{- with .inputFrom }}
+  # the reports of the intent run before this one in the workflow, read-only
+  - {name: input-{{ . }}, mountPath: /opt/inputs/{{ . }}, subPath: reports, readOnly: true}
+  {{- end }}
+{{- end -}}
+{{- /* The volumes of that container. Takes a dict with root, name (the intent) and optionally inputFrom. */ -}}
+{{- define "alphaseek.intentVolumes" -}}
+- name: data
+  persistentVolumeClaim:
+    claimName: {{ .root.Release.Name }}-{{ .name }}-data
+- name: hermes-config
+  configMap:
+    name: {{ .root.Release.Name }}-{{ .name }}-hermes
+{{- with .inputFrom }}
+- name: input-{{ . }}
+  persistentVolumeClaim:
+    claimName: {{ $.root.Release.Name }}-{{ . }}-data
+    readOnly: true
+{{- end }}
+{{- end -}}
+{{- /* The environment variable that holds the API key of a fallback model: ALPHASEEK_LLM_API_KEY_<NAME>. */ -}}
+{{- define "alphaseek.modelKeyEnv" -}}
+ALPHASEEK_LLM_API_KEY_{{ regexReplaceAll "[^A-Za-z0-9]" . "_" | upper }}
+{{- end -}}

@@ -252,13 +252,13 @@ class Tests(unittest.TestCase):
                     with self.assertRaises(common.ToolError):
                         sandbox.run_code(bad, sandbox_cls=FakeSandbox)
 
-    def test_the_sec_contact_reaches_the_sandbox_only_when_set(self):
-        with mock.patch.dict(os.environ, {"ALPHASEEK_SEC_CONTACT": "team@example.org"}):
+    def test_the_support_email_reaches_the_sandbox_only_when_set(self):
+        with mock.patch.dict(os.environ, {"ALPHASEEK_SUPPORT_EMAIL": "team@example.org"}):
             sandbox.run({"cmd": "x"}, sandbox_cls=FakeSandbox)
-        self.assertEqual(FakeSandbox.calls[-1][3]["ALPHASEEK_SEC_CONTACT"], "team@example.org")
-        with mock.patch.dict(os.environ, {"ALPHASEEK_SEC_CONTACT": ""}):
+        self.assertEqual(FakeSandbox.calls[-1][3]["ALPHASEEK_SUPPORT_EMAIL"], "team@example.org")
+        with mock.patch.dict(os.environ, {"ALPHASEEK_SUPPORT_EMAIL": ""}):
             sandbox.run({"cmd": "x"}, sandbox_cls=FakeSandbox)
-        self.assertNotIn("ALPHASEEK_SEC_CONTACT", FakeSandbox.calls[-1][3])
+        self.assertNotIn("ALPHASEEK_SUPPORT_EMAIL", FakeSandbox.calls[-1][3])
 
     def test_validation(self):
         for call in (

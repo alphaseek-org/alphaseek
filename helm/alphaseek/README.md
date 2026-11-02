@@ -1,11 +1,11 @@
 # alphaseek Helm chart
 
-One chart for AlphaSeek, an investment research platform built on [Flame](https://xflops.io): the research intents as Kubernetes CronJobs, and the long-lived [MCP servers](../../mcps/README.md) they call. Each run starts the AlphaSeek Hermes image, which carries the skills, `intents/`, `tools/`, and extra Python packages (flamepy), runs the intent defined in `intents/<name>/intent.md`, and writes the report to the data volume. The chart points Hermes at the MCP servers it deploys and generates their bearer token, so there is nothing to wire by hand.
+One chart for AlphaSeek, an investment research platform built on [Flame](https://xflops.io): the research intents as Argo CronWorkflows, and the long-lived [MCP servers](../../mcps/README.md) they call. Each run starts the AlphaSeek Hermes image, which carries the skills, `intents/`, `tools/`, and extra Python packages (flamepy), runs the intent defined in `intents/<name>/intent.md`, and writes the report to the data volume. The chart points Hermes at the MCP servers it deploys and generates their bearer token, so there is nothing to wire by hand.
 
 | Path | Purpose |
 |---|---|
 | `values.yaml` | Images, Flame, the `mcp:` servers, and the `intents:` list with each intent's agent, model, resources and storage |
-| `templates/` | Per enabled intent a `batch/v1` CronJob, a Hermes config ConfigMap and a reports PVC; per enabled MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
+| `templates/` | Per intent a Hermes config ConfigMap and a reports PVC; the a-share Argo CronWorkflow and the workflows' service account; per enabled MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
 | [`images/Dockerfile.hermes`](../../images/Dockerfile.hermes), [`images/Dockerfile.mcps`](../../images/Dockerfile.mcps) | Image builds: Hermes plus skills, intents, tools, Python packages; and every MCP server |
 
 ## Images
@@ -28,15 +28,15 @@ Adding or changing a skill, intent, tool, or package means rebuilding the image.
 
 Each run installs the `alphaseek-flame` Hermes plugin from [`tools/flame`](../../tools/flame) and the chart config enables it, giving the model three tools: `run` and `run_code` (stateful sandbox) and `run_codes` (stateless, concurrent). See [`tools/flame.md`](../../tools/flame.md). Point them at your cluster with `--set flame.endpoint=https://HOST:8080 --set flame.cacheEndpoint=grpcs://HOST:9090`. TLS files and tokens must come from the Secret or a mounted volume (`FLAME_CA_FILE`, `FLAME_CERT_FILE`, `FLAME_KEY_FILE`); the chart does not manage them yet.
 
-## SEC contact
+## Support email
 
-The `usa-top-company` skill reads SEC EDGAR from the Flame sandbox, and SEC refuses clients that do not name a contact. Set `sec.contact` to an email address (yours or your team's); the chart gives it to the runs as `ALPHASEEK_SEC_CONTACT` and the Flame tools pass it into the sandbox. Left empty, that skill's filing steps stop with a message and its packet is `failed`.
+`support.email` is who to contact about this deployment, for the outside services that ask for it. The `usa-top-company` skill reads SEC EDGAR from the Flame sandbox, and SEC refuses clients that do not name a contact, so it defaults to `support@xflops.io`; set your own when you deploy this for others. The chart gives it to the runs as `ALPHASEEK_SUPPORT_EMAIL` and the Flame tools pass it into the sandbox. Set to empty, that skill's filing steps stop with a message and its packet is `failed`.
 
 ## MCP servers
 
 The model also gets `train`, `search`, `status` and `stop` from the [`sr1`](../../mcps/sr1/README.md) server (Hermes names them `mcp_sr1_*`) and `crawl` from the [`crawler`](../../mcps/crawler/README.md) server (`mcp_crawler_crawl`). They are under `mcp:` in `values.yaml`, and the chart deploys every enabled one: a Deployment (one replica), a ClusterIP Service `<release>-<server>`, a NetworkPolicy that admits only pods of the release's namespace, and a PVC for sr1. It also writes them into the Hermes config as `http://<release>-<server>.<namespace>.svc:<port>/mcp` with the bearer token, so enabling or disabling a server is one value. `mcp.<server>.toolTimeout` is how long Hermes waits for a call.
 
-Training and loaded search models live in the long-lived server, so a one-shot CronJob pod can start a job and exit.
+Training and loaded search models live in the long-lived server, so a one-shot workflow step can start a job and exit.
 
 ### sr1 settings
 
@@ -44,8 +44,8 @@ Training and loaded search models live in the long-lived server, so a one-shot C
 
 ```sh
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek-system --set image.tag=TAG \
-  --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
-  --set intents.a-share.model.apiKey=... \
+  --set models.default.name=MODEL --set models.default.baseUrl=https://HOST/v1 \
+  --set models.default.apiKey=... \
   --set mcp.sr1.huggingface.namespace=NAMESPACE --set mcp.sr1.huggingface.model=a7k-sr1 \
   --set mcp.sr1.huggingface.token="$HF_TOKEN" \
   --set-file flame.config=flame.yaml
@@ -81,11 +81,11 @@ The chart creates the Secret `<release>-tokens`:
 
 | Key | Value | Read by |
 |---|---|---|
-| `llm-api-key-<intent>` (the run sees `ALPHASEEK_LLM_API_KEY`) | `intents.<intent>.model.apiKey` (required for each enabled intent) | that intent's runs |
+| `llm-api-key-<model>` (the run sees `ALPHASEEK_LLM_API_KEY` for an intent's first model and `ALPHASEEK_LLM_API_KEY_<MODEL>` for its fallbacks) | `models.<model>.apiKey` (required for each model) | the runs of the intents that use that model |
 | `ALPHASEEK_MCP_TOKEN` | `mcp.token`, or generated | Hermes and the MCP servers |
 | `HF_TOKEN` | `mcp.sr1.huggingface.token` | sr1 only |
 
-Each pod reads only the keys it needs, as environment variables, with `secretKeyRef`: Hermes never sees the Hugging Face token and the crawler sees only the MCP token. Nothing secret goes into the Hermes config or a ConfigMap; the non-secret endpoint is `intents.<intent>.model.name` / `baseUrl`.
+Each pod reads only the keys it needs, as environment variables, with `secretKeyRef`: Hermes never sees the Hugging Face token and the crawler sees only the MCP token. Nothing secret goes into the Hermes config or a ConfigMap; the non-secret endpoint is `models.<model>.name` / `baseUrl`.
 
 The MCP token is generated on the first install and kept on upgrades (the chart reads it back from the Secret). Set `mcp.token` to choose it or to rotate it; the pods restart on a change. Two caveats: `helm template` and a GitOps renderer cannot read the cluster, so they generate a new token on every render, and with them you should set `mcp.token`; and deleting the Secret regenerates the token on the next upgrade.
 
@@ -98,12 +98,22 @@ The cluster also needs an image pull secret if the registry is private.
 ```sh
 kubectl create namespace alphaseek-system
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek-system \
-  --set image.tag=TAG --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
-  --set intents.a-share.model.apiKey=...
-kubectl -n alphaseek-system create job --from=cronjob/alphaseek-a-share a-share-manual   # test run
+  --set image.tag=TAG --set models.default.name=MODEL --set models.default.baseUrl=https://HOST/v1 \
+  --set models.default.apiKey=...
+argo -n alphaseek-system submit --from cronwf/alphaseek-a-share   # test run
 ```
 
 Reports land on the intent's PVC (`<release>-<intent>-data`, sized by `intents.<intent>.storage`) as `/opt/data/reports/<intent>/YYYY-MM-DD/report-YYYYMMDD-HHMMSSZ-<pod>.md`. The name carries the UTC date, the time, and the pod, and a file is never overwritten (a clash in the same second gets `-2`, `-3`, ...), so runs of an intent can share the volume. The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.
+
+## The a-share workflow: run, evaluate, retrain
+
+The chart needs Argo Workflows and its CRDs (the [platform installer](../../scripts/install-platform.sh) installs them). [`templates/workflows/a-share.yaml`](templates/workflows/a-share.yaml) is an Argo CronWorkflow named `<release>-a-share`, scheduled by `workflows.a-share` in the values, and it is specific to a-share: it runs the `a-share` intent, then the `eval` intent, then training, and mounts the run's reports into the eval step. Another workflow gets its own template file. The chart also creates the service account the workflows run as, `argo-workflow` (the name Argo's own chart binds its workflow role to). The steps:
+
+1. **run**: the intent, in the Hermes container. A failed run is still evaluated (`continueOn`). 
+2. **eval**: the `eval` intent (with its own `model`, like every intent). It measures with `evaluation/scripts/eval_run.py`, which checks the run's files and reads sr1's `/metrics`, keeping the counters of the previous evaluation in `/opt/data/eval/state.json` to get a window (running it again for the same run returns the same window). It reads the run's reports (the run intent's volume, `reports` directory, mounted read-only at `/opt/inputs/<intent>` by the workflow), writes `eval.md` (findings, likely causes, the search model's health) and decides whether the search model should be retrained, by the rule in the skill: it writes `true` or `false` to `/opt/data/eval/train`.
+3. **train**: a workflow condition, `when` the eval's output parameter `train` is `true` (a missing file reads as `false`). `evaluation/scripts/sr1_train.py` starts a `train` job on sr1 (`workflows.a-share.train.steps` steps) under a dated name, `<model>-YYYYMMDD`, so the model in use is not replaced unseen, and waits for it to publish. The run uses sr1's configured training data.
+
+The reports volume of the intent is ReadWriteOnce: the eval step mounts it after the run's pod has ended, which the sequential steps guarantee. The eval intent keeps its own volume (`/opt/data`: `eval/`, its reports and Hermes state).
 
 ## Shared Flame sandbox and session
 
@@ -111,16 +121,13 @@ Every run of a release shares one Flame sandbox and one session, named `alphasee
 
 ## Add an intent
 
-Add `intents/<name>/intent.md` (start from `intents/_template/intent.md`), rebuild and push the image, and add an entry under `intents:` in `values.yaml`:
+Add `intents/<name>/intent.md` (start from `intents/_template/intent.md`), rebuild and push the image, and add an entry under `intents:` in `values.yaml`. To schedule it, write a workflow template for it in `templates/` (see `workflows/a-share.yaml`) and give it a schedule under `workflows:`:
 
 ```yaml
 intents:
   a-share:
-    enabled: true
     agent: hermes # the agent that runs the intent; only hermes for now
-    schedule: "30 16 * * 1-5"
-    timeZone: Asia/Shanghai
-    model: {name: ..., baseUrl: ..., apiKey: ...} # each intent has its own model endpoint
+    models: [default] # keys of `models`: the first is the primary LLM endpoint, the others are fallbacks tried in order
     resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: "2", memory: 4Gi}}
     storage: {size: 5Gi, storageClassName: ""} # the reports volume
 ```
