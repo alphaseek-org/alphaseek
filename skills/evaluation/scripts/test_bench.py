@@ -1,8 +1,10 @@
 """python3 -m unittest discover -s skills/evaluation/scripts -p 'test_*.py'"""
 
 import argparse
+import os
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -490,13 +492,23 @@ class Pipeline(unittest.TestCase):
                 force=False,
             )
             search_bench.harvest(args, chat=fake_chat, fetch=lambda url: (True, PAGE))
-            self.assertFalse((Path(tmp) / "bench" / "2026-11-02" / "tasks.jsonl").exists())
+            self.assertFalse((Path(tmp) / "bench" / "2026-11-02-010000" / "tasks.jsonl").exists())
             args.dry_run = False
             folder = search_bench.harvest(args, chat=fake_chat, fetch=lambda url: (True, PAGE))
             first = (folder / "tasks.jsonl").read_text()
             self.assertEqual(len(first.splitlines()), 3)  # gold, gap, and a none task
             search_bench.harvest(args, chat=lambda *a: 1 / 0, fetch=lambda url: (True, PAGE))
             self.assertEqual((folder / "tasks.jsonl").read_text(), first)
+            # a second run on the same day gets its own folder, and is harvested, not mistaken for the first
+            second = Path(tmp) / "reports" / "2026-11-02" / "run-020000"
+            second.mkdir(parents=True)
+            (second / "a_share_pick.md").write_text("x")
+            (second / "china_top_company_evidence.md").write_text(LEDGER)
+            os.utime(second / "a_share_pick.md", (time.time() + 60, time.time() + 60))
+            again = search_bench.harvest(args, chat=fake_chat, fetch=lambda url: (True, PAGE))
+            self.assertEqual(again.name, "2026-11-02-020000")
+            self.assertNotEqual(again, folder)
+            self.assertTrue((folder / "tasks.jsonl").is_file() and (again / "tasks.jsonl").is_file())
 
 
 class Dataset(unittest.TestCase):
