@@ -36,17 +36,22 @@ RUN_CODE_SCHEMA = {
     "name": "run_code",
     "description": (
         "Run a Python or shell script in the same remote stateful sandbox as `run`, so it sees the "
-        "files and packages earlier calls left under /tmp. " + RESULT_NOTE
+        "files and packages earlier calls left under /tmp. Give either `code`, or `script` (a skill's script, "
+        "such as `china-top-company/scripts/a_share_screen.py`) with its `args`. " + RESULT_NOTE
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "code": {"type": "string", "description": "Script source. Only /tmp is writable."},
+            "script": {
+                "type": "string",
+                "description": "A skill script: <skill>/scripts/<name>.py, as the skill's documentation names it.",
+            },
+            "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments for `script`."},
             "language": common.language_property("Runtime for the script."),
             "cwd": {"type": "string", "description": "Optional working directory."},
             "timeout": common.timeout_property(),
         },
-        "required": ["code"],
         "additionalProperties": False,
     },
 }
@@ -128,7 +133,12 @@ def run(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
 
 
 def run_code(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
-    code, language = common.text(args.get("code"), "code"), common.language(args)
+    if args.get("script"):
+        if args.get("code"):
+            raise common.ToolError("give either code or script, not both")
+        code, language = common.script_source(args["script"], args.get("args") or []), "python"
+    else:
+        code, language = common.text(args.get("code"), "code"), common.language(args)
     result = with_sandbox(
         lambda sandbox: sandbox.run_code(
             code, language=language, cwd=args.get("cwd"), envs=RUN_ENVS, timeout=args.get("timeout")

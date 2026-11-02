@@ -67,6 +67,8 @@ jobs:
           python-version: "3.12"
       - name: Test the Flame plugin
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
+      - name: Test the skills' scripts
+        run: python -m unittest discover -s skills/china-top-company/scripts -p 'test_*.py' -v
       - name: Test the intent runner and the intents' skills
         run: python -m unittest discover -s scripts -p 'test_*.py' -v
 

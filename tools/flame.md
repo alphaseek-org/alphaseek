@@ -5,7 +5,7 @@ Hermes tools that run code on a [Flame](https://xflops.io) cluster instead of th
 | Tool | Runs | State | Use it for |
 |---|---|---|---|
 | `run` | one shell command | stateful | steps that build on each other |
-| `run_code` | one Python or shell script | stateful | same sandbox as `run` |
+| `run_code` | one Python or shell script, or a skill's script (`script`, `args`) | stateful | same sandbox as `run` |
 | `run_codes` | 1-64 snippets at once, one executor each | stateless | independent fan-out work |
 
 All three return JSON `{exit_code, stdout, stderr}` (`run_codes` returns an array in input order). A nonzero `exit_code` is a normal result; in `run_codes`, `-1` means that snippet could not run.
@@ -48,6 +48,8 @@ What that costs:
 - **A held executor.** The sandbox keeps its executor until someone closes it, for example `flmctl close -s alphaseek-sandbox-<namespace>-<release>`; the next run then opens a new one
 
 The plugin copes with a long-lived sandbox changing under it. If it was closed, the next one is created under the same name with a numeric suffix (`-1`, `-2`, ...), because a closed session keeps its id in Flame. A suspended sandbox is resumed, and starts fresh. If the sandbox is closed or deleted while a call is using it, the call is retried once on a reopened one.
+
+A skill that ships a script names it in its `SKILL.md`; `run_code` takes it as `script` (`<skill>/scripts/<name>.py`, read from the installed skills) with a list of `args`, writes it into the sandbox's `/tmp/alphaseek` and runs it there with those arguments. The script can then start itself again as a background process, which is how a step longer than one call is run.
 
 ## Enable
 

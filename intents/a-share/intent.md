@@ -1,5 +1,9 @@
 ---
 skills: [china-macro, usa-macro, industry-trend, usa-top-company, china-top-company, enterprise-analysis]
+# The runner resumes the session until these exist (see scripts/run-intent.sh): the final report, then each skill's report.
+reports: [a_share_pick.md, china_macro.md, usa_macro.md, industry_trend.md, usa_top_company.md, china_top_company.md, enterprise_analysis.md]
+sections: [## A股优选排名, ### 核验表, ### 未入榜, ### 决策表, ### 方法与数据缺口]
+budget_minutes: 80
 ---
 
 # Intent: a-share
@@ -10,16 +14,29 @@ Output is a source-cited research conclusion for a reader who decides for themse
 
 ## Skills
 
-Each skill supplies one input. Run its procedure on the narrow scope given in the phase, and hand over the packet named here. Use one evidence ledger and one run of evidence IDs across all phases.
+Each skill supplies one input and writes its own report. Run its procedure on the narrow scope given in the phase, let it persist its report, evidence and handoff as the skill says, and build this intent on those files: the final report reads each skill's handoff and cites the skill's evidence IDs, not a re-collected copy of the same facts.
 
-| Phase | Skill | Packet it supplies |
-|---|---|---|
-| 1 | `china-macro` | The state of China's economy and policy as it bears on A-share AI equities: growth, prices, money and credit, policy direction |
-| 1 | `usa-macro` | US rates, the dollar, and growth as they bear on global liquidity and AI spending |
-| 1 | `industry-trend` | How each AI layer moved over the last 12 months in the US and China, from papers, company news, deals and policy |
-| 1 | `usa-top-company` | What the leading US AI companies disclose that reads through to Chinese suppliers: capex guidance, demand, supply-chain dependence |
-| 2 | `china-top-company` | The A-share AI universe, the screen, and the verified ranking |
-| 3 | `enterprise-analysis` | A profile of each finalist: business, moat, financials, valuation context, governance, risks |
+| Phase | Skill | Report it writes (under `/opt/data/reports/a7k/<date>/run-<time>/`) | Input it supplies |
+|---|---|---|---|
+| 1 | `china-macro` | `china_macro.md`, `_evidence`, `_handoff` | The state of China's economy and policy as it bears on A-share AI equities: growth, prices, money and credit, policy direction |
+| 1 | `usa-macro` | `usa_macro.md`, `_evidence`, `_handoff` | US rates, the dollar, and growth as they bear on global liquidity and AI spending |
+| 1 | `industry-trend` | `industry_trend.md`, `_evidence`, `_handoff` | How each AI layer moved over the last 12 months in the US and China, from papers, company news, deals and policy |
+| 1 | `usa-top-company` | `usa_top_company.md`, `_evidence`, `_handoff` | What the leading US AI companies disclose that reads through to Chinese suppliers: capex guidance, demand, supply-chain dependence |
+| 2 | `china-top-company` | `china_top_company.md`, `_evidence`, `_handoff` | The A-share AI universe, the screen, and the verified ranking |
+| 3 | `enterprise-analysis` | `enterprise_analysis.md`, `_evidence`, `_handoff`, one run per finalist | A profile of each finalist: business, moat, financials, valuation context, governance, risks |
+
+### Reusing a skill's report
+
+Before running a skill, look for its handoff under `/opt/data/reports/a7k/*/run-*/` and reuse it instead of running the skill again when all of these hold. Say in the final report which skill reports were reused, with their paths and dates; a reused report's evidence IDs are cited with its path.
+
+| Report | Reuse when |
+|---|---|
+| `industry_trend` | generated within the last 30 days, and its `as_of` is not after this run's cutoff |
+| `china_macro`, `usa_macro` | generated within the last 7 days, and its `as_of` is not after this run's cutoff |
+| `usa_top_company` | generated within the last 30 days for the same company set, and its `as_of` is not after this run's cutoff |
+| `china_top_company`, `enterprise_analysis` | same cutoff, theme and parameters only; otherwise run the skill |
+
+A report that is incomplete, or whose handoff lists `failed` or gaps for something this intent needs, is not reused. Run the skill instead.
 
 ## Tools
 
@@ -50,7 +67,7 @@ Sourcing and analysis come from the skills above. If a tool is missing, continue
 
 ## Phase 1: context
 
-Run the four context skills in this order, each on the scope below, and stop each when its packet is complete. Their own report files are not written in this intent; only the final report is persisted, and it cites their evidence IDs. Phase 1 is not optional and a quote from a company report is not a substitute for a skill: the packets below feed the decision.
+Run the four context skills in this order, each on the scope below, and stop each when its packet is complete. Each skill writes its own report files, and the final report reads those. Phase 1 is not optional and a quote from a company report is not a substitute for a skill: the packets below feed the decision.
 
 - [ ] **china-macro.** As of the cutoff: growth and demand, prices, money and credit, and policy direction. Hand over 5 to 8 indicators, each with value, reference period, release date and basis, and one sentence on what it means for A-share AI equities
 - [ ] **usa-macro.** As of the cutoff: policy rate and its guidance, Treasury yields, the dollar, and growth. Hand over 4 to 6 indicators in the same form, and one sentence on what they mean for global AI spending and for A-shares
@@ -85,10 +102,8 @@ The AI industry here is the companies whose disclosed operations materially serv
 | Models | foundation and domain models developed or operated by the issuer |
 | Applications | products whose revenue comes from AI-based features or services |
 
-- [ ] Build the candidate pool and the universe in the Flame sandbox with `baostock`, which works from the cluster. A hand-picked list of well-known names is not a universe
-  - Industries: list the codes with `bs.query_all_stock(day=<cutoff>)` (about a minute; keep SSE and SZSE A-share codes, not indices, not ST), then get each code's CSRC industry with `bs.query_stock_industry(code=...)` (about 0.2 s per call; do not call it without a code, it hangs). Run the lookups as concurrent batches of at most 500 codes with `run_codes`, each logging in on its own. Keep the industries that can serve AI: 计算机、通信和其他电子设备制造业, 软件和信息技术服务业, 互联网和相关服务, 电气机械和器材制造业, 专用设备制造业, 通用设备制造业, 电力、热力生产和供应业. Add an industry when a layer needs it
-  - Market cap: for each pool name, in batches of at most 100 names per sandbox call, take the close on the cutoff session (`query_history_k_data_plus` with fields `date,close,peTTM,pbMRQ,amount,turn`) and `totalShare` from the latest `query_profit_data`; market cap is close times `totalShare`. In every `while rs.next()` loop call `rs.get_row_data()`, or the loop never ends. Write each batch to a file under `/tmp` so later calls reuse it. A name with no value is dropped and counted as a gap
-  - Keep the `top_x` largest by total market capitalization. If you end with fewer, say how many and why. This is only a candidate pool: exposure is confirmed in stage 2
+- [ ] Build the candidate pool and the universe with the china-top-company skill's script, not by hand: `run_code` with `script` `china-top-company/scripts/a_share_screen.py` and `args` `["universe", "start", "--cutoff", "<cutoff date>", "--top-x", "<top_x>"]`, then poll `["status"]` until it is `done` and read `["result", "universe"]`. A hand-picked list of well-known names is not a universe
+- [ ] Keep the `top_x` largest by total market capitalization, as the script does. If it ends with fewer, say how many and why, and list `dropped_without_value` as a gap. This is only a candidate pool: exposure is confirmed in stage 2
 - [ ] Exposure is shown by the company's own disclosure: a revenue line, product, order or customer that serves AI, in a periodic report or exchange announcement. Concept-index membership, a theme label and news mentions do not count
 
 ## Screen and rank
@@ -97,7 +112,7 @@ The ranking has two stages. The first is mechanical and cheap; the second is wha
 
 ### Stage 1: screen (Flame sandbox)
 
-- [ ] Run the china-top-company skill: its market stage supplies identity, financial vintages, and prices for each universe member
+- [ ] Run the china-top-company skill and let it write `china_top_company.md`. Its market stage is the script: `run_code` with `args` `["screen", "start", "--cutoff", "<cutoff date>", "--list-size", "<list_size>"]`, then `status` and `["result", "screen"]`. It supplies identity, the financial vintage and the scores of each universe member
 - [ ] Use one financial vintage for every name: the latest period that at least 70% of the universe had published by the cutoff, stated in the report. Do not mix annual and quarterly figures
 - [ ] Score each name on quality (ROE, net margin, gross margin, operating cash flow to net profit, leverage), growth (net profit and equity growth), valuation (P/E, P/B), and liquidity (turnover, traded value), as percentile averages with the china-top-company formulas
 - [ ] The weights are fixed by this intent and must not be changed: quality 40%, growth 25%, valuation 20%, liquidity 15%
@@ -144,7 +159,8 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 
 Before writing the report, run `date -u +%FT%TZ` and check each item. If an item is incomplete and less than 50 minutes have passed, go back and finish it; do not stop early with budget left. If time is up, write the report anyway with the open items under `### 方法与数据缺口` and the confidence lowered.
 
-- [ ] All four phase 1 packets are complete, or failed with a stated reason
+- [ ] All four phase 1 packets are complete, or failed with a stated reason, and each skill's report, evidence and handoff files exist (written this run or reused under the rules above)
+- [ ] `china_top_company` and one `enterprise_analysis` report per finalist exist
 - [ ] The universe is the `top_x` names built in the sandbox, or a stated, explained shortfall
 - [ ] Every name in the final ranking passed all three stage 2 checks, and each finalist has at least three filing rows in the verification table with a recomputed difference
 - [ ] Each finalist has a profile and the decision table has every component for every finalist
@@ -152,7 +168,7 @@ Before writing the report, run `date -u +%FT%TZ` and check each item. If an item
 
 ## Output
 
-Write the final report to `/opt/data/reports/a7k/<date>/run-<time>/` as `a_share_pick.md`, `a_share_pick_evidence.md` and `a_share_pick_handoff.md` (handoff in the form the skills use). Body text at most 14,000 Unicode code points, excluding citations and evidence. Simplified Chinese.
+Write the final report to `/opt/data/reports/a7k/<date>/run-<time>/` as `a_share_pick.md`, `a_share_pick_evidence.md` and `a_share_pick_handoff.md` (handoff in the form the skills use, listing the paths and `as_of` of every skill report it is built on, reused ones marked). Body text at most 14,000 Unicode code points, excluding citations and evidence. Simplified Chinese.
 
 ```markdown
 ## A股AI产业：最值得买入的股票

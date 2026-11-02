@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 from typing import Any, Mapping
 
 LANGUAGES = ("python", "shell")
@@ -75,3 +76,35 @@ def result_dict(result: Any) -> dict[str, Any]:
 
 def dumps(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False)
+
+
+def scripts_dir() -> str:
+    """Where skills are installed; a skill's scripts are run from there."""
+    return os.environ.get("ALPHASEEK_SKILLS_DIR", "/opt/alphaseek/skills")
+
+
+def script_source(script: Any, argv: Any) -> str:
+    """Python that writes a skill's script into the sandbox's /tmp and runs it with argv, so it can start itself again.
+
+    The script is `<skill>/scripts/<name>.py` under the skills directory.
+    """
+    root = os.path.realpath(scripts_dir())
+    path = os.path.realpath(os.path.join(root, text(script, "script")))
+    parts = os.path.relpath(path, root).split(os.sep)
+    if not path.startswith(root + os.sep) or not path.endswith(".py") or len(parts) != 3 or parts[1] != "scripts":
+        raise ToolError(f"script must be <skill>/scripts/<name>.py under the skills directory: {script}")
+    if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
+        raise ToolError("args must be a list of strings")
+    try:
+        source = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        raise ToolError(f"no such script: {script}") from None
+    name = os.path.relpath(path, root)
+    return (
+        "import os, runpy, sys\n"
+        f"target = os.path.join('/tmp/alphaseek', {name!r})\n"
+        "os.makedirs(os.path.dirname(target), exist_ok=True)\n"
+        f"open(target, 'w', encoding='utf-8').write({source!r})\n"
+        f"sys.argv = [target] + {argv!r}\n"
+        "runpy.run_path(target, run_name='__main__')\n"
+    )

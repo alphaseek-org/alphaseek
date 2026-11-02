@@ -18,7 +18,7 @@ SCRIPT = REPO / "scripts" / "run-intent.sh"
 FAKE_HERMES = '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_HERMES_ARGS"\necho report\nexit "${FAKE_HERMES_EXIT:-0}"\n'
 
 
-class RunIntentTests(unittest.TestCase):
+class Harness(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -53,6 +53,8 @@ class RunIntentTests(unittest.TestCase):
         args = args_file.read_text().splitlines() if args_file.exists() else []
         return done, args
 
+
+class RunIntentTests(Harness):
     def test_preloads_the_skill_the_intent_declares(self):
         self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n")
         done, args = self.run_intent("demo")
@@ -150,6 +152,88 @@ class RepositoryTests(unittest.TestCase):
                 "enterprise-analysis",
             ],
         )
+
+
+# Writes the report files named in FAKE_HERMES_WRITE_ON_RESUME only when resumed (--continue), and logs every call.
+RESUMABLE_HERMES = """#!/bin/sh
+echo "$*" >> "$FAKE_HERMES_CALLS"
+echo report
+case "$*" in
+  *--continue*)
+    d="$HERMES_HOME/reports/a7k/2026-01-01/run-000000"
+    mkdir -p "$d"
+    for f in $FAKE_HERMES_WRITE_ON_RESUME; do printf '## Done\\n### Gaps\\n' > "$d/$f"; done
+    ;;
+esac
+"""
+
+COMPLETE_INTENT = (
+    "---\nskills: [a7k]\nreports: [final.md, part.md]\nsections: [## Done, ### Gaps]\n%s---\n\n# Intent: demo\n"
+)
+
+
+class CompletionTests(Harness):
+    def setUp(self):
+        super().setUp()
+        fake = self.tmp / "bin" / "hermes"
+        fake.write_text(RESUMABLE_HERMES)
+        self.calls = self.tmp / "calls.txt"
+        self.env = {"FAKE_HERMES_CALLS": str(self.calls), "FAKE_HERMES_WRITE_ON_RESUME": "final.md part.md"}
+
+    def call_lines(self):
+        return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    def test_a_run_that_stopped_early_is_resumed_with_what_is_missing(self):
+        self.intent("demo", COMPLETE_INTENT % "")
+        done, _ = self.run_intent("demo", extra_env=self.env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        calls = self.call_lines()
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--continue", calls[1])
+        self.assertIn("[final.md] [part.md]", calls[1])
+        self.assertIn("resuming (1)", done.stderr)
+        self.assertNotIn("incomplete", done.stderr)
+
+    def test_a_complete_run_is_not_resumed(self):
+        self.intent("demo", COMPLETE_INTENT % "")
+        d = self.tmp / "home" / "reports" / "a7k" / "2026-01-01" / "run-000000"
+        fake = self.tmp / "bin" / "hermes"
+        fake.write_text(
+            RESUMABLE_HERMES.replace(
+                "echo report\n",
+                f'echo report\nmkdir -p {d}\nfor f in final.md part.md; do printf "## Done\\n### Gaps\\n" > {d}/$f; done\n',
+            ).replace("echo report\ncase", "echo report\ncase")
+        )
+        done, _ = self.run_intent("demo", extra_env=self.env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(self.call_lines()), 1)
+
+    def test_a_missing_heading_counts_as_missing(self):
+        self.intent("demo", COMPLETE_INTENT.replace("### Gaps", "### Other") % "")
+        done, _ = self.run_intent("demo", extra_env=self.env)
+        self.assertIn("incomplete after", done.stderr)
+        self.assertIn("missing [### Other]", done.stderr)
+
+    def test_resuming_stops_after_the_limit_and_says_what_is_missing(self):
+        self.intent("demo", COMPLETE_INTENT % "")
+        done, _ = self.run_intent(
+            "demo", extra_env={**self.env, "FAKE_HERMES_WRITE_ON_RESUME": "", "ALPHASEEK_MAX_RESUMES": "2"}
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(self.call_lines()), 3)
+        self.assertIn("incomplete after", done.stderr)
+        self.assertIn("[final.md] [part.md]", done.stderr)
+
+    def test_no_resume_when_the_budget_is_nearly_spent(self):
+        self.intent("demo", COMPLETE_INTENT % "budget_minutes: 20\n")
+        done, _ = self.run_intent("demo", extra_env=self.env)
+        self.assertEqual(len(self.call_lines()), 1)
+        self.assertIn("incomplete after", done.stderr)
+
+    def test_an_intent_without_completion_rules_runs_once(self):
+        self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n")
+        done, _ = self.run_intent("demo", extra_env=self.env)
+        self.assertEqual(len(self.call_lines()), 1)
 
 
 if __name__ == "__main__":
