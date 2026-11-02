@@ -99,6 +99,22 @@ workflows:
     train:
       steps: 50 # steps of the training run the eval can start
 
+  # Benchmarks our retrieval stack (sr1 search + crawler) against Hermes's built-in web tools on facts harvested from the
+  # latest a-share run (docs/design/RFE36-search-benchmark). It runs in the eval intent's image, config and volume, reads
+  # the a-share reports, and writes /opt/data/bench/<date>/{tasks,results-*,scores}.json* and summary.json. It only
+  # reports; a person changes the chart on its decision. Needs mcp.sr1 and mcp.crawler.
+  search-bench:
+    schedule: "0 3 * * 0" # weekly, Sunday
+    timeZone: UTC
+    source: a-share # the workflow whose reports supply the tasks
+    arms: [ours, hermes] # add `general` (DuckDuckGo + crawler) to attribute a loss to sr1 or the read path
+    repeats: 3 # runs per batch and arm; a task counts when it is right in the majority
+    maxTurns: 12 # Hermes agent.max_turns per batch, the same for every arm
+    batchSize: 8 # tasks per batch
+    maxTasks: 60 # at most this many gold tasks per run
+    minGoldTasks: 30 # below this the result is "cannot judge"
+    margin: {facts: 3, share: 0.10, precision: 0.02}
+
 # Every intent listed here is installed (a ConfigMap, a volume and a Secret key), and a workflow runs it; to leave one
 # out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ baked into the image. Each intent
 # names its agent, the models it uses (keys of `models`; the first is the primary, the rest are fallbacks), and the

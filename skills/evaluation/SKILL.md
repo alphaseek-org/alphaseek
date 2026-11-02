@@ -76,10 +76,10 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ### Step 4: Decide about training
 
-- **Input:** `search` and `rates` in `eval.json`, the causes from step 3.
-- **Do:** apply "Decision: retrain the search model?" in `evaluation.md`.
-- **Output:** `true` or `false`, and the reason with the counts.
-- **Done when:** the decision follows the rule and the reason cites the call count and the rates.
+- **Input:** `search` and `rates` in `eval.json`, the causes from step 3, and the newest `/opt/data/bench/*/summary.json` written in the last 14 days, if any (written by the search benchmark, `scripts/search_bench.py`, which has its own workflow; this skill only reads it).
+- **Do:** apply "Decision: retrain the search model?" in `evaluation.md`, including its paragraph on the benchmark.
+- **Output:** `true` or `false`, and the reason with the counts and the benchmark's decision when there is one.
+- **Done when:** the decision follows the rule and the reason cites the call count, the rates and the benchmark's decision, reason and `bench.md` path.
 
 ### Step 5: Write the outputs
 
