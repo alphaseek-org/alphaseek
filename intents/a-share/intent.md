@@ -125,7 +125,7 @@ The ranking has two stages. The first is mechanical and cheap; the second is wha
 
 ### Stage 2: verify the shortlist (deep search, crawl, sandbox)
 
-Walk down the shortlist in rank order. A name enters the final ranking only after it passes all three checks below; the final list is the first `list_size` names that pass.
+Walk down the whole shortlist in rank order. A name enters the final ranking only after it passes all three checks below; the final list is the first `list_size` names that pass. Do not stop after the first few: stop only when `list_size` names have passed or every shortlisted name has been tried, and record each name that failed with the check it failed and the evidence. Run the checks of several names at once (one `tool_call` with several searches, one `crawl` of up to 20 URLs), since they are independent.
 
 - [ ] **Driver check.** Ask deep search two separate, focused questions with the company name, code and cutoff: what drove its latest results, and what could invalidate its position (regulatory action, ST or delisting risk, suspension, restatement, large disposals, guidance cuts). Do not merge them into one question. Open at least one cited source with `crawl` and confirm it says what you rely on. An answer with no source, or a source that does not say it, is not evidence
 - [ ] **Filing check.** Take at least three scored inputs (for example revenue, net profit, operating cash flow, total equity) from the company's own periodic report or an exchange disclosure, opened with `crawl` (cninfo's `static.cninfo.com.cn` PDFs are fetchable), and compare each with the stage-1 value for the same period. If the filing is for another period (a half-year report against a Q3 vintage), get the matching report; a comparison across periods is not a check, and `not recomputed` is not an allowed result. A re-pull from the data source stage 1 used is not a check. If a figure differs by more than 5%, use the filed figure, recompute the name's score, and rank again
@@ -133,6 +133,16 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 - [ ] A name that fails any check, or whose evidence cannot be obtained, is **not ranked**. List it under `### 未入榜` with the reason, and move on to the next shortlisted name. There is no option to keep an unverified name in the ranking with a note, and the list may be shorter than `list_size`
 - [ ] Write the drivers, the strongest counter-evidence, and the invalidators of every ranked name from what stage 2 found, each with its evidence ID. Repeating a sentence across names, restating a score as a driver, or using sector-wide risks as a name's counter-evidence does not count
 - [ ] Flag A-share constraints that affect accessibility: T+1, price limits, suspensions, lot size, foreign-access rules
+
+## Research depth
+
+The aim of a run is the most useful evidence the budget can buy, not the shortest report that satisfies the rules. These are minimums. Count them as you go and state the counts in the handoff.
+
+- [ ] **Phase 1.** `china-macro` and `usa-macro`: at least 8 indicators each, each from a page or series opened this run. `industry-trend`: all four streams worked (arXiv counts for at least three categories over 12 months and the top Hugging Face papers of at least three months; at least 10 releases from at least 6 companies across the US and China; at least 10 deals with amounts; at least 8 policy measures across the US, China and the EU). `usa-top-company`: at least 5 companies, each with capex, demand and dependence statements from its latest filing
+- [ ] **Stage 2, for each shortlisted name tried.** The driver check, the invalidator check, the filing check on at least three inputs, and the exposure check, each with an opened source
+- [ ] **Phase 3, for each finalist.** At least 8 sourced facts across: revenue drivers by product and region; customers and concentration; capacity and capex plans; orders or backlog; competitors and its position; governance and regulatory exposure; its valuation against layer peers; and the risks. Each fact has an opened source or says it is missing
+- [ ] **Counter-evidence for the pick and the runner-up.** At least three separate searches each for news or filings that would make the pick wrong (a customer loss, an inventory write-down, a regulatory action, a guidance cut, a competitor's win). Report what was found, and what was searched and not found
+- [ ] **Spend the budget.** If a minimum above is not met, keep working on it. If all are met and less than 60 minutes have passed, use the remaining time to deepen the evidence that most affects the decision: verify more of the runner-ups, read the finalists' latest announcements, and add peer comparisons. Do not finish early because the output rules are satisfied
 
 ## Phase 3: finalists
 
@@ -167,6 +177,8 @@ Before writing the report, run `date -u +%FT%TZ` and check each item. If an item
 - [ ] The universe is the `top_x` names from `mcp__stocks__universe`, or a stated, explained shortfall
 - [ ] Every name in the final ranking passed all three stage 2 checks, and each finalist has at least three filing rows in the verification table with a recomputed difference
 - [ ] Each finalist has a profile and the decision table has every component for every finalist
+- [ ] Every minimum under Research depth is met, or the shortfall is listed under `### 方法与数据缺口` with the reason
+- [ ] The handoff of the final report begins `status:` and then, one per line, `verified: <names that passed>`, `tried: <names tried>`, `searches: <search calls>`, `pages_read: <pages opened>` and `evidence_rows: <rows in the ledger>`. `status: complete` only when `verified` equals `list_size` or `tried` equals the shortlist size; otherwise `status: incomplete`
 - [ ] The report's start, end and duration match the two `date -u` readings
 
 ## Output
