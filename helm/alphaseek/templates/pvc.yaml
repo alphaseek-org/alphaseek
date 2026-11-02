@@ -1,5 +1,4 @@
 {{- range $name, $intent := .Values.intents }}
-{{- if $intent.enabled }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -14,5 +13,4 @@ spec:
   resources:
     requests:
       storage: {{ $intent.storage.size }}
-{{- end }}
 {{- end }}

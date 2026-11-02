@@ -1,6 +1,6 @@
 apiVersion: v2
 name: alphaseek
-description: AlphaSeek, an investment research platform on Flame - Hermes research intents as CronJobs and the MCP servers they use
+description: AlphaSeek, an investment research platform on Flame - Hermes research intents as Argo CronWorkflows and the MCP servers they use
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

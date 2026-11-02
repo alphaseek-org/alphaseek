@@ -1,8 +1,8 @@
 """SEC EDGAR filings and facts for the usa-top-company skill, run in the Flame sandbox (standard library only).
 
 The crawler cannot read sec.gov, which refuses requests without a declared contact, so this script fetches it.
-Set the contact with the environment variable ALPHASEEK_SEC_CONTACT (an email address; the chart passes it
-from `sec.contact`). SEC's fair-access policy allows at most 10 requests a second; the script stays well under it.
+Set the contact with the environment variable ALPHASEEK_SUPPORT_EMAIL (an email address; the chart passes it
+from `support.email`). SEC's fair-access policy allows at most 10 requests a second; the script stays well under it.
 
     filings TICKER... --as-of YYYY-MM-DD [--forms 10-K,10-Q,8-K] [--n 3]   latest filings filed on or before the date
     facts TICKER... --as-of YYYY-MM-DD [--n 4]                              capex and revenue as XBRL reports them
@@ -27,10 +27,10 @@ CONCEPTS = {
 
 
 def user_agent() -> str:
-    contact = os.environ.get("ALPHASEEK_SEC_CONTACT", "").strip()
+    contact = os.environ.get("ALPHASEEK_SUPPORT_EMAIL", "").strip()
     if "@" not in contact:
         sys.exit(
-            "SEC refuses requests without a contact: set ALPHASEEK_SEC_CONTACT to an email address (chart value sec.contact)"
+            "SEC refuses requests without a contact: set ALPHASEEK_SUPPORT_EMAIL to an email address (chart value support.email)"
         )
     return f"AlphaSeek research {contact}"
 

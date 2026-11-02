@@ -9,3 +9,4 @@ Intents run on top of the standalone skills in [`skills/`](../skills): they tell
 | Intent | Goal |
 |---|---|
 | [a-share](a-share/intent.md) | Find the most valuable China A-share AI stock to buy: macro, industry and US read-through context, a verified screen, finalist profiles, then a decision and the report |
+| [eval](eval/intent.md) | Evaluate the latest a-share run: findings ranked by impact with their likely cause, and the health of the search model; run by the Argo workflow after a-share |

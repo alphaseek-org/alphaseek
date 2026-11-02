@@ -14,8 +14,8 @@ DEFAULT_IMAGE = "python:3.12-slim"
 # The sandbox root filesystem is read-only and only /tmp is writable: point pip at /tmp so
 # `pip install pkg` works and the package imports in later calls.
 RUN_ENVS = {"PIP_TARGET": "/tmp/site-packages", "PYTHONPATH": "/tmp/site-packages"}
-# Settings the sandbox gets from this process's environment when set: the contact SEC requires of its clients.
-FORWARDED_ENVS = ("ALPHASEEK_SEC_CONTACT",)
+# Settings the sandbox gets from this process's environment when set: the support email that outside services such as SEC EDGAR require of their clients.
+FORWARDED_ENVS = ("ALPHASEEK_SUPPORT_EMAIL",)
 
 
 def run_envs() -> dict[str, str]:

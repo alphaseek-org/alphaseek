@@ -18,10 +18,11 @@ flame:
   # mounts it into them. TLS files and tokens must come from the image or a volume.
   config: ""
 
-# SEC EDGAR refuses clients that do not name a contact. The usa-top-company skill reads EDGAR from the sandbox, so
-# give an email address (yours or your team's) here; empty leaves the SEC filings of that skill unavailable.
-sec:
-  contact: ""
+# Who to contact about this deployment, for the outside services that ask for it. SEC EDGAR refuses clients that do
+# not name one, and the usa-top-company skill reads EDGAR from the sandbox. Change it to your own address when you
+# deploy this for others; empty leaves the SEC filings of that skill unavailable.
+support:
+  email: support@xflops.io
 
 # The MCP servers, long-lived and reached by Hermes over Streamable HTTP at http://<release>-<server>.<namespace>.svc:<port>/mcp.
 # The chart points Hermes at every enabled server. One Deployment and Service per server, and a PVC for sr1.
@@ -66,23 +67,46 @@ mcp:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {cpu: "1", memory: 1Gi}
 
-# One CronJob per enabled intent; the name must match intents/<name>/ baked into the image. Each intent
-# names its agent, its model endpoint, and the resources and storage of its runs. apiKey never goes into
-# the Hermes config: it is stored in the Secret <release>-tokens and reaches the run as ALPHASEEK_LLM_API_KEY.
-# Keep real values out of git: pass them with `--set` or a values file that is not committed.
-intents:
+# The LLM endpoints the intents use, by name. apiKey never goes into the Hermes config: it is stored in the Secret
+# <release>-tokens and reaches the run as ALPHASEEK_LLM_API_KEY. Keep real values out of git: pass them with `--set`
+# or a values file that is not committed.
+models:
+  default:
+    name: replace-me
+    baseUrl: https://llm.example.com/v1
+    apiKey: "" # required
+
+# The a-share workflow (templates/workflows/a-share.yaml, an Argo CronWorkflow; Argo Workflows and its CRDs must be
+# installed): the a-share intent, then the eval intent, which decides whether the search model is retrained; a training
+# run starts when the eval wrote `true` to its decision file. Another workflow gets its own template and its own entry.
+workflows:
   a-share:
-    enabled: true
-    agent: hermes # the agent that runs the intent; only hermes for now
     schedule: "30 16 * * 1-5" # after the A-share close
     timeZone: Asia/Shanghai
-    model:
-      name: replace-me
-      baseUrl: https://llm.example.com/v1
-      apiKey: "" # required
+    train:
+      steps: 50 # steps of the training run the eval can start
+
+# Every intent listed here is installed (a ConfigMap, a volume and a Secret key), and a workflow runs it; to leave one
+# out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ baked into the image. Each intent
+# names its agent, the models it uses (keys of `models`; the first is the primary, the rest are fallbacks), and the
+# resources and storage of its runs.
+intents:
+  a-share:
+    agent: hermes # the agent that runs the intent; only hermes for now
+    models: [default] # keys of `models`: the first is the primary, the others are fallbacks tried in order
     resources:
       requests: {cpu: 500m, memory: 1Gi}
       limits: {cpu: "2", memory: 4Gi}
     storage: # the reports volume, /opt/data
       size: 5Gi
+      storageClassName: ""
+
+  eval: # evaluates the latest a-share run: the a-share workflow runs it after a-share and mounts a-share's reports
+    agent: hermes
+    models: [default]
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "1", memory: 2Gi}
+    storage:
+      size: 1Gi
       storageClassName: ""

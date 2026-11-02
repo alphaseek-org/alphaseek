@@ -35,7 +35,7 @@ Fetch every external fact through research-and-sourcing.md. Do not collect data 
 
 ## Scripts
 
-`scripts/sec_filings.py` reads SEC EDGAR from the Flame sandbox (the crawler cannot: sec.gov refuses it). Run it with the `run_code` tool: `script` is `usa-top-company/scripts/sec_filings.py` and `args` is one of the lists below. It needs the contact address the chart passes as `ALPHASEEK_SEC_CONTACT` (`sec.contact`); without it the script stops with a message, and the packet is `failed` for that reason.
+`scripts/sec_filings.py` reads SEC EDGAR from the Flame sandbox (the crawler cannot: sec.gov refuses it). Run it with the `run_code` tool: `script` is `usa-top-company/scripts/sec_filings.py` and `args` is one of the lists below. It needs the support email the chart passes as `ALPHASEEK_SUPPORT_EMAIL` (`support.email`); without it the script stops with a message, and the packet is `failed` for that reason.
 
 | `args` | What it prints |
 | --- | --- |

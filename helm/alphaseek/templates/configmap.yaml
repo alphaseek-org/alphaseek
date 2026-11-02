@@ -1,5 +1,7 @@
 {{- range $name, $intent := .Values.intents }}
-{{- if $intent.enabled }}
+{{- if not $intent.models }}{{ fail (printf "intents.%s.models needs at least one model" $name) }}{{ end }}
+{{- range $intent.models }}{{ if not (index $.Values.models .) }}{{ fail (printf "intents.%s.models names %s, which is not under models" $name .) }}{{ end }}{{ end }}
+{{- $model := index $.Values.models (first $intent.models) }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -10,12 +12,22 @@ data:
   # No secrets: credentials come from the environment (key_env).
   config.yaml: |
     model:
-      default: {{ $intent.model.name | quote }}
+      default: {{ $model.name | quote }}
       provider: custom
-      base_url: {{ $intent.model.baseUrl | quote }}
+      base_url: {{ $model.baseUrl | quote }}
       key_env: ALPHASEEK_LLM_API_KEY
       api_mode: chat_completions
-    fallback_providers: []
+    # the first model is the primary; the others are tried in order when it fails (rate limit, overload, connection)
+    fallback_providers:
+      {{- range rest $intent.models }}
+      {{- $fallback := index $.Values.models . }}
+      - provider: custom
+        model: {{ $fallback.name | quote }}
+        base_url: {{ $fallback.baseUrl | quote }}
+        key_env: {{ include "alphaseek.modelKeyEnv" . }}
+        api_mode: chat_completions
+      {{- else }} []
+      {{- end }}
     skills:
       external_dirs:
         - /opt/alphaseek/skills
@@ -53,5 +65,4 @@ data:
       backend: local
       cwd: /opt/data
       timeout: 180
-{{- end }}
 {{- end }}

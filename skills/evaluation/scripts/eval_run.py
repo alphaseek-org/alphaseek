@@ -1,17 +1,19 @@
 """Evaluate one run of the a-share intent and decide whether the search model needs training.
 
-    eval_run.py --reports /opt/data/reports/a7k --sr1-url http://alphaseek-sr1.alphaseek-system.svc:8080/mcp --out eval.json
+    eval_run.py --reports /opt/inputs/a-share/a7k --sr1-metrics-url http://alphaseek-sr1.alphaseek-system.svc:8080/metrics \\
+        --state /opt/data/eval/state.json --out /opt/data/eval/eval.json --metrics-dir /opt/data/eval/metrics
 
 Two kinds of finding, kept apart:
 
 * `report`: deterministic checks of the newest run (files, headings, handoff statuses, verification rows). They tell a
   person what is wrong with the report; they never start training, because a weak report can come from the data, the
   skills or the main model as well as from sr1.
-* `search` and `gate`: how the sr1 `search` tool did since the previous evaluation. sr1 serves cumulative counters at
+* `search`: how the sr1 `search` tool did since the previous evaluation. sr1 serves cumulative counters at
   /metrics (the cluster's Prometheus runs in agent mode and has no query API), so the script keeps the counters of its
   last evaluation in `--state` and takes the difference; a counter that went down means sr1 restarted, and the
-  current value is then the whole window. The first evaluation covers everything since sr1 started. Only this can say
-  the search model needs training, and only with enough calls to judge.
+  current value is then the whole window. The first evaluation covers everything since sr1 started. Running it again
+  for the same run gives the same window, so it is safe to run twice. The script only measures: whether the search
+  model is retrained is the evaluation's decision.
 
 Standard library only.
 """
@@ -81,21 +83,13 @@ def report_checks(run: Path) -> dict:
     return {"run": str(run), "verification_rows": rows, "issues": issues, "ok": not issues}
 
 
-def gate(stats: dict, min_calls: int, max_no_search: float, max_no_answer: float) -> dict:
-    """Whether the search model needs training, from its call statistics alone."""
+def rates(stats: dict) -> dict:
+    """Shares of the calls that never searched or never answered; zero when there were no calls."""
     calls = stats.get("calls", 0)
-    if calls < min_calls:
-        return {
-            "needs_training": False,
-            "reasons": [f"only {calls} search calls; at least {min_calls} are needed to judge"],
-            "judged": False,
-        }
-    reasons = []
-    for key, limit in (("no_search", max_no_search), ("no_answer", max_no_answer)):
-        rate = stats.get(key, 0) / calls
-        if rate > limit:
-            reasons.append(f"{key} in {rate:.0%} of {calls} calls (limit {limit:.0%})")
-    return {"needs_training": bool(reasons), "reasons": reasons, "judged": True}
+    return {
+        "no_search_rate": round(stats.get("no_search", 0) / calls, 4) if calls else 0.0,
+        "no_answer_rate": round(stats.get("no_answer", 0) / calls, 4) if calls else 0.0,
+    }
 
 
 CALL_LINE = re.compile(r"^sr1_search_calls_total\{([^}]*)\}\s+([0-9.eE+-]+)", re.MULTILINE)
@@ -136,24 +130,31 @@ def main(argv: list[str]) -> int:
         "--sr1-metrics-url", required=True, help="for example http://alphaseek-sr1.alphaseek-system.svc:8080/metrics"
     )
     parser.add_argument("--state", required=True, help="file that keeps the counters of the last evaluation")
-    parser.add_argument("--min-calls", type=int, default=10)
-    parser.add_argument("--max-no-search", type=float, default=0.10)
-    parser.add_argument("--max-no-answer", type=float, default=0.20)
-    parser.add_argument("--out")
+    parser.add_argument("--out", help="write the result (JSON) here")
     args = parser.parse_args(argv)
     run = newest_run(Path(args.reports))
     current = parse_calls(fetch(args.sr1_metrics_url))
     state = Path(args.state)
+    for target in (args.state, args.out):
+        if target:
+            Path(target).parent.mkdir(parents=True, exist_ok=True)
     try:
-        previous = json.loads(state.read_text(encoding="utf-8"))
+        saved = json.loads(state.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        previous = None
-    stats = window(current, previous)
-    state.write_text(json.dumps(current), encoding="utf-8")
+        saved = None
+    if saved and "counters" not in saved:  # the state of an older version: the counters alone
+        saved = {"counters": saved}
+    if saved and run and saved.get("run") == str(run) and saved.get("window"):
+        stats = saved["window"]  # this run was already evaluated: the same window, nothing consumed twice
+    else:
+        stats = window(current, saved["counters"] if saved else None)
+        state.write_text(
+            json.dumps({"counters": current, "run": str(run) if run else None, "window": stats}), encoding="utf-8"
+        )
     result = {
         "report": report_checks(run) if run else {"run": None, "issues": ["no run found"], "ok": False},
         "search": stats,
-        "gate": gate(stats, args.min_calls, args.max_no_search, args.max_no_answer),
+        "rates": rates(stats),
     }
     text = json.dumps(result, ensure_ascii=False, indent=2)
     if args.out:

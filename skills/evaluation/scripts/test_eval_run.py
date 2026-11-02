@@ -1,4 +1,4 @@
-"""python3 -m unittest discover -s scripts -p 'test_*.py'"""
+"""python3 -m unittest discover -s skills/evaluation/scripts -p 'test_*.py'"""
 
 import json
 import sys
@@ -15,8 +15,8 @@ import eval_run  # noqa: E402
 TABLE = "| 公司 | 输入 | 值 |\n|---|---|---|\n" + "".join(f"| c{i} | revenue | {i} |\n" for i in range(15))
 
 
-def make_run(root: Path, status="complete", table=TABLE, sections=eval_run.SECTIONS) -> Path:
-    run = root / "2026-11-02" / "run-010000"
+def make_run(root: Path, status="complete", table=TABLE, sections=eval_run.SECTIONS, day="2026-11-02") -> Path:
+    run = root / day / "run-010000"
     run.mkdir(parents=True)
     body = "\n".join(f"{h}\n" + (table if h == "### 核验表" else "x\n") for h in sections)
     for name in eval_run.REPORTS:
@@ -54,19 +54,15 @@ class Report(unittest.TestCase):
             self.assertIsNone(eval_run.newest_run(Path(tmp)))
 
 
-class Gate(unittest.TestCase):
-    def test_too_few_calls_is_not_judged(self):
-        result = eval_run.gate({"calls": 4, "no_search": 4}, 10, 0.1, 0.2)
-        self.assertEqual((result["needs_training"], result["judged"]), (False, False))
+class Rates(unittest.TestCase):
+    def test_shares_of_the_calls(self):
+        self.assertEqual(
+            eval_run.rates({"calls": 20, "no_search": 5, "no_answer": 1}),
+            {"no_search_rate": 0.25, "no_answer_rate": 0.05},
+        )
 
-    def test_a_high_no_search_rate_needs_training(self):
-        result = eval_run.gate({"calls": 20, "no_search": 6, "no_answer": 1}, 10, 0.1, 0.2)
-        self.assertTrue(result["needs_training"])
-        self.assertEqual(len(result["reasons"]), 1)
-        self.assertIn("no_search", result["reasons"][0])
-
-    def test_a_healthy_model_does_not(self):
-        self.assertFalse(eval_run.gate({"calls": 20, "no_search": 1, "no_answer": 2}, 10, 0.1, 0.2)["needs_training"])
+    def test_no_calls_is_zero_not_an_error(self):
+        self.assertEqual(eval_run.rates({"calls": 0}), {"no_search_rate": 0.0, "no_answer_rate": 0.0})
 
 
 EXPOSITION = """# HELP sr1_search_calls_total x
@@ -135,13 +131,17 @@ class Main(unittest.TestCase):
             self.assertEqual(eval_run.main(args), 0)
             first = json.loads((Path(tmp) / "eval.json").read_text())
             self.assertEqual(first["search"]["calls"], 13)
-            self.assertTrue(first["gate"]["needs_training"])  # 5 of 13 calls never searched
+            self.assertEqual(first["rates"]["no_search_rate"], round(5 / 13, 4))  # 5 of 13 calls never searched
             self.assertEqual(first["report"]["run"], str(run))
-            eval_run.main(args)  # nothing new since the first evaluation
+            eval_run.main(args)  # the same run again: the same window, nothing consumed twice
+            again = json.loads((Path(tmp) / "eval.json").read_text())
+            self.assertEqual(again["search"], first["search"])
+            newer = make_run(Path(tmp) / "a7k", day="2026-11-03")  # a new run: only the calls since the last one
+            self.assertEqual(eval_run.newest_run(Path(tmp) / "a7k"), newer)
+            eval_run.main(args)
             second = json.loads((Path(tmp) / "eval.json").read_text())
         self.assertEqual(second["search"]["calls"], 0)
-        self.assertFalse(second["gate"]["needs_training"])
-        self.assertFalse(second["gate"]["judged"])
+        self.assertEqual(second["rates"]["no_search_rate"], 0.0)
 
 
 if __name__ == "__main__":

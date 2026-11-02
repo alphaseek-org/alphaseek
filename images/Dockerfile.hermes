@@ -21,8 +21,7 @@ COPY skills /opt/alphaseek/skills
 COPY intents /opt/alphaseek/intents
 COPY tools /opt/alphaseek/tools
 COPY scripts/run-intent.sh /opt/alphaseek/bin/run-intent
-COPY scripts/eval_run.py /opt/alphaseek/bin/eval_run.py
-RUN chmod 0755 /opt/alphaseek/bin/run-intent /opt/alphaseek/bin/eval_run.py
+RUN chmod 0755 /opt/alphaseek/bin/run-intent
 
 ENV ALPHASEEK_ROOT=/opt/alphaseek \
     PYTHONPATH=/opt/alphaseek/pylibs

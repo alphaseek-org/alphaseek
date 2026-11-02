@@ -6,15 +6,15 @@ AlphaSeek turns research questions into scheduled, source-cited analyses. An AI 
 
 ## How it works
 
-![AlphaSeek architecture: a CronJob starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the crawler and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.](docs/architecture.svg)
+![AlphaSeek architecture: an Argo CronWorkflow starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the crawler and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.](docs/architecture.svg)
 
 | Layer | What it is | Where |
 |---|---|---|
 | Research agent and skills | Hermes running standalone Agent Skills, each a reusable research method. Six so far: AI industry trend, US and China macroeconomy, US and China top AI companies, and enterprise analysis, each source-cited and point-in-time, with reproducible non-advisory rankings | [`skills/`](skills/) |
-| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as a Kubernetes CronJob. First intent: `a-share`, which finds the most valuable China A-share AI stock to buy, using all six skills for its inputs, and writes the report | [`intents/`](intents/README.md) |
+| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as an Argo CronWorkflow, which runs it and then evaluates it. First intent: `a-share`, which finds the most valuable China A-share AI stock to buy, using all six skills for its inputs, and writes the report | [`intents/`](intents/README.md) |
 | Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
 | MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, loaded models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a model it keeps loaded | [`mcps/`](mcps/README.md) |
-| Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronJobs and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
+| Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronWorkflows and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
 
 The skills, the tools, and the MCP servers do not know about intents. An intent only names the skills and tools it needs (`skills: [china-top-company]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
 
@@ -23,17 +23,18 @@ The skills, the tools, and the MCP servers do not know about intents. An intent 
 You need a Kubernetes cluster with Flame installed ([Flame installation guide](https://xflops.io/docs/installation/)) and an OpenAI-compatible LLM endpoint for Hermes. The `sr1` server also needs a Hugging Face token to publish models.
 
 ```sh
-kubectl create namespace alphaseek-system
+# Argo Workflows and Prometheus must be installed first; the script checks for each and installs what is missing:
+scripts/install-platform.sh --dry-run   # shows what it would do; run it without --dry-run to install
 
-# The intent CronJobs and the MCP servers they use, in one release. The chart generates the token the
+# The intent CronWorkflows and the MCP servers they use, in one release. The chart generates the token the
 # servers and Hermes share. Keep real values out of git: pass them with `--set` or an uncommitted values file.
 helm upgrade --install alphaseek helm/alphaseek -n alphaseek-system --set image.tag=TAG \
-  --set intents.a-share.model.name=MODEL --set intents.a-share.model.baseUrl=https://HOST/v1 \
-  --set intents.a-share.model.apiKey=... \
+  --set models.default.name=MODEL --set models.default.baseUrl=https://HOST/v1 \
+  --set models.default.apiKey=... \
   --set mcp.sr1.huggingface.namespace=NAMESPACE --set mcp.sr1.huggingface.model=a7k-sr1 \
   --set mcp.sr1.huggingface.token=... --set-file flame.config=flame.yaml
 
-kubectl -n alphaseek-system create job --from=cronjob/alphaseek-a-share a-share-manual   # run now
+argo -n alphaseek-system submit --from cronwf/alphaseek-a-share   # run now
 ```
 
 Enable or schedule intents, and set each one's model, resources and storage, under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). The [chart README](helm/alphaseek/README.md) covers the images, secrets, the MCP servers, the Flame client config, and operations.
@@ -46,7 +47,7 @@ AlphaSeek is early. What has been exercised so far:
 - Both images build in CI and are published to Docker Hub.
 - Unit tests cover the Flame tools, the intent runner, and both MCP servers with fakes, so they need no Flame cluster.
 
-Not yet run on a cluster: the intent CronJobs end to end, the `sr1` server (training and search), the Flame tools against a live Flame, and Hermes calling the MCP servers.
+Not yet run on a cluster: the intent workflows end to end, the `sr1` server (training and search), the Flame tools against a live Flame, and Hermes calling the MCP servers.
 
 ## Skills
 
@@ -60,6 +61,7 @@ Skills live in `skills/<name>/`. Each is a portable [Agent Skills](https://agent
 | [`usa-top-company`](skills/usa-top-company/SKILL.md) | The United States' leading AI companies by AI layer, with a reproducible non-advisory ranking |
 | [`china-top-company`](skills/china-top-company/SKILL.md) | China's leading AI companies (A-share by default) by AI layer, with a reproducible non-advisory ranking |
 | [`enterprise-analysis`](skills/enterprise-analysis/SKILL.md) | Source-cited, point-in-time analysis of public and private companies, products, and brands: fundamentals, competitive position, peer comparison, and ranking |
+| [`evaluation`](skills/evaluation/SKILL.md) | Evaluates a finished run: what is wrong with its report, which part likely caused it, and (by counters, not by judgment) whether the search model needs training |
 
 Use a skill directly only for development or on hosts that do not use the Helm charts.
 
@@ -93,7 +95,7 @@ Copy any reviewed `skills/<skill-name>/` directory into that host's skill direct
 | `mcps/` | MCP servers (`sr1`, `crawler`) |
 | `images/` | The image builds: `Dockerfile.hermes` and `Dockerfile.mcps`, each with its own `.dockerignore` |
 | `scripts/` | `run-intent.sh`, the intent runner baked into the Hermes image, and its tests |
-| `helm/alphaseek/` | The Helm chart: intent CronJobs and the MCP servers |
+| `helm/alphaseek/` | The Helm chart: intent CronWorkflows and the MCP servers |
 | `docs/` | The architecture diagram |
 | `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/`, `scripts/` and `mcps/`, then builds the two images |
 

@@ -153,6 +153,11 @@ class RepositoryTests(unittest.TestCase):
             ],
         )
 
+    def test_the_eval_intent_runs_on_the_evaluation_skill_and_its_script_exists(self):
+        self.assertEqual(self.declared(REPO / "intents" / "eval" / "intent.md"), ["evaluation"])
+        for script in ("eval_run.py", "sr1_train.py"):
+            self.assertTrue((REPO / "skills" / "evaluation" / "scripts" / script).is_file())
+
 
 # Writes the report files named in FAKE_HERMES_WRITE_ON_RESUME only when resumed (--continue), and logs every call.
 RESUMABLE_HERMES = """#!/bin/sh
