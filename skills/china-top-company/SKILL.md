@@ -9,55 +9,103 @@ metadata:
     requires_toolsets: []
 ---
 
-# China Top AI Companies
+# China top AI companies: runbook
 
-Standalone source-cited, point-in-time identification and ranking of China's leading AI companies by AI layer. Do not load files outside this directory. Each reference below is the source of truth for its topic; do not restate it here.
+Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
-## Load references
+**Purpose.** Identify and rank China's leading AI companies by AI layer, A-share by default, as a source-cited, point-in-time report. Do not load files outside this directory; each reference is the source of truth for its topic and is not restated here.
 
-Open each file with the host skill-reference tool:
+## Inputs
 
-- [ ] [research-and-sourcing.md](references/research-and-sourcing.md) — shared fetch layer for every stage (time contract, tiers, user evidence, ledger, citations)
-- [ ] [market-data.md](references/market-data.md) — stage 1: identity, financials, prices
-- [ ] [company-ranking.md](references/company-ranking.md) — stage 2: scope, AI layers, ranking, presets, report template
+| Input | Required | Default or example | Meaning |
+|---|---|---|---|
+| `as_of` | no | latest closed session, Asia/Shanghai | Point-in-time cutoff; no later facts |
+| `scope` | no | A-share (SSE, SZSE) | Hong Kong or US-listed China-based issuers only on request, as a separate cohort |
+| `layers` | no | all five | Energy and power, hardware, software and platforms, models, applications |
+| `top_x` | no | 100 | Universe size: the largest names by total market cap in CNY |
+| `list_size` | no | 10 per layer | Maximum names in the ranking; a shorter verified list is correct |
+| `industries` | no | none | CSRC industry words that restrict the universe (for the AI theme, see the intent) |
+| `preset` | no | none | `core`, `value`, `high-growth` or `emerging`; used only when the request asks for one |
+| language | no | Simplified Chinese | Language of the report |
 
-## Run
+## Preconditions
 
-- [ ] Stop if there is neither user-provided evidence nor public-research access
-- [ ] Write Simplified Chinese unless the user requests another language
-- [ ] Delegate only public read-only research when the host can contain it; otherwise run sequential bounded passes
-- [ ] Three attempts per artifact, then keep accepted work, mark the run incomplete, and report exact gaps
+- The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
+- Tools: the stocks tools `mcp__stocks__*` for A-share market data, `mcp__crawler__crawl` to read pages, `mcp__sr1__search` to find sources (one narrow question per call), and the Flame sandbox for other calculations.
+- Open these references before step 1:
+  - `references/research-and-sourcing.md`: the fetch layer, the time contract, tiers, the ledger, citations
+  - `references/market-data.md`: stage 1, identity, financials, prices
+  - `references/company-ranking.md`: stage 2, scope, AI layers, ranking, presets, the report template
 
-Fetch every external fact through research-and-sourcing.md. Do not collect data outside that layer.
+## Outputs
 
-1. **Market** — run market-data.md. Record identity, financial vintages, and prices in the ledger.
-2. **Ranking** — run company-ranking.md using that market packet. Fetch any further operating, competitive, or qualitative facts through sourcing. Do not skip stage 1.
+| Output | Where | Form and limit |
+|---|---|---|
+| Report | `reports/a7k/<report-date>/run-<UTC-time>/china_top_company.md` | Simplified Chinese unless asked otherwise; the template and the 12,000 code-point limit are in `company-ranking.md` |
+| Evidence ledger | `china_top_company_evidence.md` (same directory) | One row per fact, with source, tier and verification |
+| Handoff | `china_top_company_handoff.md` (same directory) | First line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths |
 
-## Tools
+## Expectations
 
-In AlphaSeek the A-share market packet (stage 1) comes from the cluster's stocks server, which is the only thing that fetches from the outside sources and serves a cache read as of a date. Use its tools (`mcp__stocks__*`), not the sources themselves:
+- Every fact is fetched through `research-and-sourcing.md` and has a ledger row; nothing is collected outside that layer.
+- Every ranked name has its AI exposure confirmed from its own disclosure, not from a concept label or the screen.
+- The report states which trading day the quotes are from and the financial period used.
+- The result is descriptive research: no investment advice, no target prices, no personalized allocation, no promised outcome.
+- A name whose identity is unresolved, or that is ST, suspended or newly listed without enough history, is excluded and listed with the reason.
 
-| Tool | What it gives |
-| --- | --- |
-| `mcp__stocks__universe` | The `top_x` largest A-shares by market cap as of a date, optionally only some industries, with industry, price, P/E, P/B, market cap, traded value and turnover; `quote_date` and `final` say which trading day the quotes are from |
-| `mcp__stocks__screen` | The stage-1 screen, deterministic: the latest financial period that at least 70% of the universe had announced by the date, percentile scores for quality (ROE, net and gross margin, liability ratio), growth (net profit and revenue growth), valuation (P/E, P/B) and liquidity (traded value, turnover) with the fixed weights 40, 25, 20 and 15, financials ranked among themselves, the top `2 x list_size` names with their component scores and metrics, the names left unscored and why, and a test of each weight moved by 5 points |
-| `mcp__stocks__financials`, `mcp__stocks__quotes` | One company's reporting periods (with the date each was announced) and its latest quote, as of a date |
-| `mcp__stocks__status` | How fresh the cache is, and whether fetching is stopped after a source refused it |
+## Procedure
 
-Check `quote_date` against the date you asked for: the cache holds one snapshot per refreshed day, so for a past date it can return the nearest earlier one, and the report must say which day the quotes are from. Treat the tool results as the stage-1 market packet and record them in the ledger with the stocks server as the source (its data comes from Sina, Tencent and Eastmoney's company-data API) and the retrieval time. The screen's industries are whatever the caller passes; a name's AI exposure is not decided by the screen: stage 2 confirms it from filings. If a tool is unavailable or the cache is empty or stale, write the gap into the handoff (`status: incomplete`) and say what was used instead.
+### Step 1: Prepare the run
 
-## Persist
+- **Input:** the inputs above and the three references.
+- **Do:** open the three references; record `report_date`, timezone, `as_of`, and the retrieval time of each source, as the time contract in `research-and-sourcing.md` says; declare the universe, formula and weights before collecting.
+- **Output:** the declared setup, written at the top of the ledger.
+- **Done when:** `as_of`, scope, layers, `top_x`, `list_size` and the formula with its original weights are stated.
+- **If it fails:** a reference cannot be opened: stop with `status: failed` and name the reference.
 
-When the host can write safely and the request has no non-public or sensitive material, write:
+### Step 2: Collect the market packet (stage 1)
 
-- `reports/a7k/<report-date>/run-<UTC-time>/china_top_company.md`
-- `china_top_company_evidence.md`
-- `china_top_company_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+- **Input:** `as_of`, `top_x`, `industries`.
+- **Do:**
+  1. Call `mcp__stocks__status`. If the cache is empty, or fetching is stopped after a refusal, go to Failure handling.
+  2. Call `mcp__stocks__universe` with `as_of`, `top_x` and `industries`.
+  3. Compare `quote_date` and `final` with the date you asked for. The cache holds one snapshot per refreshed day, so for a past date it can return the nearest earlier one.
+  4. Call `mcp__stocks__screen` with the same `as_of`, `top_x`, `industries` and `list_size`. It picks the latest financial period that at least 70% of the universe had announced by `as_of`, scores quality, growth, valuation and liquidity as percentiles with the fixed weights 40, 25, 20 and 15 (financials ranked among themselves), and returns the top `2 x list_size` names with their component scores and metrics, the names left unscored and why, and a test of each weight moved by 5 points.
+  5. Use `mcp__stocks__financials` and `mcp__stocks__quotes` for one company's periods (with the date each was announced) or its latest quote.
+  6. Record each result in the ledger with the stocks server as the source (its data comes from Sina, Tencent and Eastmoney's company-data API) and the retrieval time.
+- **Output:** the stage-1 market packet in the ledger: identities, the financial vintage, prices, the shortlist and the unscored names.
+- **Done when:** the ledger has the universe, `vintage`, `quote_date` and the shortlist, and the report will state the trading day of the quotes.
+- **If it fails:** see Failure handling.
 
-Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
+### Step 3: Rank (stage 2)
 
-## Capabilities
+- **Input:** the market packet, `company-ranking.md`.
+- **Do:** run `company-ranking.md` on the packet. Confirm each name's AI layer and exposure from its own disclosure. Fetch further operating, competitive or qualitative facts through the sourcing layer and add them to the same ledger. Do not skip stage 1.
+- **Output:** the ranking, per layer and per requested preset, with drivers, strongest counter-evidence and invalidators per name.
+- **Done when:** every ranked name has an opened source for its exposure; every excluded name is listed with its reason.
+- **If it fails:** a name cannot be verified: do not rank it; list it as excluded with the check it failed.
 
-- Use the host's public web-reading tools: in AlphaSeek, deep search (`mcp__sr1__search`) to find sources and `mcp__crawler__crawl` to read them; Hermes's `web` toolset when it is enabled
-- Do not create an executable collector or install a runtime in the host; read market data with the stocks tools (above) and run other computations where the host provides code execution (in AlphaSeek, the Flame sandbox)
-- Hermes: `delegate_task` may delegate; children inherit parent capabilities
+### Step 4: Persist
+
+- **Input:** the report, the ledger, the handoff.
+- **Do:** when the host can write safely and the request has no non-public or sensitive material, write the three files named under Outputs. Do not overwrite an existing run. Do not persist credentials, private source text or user-supplied non-public evidence.
+- **Output:** the three files.
+- **Done when:** all three exist and the handoff's first line is the status.
+- **If it fails:** persistence is unavailable: return the three in the reply and say so.
+
+## Failure handling
+
+| Situation | Action | Status |
+|---|---|---|
+| No user evidence and no public-research access | Stop before collecting | `failed` |
+| A reference cannot be opened | Stop and name it | `failed` |
+| `mcp__stocks__status` shows an empty cache, or fetching stopped | Write the gap into the handoff, say what was used instead, rank only what can be verified | `incomplete` |
+| `quote_date` is not the date asked for | State the day used in the report and the handoff | `complete` if everything else holds |
+| A tool call fails | Retry up to three times in all, then keep the accepted work, report the exact gap | `incomplete` |
+| A name cannot be verified | Exclude it, list it with the reason | `complete` if the rest holds |
+
+## Limits
+
+- Use the host's public web-reading tools: in AlphaSeek, `mcp__sr1__search` to find sources and `mcp__crawler__crawl` to read them.
+- Read A-share market data with the stocks tools, not from the outside sources. Do not create an executable collector or install a runtime in the host; run other computations where the host provides code execution (in AlphaSeek, the Flame sandbox).
+- Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

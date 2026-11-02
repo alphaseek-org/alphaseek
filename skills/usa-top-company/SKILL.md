@@ -9,54 +9,105 @@ metadata:
     requires_toolsets: []
 ---
 
-# USA Top AI Companies
+# USA top AI companies: runbook
 
-Standalone source-cited, point-in-time identification and ranking of the United States' leading AI companies by AI layer. Do not load files outside this directory. Each reference below is the source of truth for its topic; do not restate it here.
+Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
-## Load references
+**Purpose.** Identify and rank the United States' leading AI companies by AI layer as a source-cited, point-in-time report; in AlphaSeek's a-share workflow, read what about five of them disclose that bears on Chinese suppliers. Do not load files outside this directory; each reference is the source of truth for its topic and is not restated here.
 
-Open each file with the host skill-reference tool:
+## Inputs
 
-- [ ] [research-and-sourcing.md](references/research-and-sourcing.md) — shared fetch layer for every stage (time contract, tiers, user evidence, ledger, citations)
-- [ ] [market-data.md](references/market-data.md) — stage 1: identity, financials, prices
-- [ ] [company-ranking.md](references/company-ranking.md) — stage 2: scope, AI layers, ranking, presets, report template
+| Input | Required | Default or example | Meaning |
+|---|---|---|---|
+| `as_of` | no | the latest release or close by the research-start instant | Point-in-time cutoff, with time and timezone; no later facts |
+| `companies` | no | the leading companies by layer | A named list (for example MSFT, GOOGL, META, AMZN, NVDA) or a count |
+| `layers` | no | all five | Energy and power, hardware, software and platforms, models, applications |
+| `preset` | no | none | `core`, `value`, `high-growth` or `emerging`, only when asked for |
+| language | no | Simplified Chinese | Language of the report |
 
-## Run
+## Preconditions
 
-- [ ] Stop if there is neither user-provided evidence nor public-research access
-- [ ] Write Simplified Chinese unless the user requests another language
-- [ ] Delegate only public read-only research when the host can contain it; otherwise run sequential bounded passes
-- [ ] Three attempts per artifact, then keep accepted work, mark the run incomplete, and report exact gaps
+- The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
+- Tool: the Flame sandbox `run_code` tool with `script` `usa-top-company/scripts/sec_filings.py`, which reads SEC EDGAR (the crawler cannot: sec.gov refuses it). It needs the support email the chart passes as `ALPHASEEK_SUPPORT_EMAIL` (`support.email`); without it the script stops with a message.
+- Tool: `mcp__crawler__crawl` for company pages.
+- Open these references before step 1:
+  - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
+  - `references/market-data.md`: stage 1: identity, financials, prices
+  - `references/company-ranking.md`: stage 2: scope, AI layers, ranking, presets, the report template
 
-Fetch every external fact through research-and-sourcing.md. Do not collect data outside that layer.
+## Outputs
 
-1. **Market** — run market-data.md. Record identity, financial vintages, and prices in the ledger.
-2. **Ranking** — run company-ranking.md using that market packet. Fetch any further operating, competitive, or qualitative facts through sourcing. Do not skip stage 1.
+| Output | Where | Form and limit |
+|---|---|---|
+| Report | `reports/a7k/<report-date>/run-<UTC-time>/usa_top_company.md` | Simplified Chinese; template in `company-ranking.md`; at most 12,000 code points excluding citations and evidence |
+| Evidence ledger | `usa_top_company_evidence.md` (same directory) | One row per fact, with source, tier and verification |
+| Handoff | `usa_top_company_handoff.md` (same directory) | First line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths |
 
-## Scripts
+## Expectations
 
-`scripts/sec_filings.py` reads SEC EDGAR from the Flame sandbox (the crawler cannot: sec.gov refuses it). Run it with the `run_code` tool: `script` is `usa-top-company/scripts/sec_filings.py` and `args` is one of the lists below. It needs the support email the chart passes as `ALPHASEEK_SUPPORT_EMAIL` (`support.email`); without it the script stops with a message, and the packet is `failed` for that reason.
+- Each company's capex and demand statement comes from its latest 10-Q or 10-K (or the 8-K that carries its earnings release) filed on or before `as_of`, with the filing URL, form and filing date in the ledger.
+- Dependence on suppliers or customers is stated only from the filing text, with the passage cited; a company without a filing on or before `as_of` is a gap.
+- Every ranked company has its AI exposure confirmed from its own disclosure, not from a concept label.
+- The report is a ranking or read-through, not a pick: no investment advice, target prices or personalized allocation.
 
-| `args` | What it prints |
-| --- | --- |
-| `["filings", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD", "--forms", "10-K,10-Q,8-K", "--n", "3"]` | The latest filings of each ticker filed on or before the date: form, filing date, period and the document URL |
-| `["facts", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD"]` | Capital expenditure and revenue as the filings report them in XBRL: period, value, form and filing date, newest first |
-| `["excerpt", "<filing URL>", "--terms", "capital expenditures,backlog,remaining performance obligations,suppliers", "--max", "8"]` | Passages of that filing around the terms, for the capex, demand and dependence statements |
+## Procedure
 
-Take each company's capex and demand statement from its latest 10-Q or 10-K (or the 8-K that carries its earnings release), through `facts` and `excerpt`, and record the filing URL, form and filing date in the ledger. A company without a filing on or before the date is a gap.
+### Step 1: Prepare the run
 
-## Persist
+- **Input:** the request and the three references.
+- **Do:** open the references; record `report_date`, timezone and `as_of`; declare the companies, layers and formula with its weights before collecting.
+- **Output:** the declared setup at the top of the ledger.
+- **Done when:** the companies and the formula are stated.
+- **If it fails:** a reference cannot be opened: stop with `status: failed` and name it.
 
-When the host can write safely and the request has no non-public or sensitive material, write:
+### Step 2: Collect the market packet from SEC filings (stage 1)
 
-- `reports/a7k/<report-date>/run-<UTC-time>/usa_top_company.md`
-- `usa_top_company_evidence.md`
-- `usa_top_company_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+- **Input:** the companies, `as_of`, `market-data.md`.
+- **Do:**
+  1. List each company's latest filings: `run_code` with `script` `usa-top-company/scripts/sec_filings.py` and `args` `["filings", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD", "--forms", "10-K,10-Q,8-K", "--n", "3"]`.
+  2. Read capital expenditure and revenue as XBRL reports them: `args` `["facts", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD"]`.
+  3. Read the passages for capex, demand and dependence: `args` `["excerpt", "<filing URL>", "--terms", "capital expenditures,backlog,remaining performance obligations,suppliers", "--max", "8"]`.
+  4. Record each result in the ledger with the filing URL, form and filing date.
+- **Output:** the stage-1 packet: identities, financial vintages, and each company's capex, demand and dependence statements.
+- **Done when:** every named company has its statements with a filing on or before `as_of`, or is recorded as a gap.
+- **If it fails:** the script stops for a missing support email: mark the packet `failed` for that reason and stop.
 
-Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
+### Step 3: Rank (stage 2)
 
-## Capabilities
+- **Input:** the packet and `company-ranking.md`.
+- **Do:** run `company-ranking.md` on the packet; fetch further operating or qualitative facts through the sourcing layer and add them to the same ledger. Do not skip stage 1.
+- **Output:** the ranking per layer and per requested preset, with drivers, counter-evidence and invalidators.
+- **Done when:** every ranked company has an opened source for its exposure.
+- **If it fails:** a company cannot be verified: exclude it and list it with the reason.
 
-- Use the host's public web-reading tools: in AlphaSeek, deep search (`mcp__sr1__search`) to find sources and `mcp__crawler__crawl` to read them; Hermes's `web` toolset when it is enabled
-- Do not create an executable collector or install a runtime in the host; computations run where the host provides code execution (in AlphaSeek, the Flame sandbox)
-- Hermes: `delegate_task` may delegate; children inherit parent capabilities
+### Step 4: Write the report
+
+- **Input:** the ranking.
+- **Do:** follow the Output contract in `company-ranking.md`.
+- **Output:** the report text.
+- **Done when:** the report is within its limit and every figure cites an evidence ID.
+
+### Step 5: Persist
+
+- **Input:** the report, the evidence ledger and the handoff.
+- **Do:** when the host can write safely and the request has no non-public or sensitive material, write the three files named under Outputs. Do not overwrite an existing run. Do not persist credentials, private source text or user-supplied non-public evidence.
+- **Output:** `usa_top_company.md`, `usa_top_company_evidence.md` and `usa_top_company_handoff.md` in `reports/a7k/<report-date>/run-<UTC-time>/`.
+- **Done when:** all three exist and the first line of the handoff is the status.
+- **If it fails:** persistence is unavailable: return the three in the reply and say so.
+
+## Failure handling
+
+| Situation | Action | Status |
+|---|---|---|
+| No user-provided evidence and no public-research access | Stop before collecting | `failed` |
+| A reference cannot be opened | Stop and name the reference | `failed` |
+| A tool call fails | Retry; after three attempts in all for the artifact, keep the accepted work and report the exact gap | `incomplete` |
+| The SEC script stops: no support email | Mark the packet failed with that reason | `failed` |
+| A company has no filing on or before `as_of` | Record the gap for that company | `incomplete` |
+| A name cannot be verified | Exclude it and list it with the reason | `complete` if the rest holds |
+
+## Limits
+
+- Do not create an executable collector or install a runtime in the host; run the skill's own script and other computations where the host provides code execution (in AlphaSeek, the Flame sandbox).
+- Find sources with `mcp__sr1__search` (one narrow factual question per call; an answer without sources is not evidence) and read them with `mcp__crawler__crawl`; Hermes's `web` toolset when it is enabled.
+- Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

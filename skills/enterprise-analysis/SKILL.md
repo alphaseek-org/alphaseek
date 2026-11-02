@@ -9,44 +9,99 @@ metadata:
     requires_toolsets: []
 ---
 
-# Enterprise Analysis
+# Enterprise analysis: runbook
 
-Standalone source-cited, point-in-time analysis of named organizations, products, brands, or peer groups. Do not load files outside this directory. Each reference below is the source of truth for its topic; do not restate it here.
+Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
-## Load references
+**Purpose.** Analyze a named organization, product, brand or peer group as a source-cited, point-in-time report: fundamentals, competitive position, peer comparison and, only when requested, a ranking. Do not load files outside this directory; each reference is the source of truth for its topic and is not restated here.
 
-Open each file with the host skill-reference tool:
+## Inputs
 
-- [ ] [research-and-sourcing.md](references/research-and-sourcing.md) — shared fetch layer for every stage (time contract, tiers, user evidence, ledger, citations)
-- [ ] [market-data.md](references/market-data.md) — stage 1: identity, financials, prices
-- [ ] [enterprise-analysis.md](references/enterprise-analysis.md) — stage 2: modes, ranking, report template
+| Input | Required | Default or example | Meaning |
+|---|---|---|---|
+| `subject` | yes | one legal entity, a cohort, a product or brand, a peer group | What to analyze |
+| `mode` | no | enterprise profile | One of the modes in `enterprise-analysis.md`: profile, peer comparison, product or brand profile or comparison, ecosystem map, screen or rank (only when requested) |
+| `as_of` | no | the latest release or close by the research-start instant | Point-in-time cutoff, with time and timezone; no later facts |
+| language | no | Simplified Chinese | Language of the report |
 
-## Run
+## Preconditions
 
-- [ ] Stop if there is neither user-provided evidence nor public-research access
-- [ ] Write Simplified Chinese unless the user requests another language
-- [ ] Delegate only public read-only research when the host can contain it; otherwise run sequential bounded passes
-- [ ] Three attempts per artifact, then keep accepted work, mark the run incomplete, and report exact gaps
+- The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
+- Tools: `mcp__crawler__crawl` to read company filings and pages (cninfo's `static.cninfo.com.cn` PDFs are fetchable); for A-share companies the stocks tools `mcp__stocks__financials` and `mcp__stocks__quotes` give periods and quotes as of a date; the Flame sandbox for calculations.
+- Open these references before step 1:
+  - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
+  - `references/market-data.md`: stage 1: identity, financials, prices
+  - `references/enterprise-analysis.md`: stage 2: modes, ranking, the legal-entity rubric, the report template
 
-Fetch every external fact through research-and-sourcing.md. Do not collect market or enterprise data outside that layer.
+## Outputs
 
-1. **Market** — run market-data.md. Record identity, financial vintages, and prices in the ledger.
-2. **Enterprise** — run enterprise-analysis.md using that market packet. Fetch any further operating, competitive, or qualitative facts through sourcing. Do not skip stage 1.
+| Output | Where | Form and limit |
+|---|---|---|
+| Report | `reports/a7k/<report-date>/run-<UTC-time>/enterprise_analysis.md` | Simplified Chinese; template in `enterprise-analysis.md`; at most 8,000 code points excluding citations and evidence |
+| Evidence ledger | `enterprise_analysis_evidence.md` (same directory) | One row per fact, with source, tier and verification |
+| Handoff | `enterprise_analysis_handoff.md` (same directory) | First line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths |
 
-Synthesize the report only after both stages' evidence is validated.
+## Expectations
 
-## Persist
+- The subject's identity is resolved and unique before any comparison; an entity whose identity is unresolved is not compared, scored or ranked.
+- Product and brand facts are kept apart from the owner's financial, governance and valuation facts, and linked explicitly.
+- Every fact has a ledger row whose source was opened this run; estimates for private entities are labelled with source, date, range and method.
+- All sections of the template are covered; a single-company analysis has no generic score.
+- The report is synthesized only after both stages' evidence is validated.
+- Descriptive research only: no investment advice, target prices, personalized allocation or promised outcomes.
 
-When the host can write safely and the request has no non-public or sensitive material, write:
+## Procedure
 
-- `reports/a7k/<report-date>/run-<UTC-time>/enterprise_analysis.md`
-- `enterprise_analysis_evidence.md`
-- `enterprise_analysis_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+### Step 1: Prepare the run
 
-Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
+- **Input:** the request and the three references.
+- **Do:** open the references; record `report_date`, timezone and `as_of`; state the subject and the mode.
+- **Output:** the declared setup at the top of the ledger.
+- **Done when:** subject, mode and `as_of` are stated.
+- **If it fails:** a reference cannot be opened: stop with `status: failed` and name it.
 
-## Capabilities
+### Step 2: Collect the market packet (stage 1)
 
-- Use the host's public web-reading tools: in AlphaSeek, deep search (`mcp__sr1__search`) to find sources and `mcp__crawler__crawl` to read them; Hermes's `web` toolset when it is enabled
-- Do not create an executable collector or install a runtime in the host; computations run where the host provides code execution (in AlphaSeek, the Flame sandbox)
-- Hermes: `delegate_task` may delegate; children inherit parent capabilities
+- **Input:** the subject, `market-data.md`.
+- **Do:** run `market-data.md`: resolve identity, then collect financial vintages and prices, recording each fact in the ledger.
+- **Output:** the stage-1 packet: identity, financials, prices.
+- **Done when:** identity is unique and the packet is in the ledger.
+- **If it fails:** identity cannot be resolved: continue only as an ambiguity-scoped narrative profile, and say so.
+
+### Step 3: Analyze (stage 2)
+
+- **Input:** the packet and `enterprise-analysis.md`.
+- **Do:** run `enterprise-analysis.md` in the chosen mode, using the packet; fetch further operating, competitive or qualitative facts through the sourcing layer. Do not skip stage 1.
+- **Output:** the analysis, section by section.
+- **Done when:** every template section is covered or states what is missing.
+
+### Step 4: Validate and write
+
+- **Input:** both stages' evidence.
+- **Do:** validate that each fact in the analysis has a ledger row; then write the report per the Output contract in `enterprise-analysis.md`.
+- **Output:** the report text.
+- **Done when:** the report is within its limit and every figure cites an evidence ID.
+
+### Step 5: Persist
+
+- **Input:** the report, the evidence ledger and the handoff.
+- **Do:** when the host can write safely and the request has no non-public or sensitive material, write the three files named under Outputs. Do not overwrite an existing run. Do not persist credentials, private source text or user-supplied non-public evidence.
+- **Output:** `enterprise_analysis.md`, `enterprise_analysis_evidence.md` and `enterprise_analysis_handoff.md` in `reports/a7k/<report-date>/run-<UTC-time>/`.
+- **Done when:** all three exist and the first line of the handoff is the status.
+- **If it fails:** persistence is unavailable: return the three in the reply and say so.
+
+## Failure handling
+
+| Situation | Action | Status |
+|---|---|---|
+| No user-provided evidence and no public-research access | Stop before collecting | `failed` |
+| A reference cannot be opened | Stop and name the reference | `failed` |
+| A tool call fails | Retry; after three attempts in all for the artifact, keep the accepted work and report the exact gap | `incomplete` |
+| Identity cannot be resolved | Write an ambiguity-scoped narrative profile; do not compare or score it | `incomplete` |
+| A section's evidence is missing | State what is missing in that section; do not pad it | `incomplete` |
+
+## Limits
+
+- Do not create an executable collector or install a runtime in the host; run computations where the host provides code execution (in AlphaSeek, the Flame sandbox).
+- Find sources with `mcp__sr1__search` (one narrow factual question per call; an answer without sources is not evidence) and read them with `mcp__crawler__crawl`; Hermes's `web` toolset when it is enabled.
+- Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.
