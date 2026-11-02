@@ -33,10 +33,11 @@ Chart values (`helm/alphaseek/values.yaml`), a new entry under `workflows`:
 |---|---|---|
 | `workflows.search-bench.schedule` | `"0 3 * * 0"` | Weekly, Sunday 03:00 (`timeZone`, default UTC) |
 | `workflows.search-bench.source` | `a-share` | The intent whose runs supply the tasks |
-| `workflows.search-bench.arms` | `[ours, hermes]` | The arms to run; `general` (a diagnostic, section 3) is added when attributing a loss |
+| `workflows.search-bench.arms` | `[a7k, hermes]` | The arms to run; `general` (a diagnostic, section 3) is added when attributing a loss |
 | `workflows.search-bench.repeats` | `3` | Repeats per batch and arm; a task counts as answered or correct when it is so in a majority of them |
 | `workflows.search-bench.maxTurns` | `12` | Hermes `agent.max_turns` per batch, the same for every arm |
 | `workflows.search-bench.batchSize` | `8` | Tasks per batch |
+| `workflows.search-bench.parallel` | `4` | Hermes one-shots running at once within an arm (the arms themselves run one after the other) |
 | `workflows.search-bench.minGoldTasks` | `30` | Below this the result is "cannot judge" |
 | `workflows.search-bench.train.minGoldTasks` | `200` | Fewer distinct gold facts than this and the training set is not built ("collect more runs") |
 | `workflows.search-bench.train.hotpotShare` | `0.75` | Share of HotpotQA examples in the training mix |
@@ -55,13 +56,13 @@ None. The benchmark is a batch job and exposes no endpoint. It calls the existin
 | Command | Does |
 |---|---|
 | `harvest --reports DIR --out DIR` | Build `tasks.jsonl` and `questions.jsonl` from the newest run |
-| `run --tasks FILE --arm ours\|hermes\|general --out FILE` | Run one arm over the tasks |
+| `run --tasks FILE --arm a7k\|hermes\|general --out FILE` | Run one arm over the tasks |
 | `score --tasks FILE --results FILE...` | Score the results into per-arm metrics |
 | `summarize --dir DIR` | Write `summary.json` and `bench.md`, with the decision |
 | `dataset --dir DIR --out DIR` | Build the sr1 training set from the benchmark's tasks (see *Training data*) |
 | `all` | harvest, run, score and summarize in order, as the workflow runs it |
 
-Common flags: `--repeats`, `--max-turns`, `--batch-size`, `--min-gold-tasks`, `--dry-run` (harvest and show the tasks, no arm calls). Exit code 0 on a completed benchmark (whatever the decision), 1 on a failure to run, 2 on bad arguments.
+Common flags: `--repeats`, `--parallel`, `--max-turns`, `--batch-size`, `--min-gold-tasks`, `--dry-run` (harvest and show the tasks, no arm calls). Exit code 0 on a completed benchmark (whatever the decision), 1 on a failure to run, 2 on bad arguments.
 
 **Other Interfaces:**
 
@@ -87,7 +88,7 @@ Data formats, all JSON Lines or JSON under `$ALPHASEEK_BENCH_DIR/<run-date>/`:
 
 - **In Scope:** harvesting tasks from the evidence ledgers and the sr1 call log; our stack against Hermes's built-in tools, plus one diagnostic arm; deterministic scoring; a decision rule; a weekly workflow; the training set built from the tasks (its data, split and reward definition).
 - **Out of Scope:** switching tools automatically (the benchmark reports; a person or the evaluation intent decides); an LLM judge of correctness; the sr1 training code (a separate RFE): the retriever over the frozen corpus and the reward function are specified here, but implemented there; judging the investment content of a report; synthetic question generators (FRED, SEC XBRL, arXiv), which remain a later source of extra tasks.
-- **Limitations:** the tasks only cover facts a run needed and found (survivorship): gap tasks are reported as a second view but cannot enter the decision, and the gold is biased toward `ours`: a run found these facts with its own tools, so a fact the crawler can read is more likely to be in the ledger than one only Hermes's search could reach. The report splits results by `found_by`, so a win that holds only on `crawler`-found tasks is visible as such, and a Hermes win is the stronger evidence of the two; so the result says which kinds of facts it covers and not that Hermes's tools or ours are better everywhere; web results vary, mitigated by repeats; an arm's quality on Chinese-language sources may differ from English ones, and the report breaks results down by source type but does not equalize them.
+- **Limitations:** the tasks only cover facts a run needed and found (survivorship): gap tasks are reported as a second view but cannot enter the decision, and the gold is biased toward `a7k`: a run found these facts with its own tools, so a fact the crawler can read is more likely to be in the ledger than one only Hermes's search could reach. The report splits results by `found_by`, so a win that holds only on `crawler`-found tasks is visible as such, and a Hermes win is the stronger evidence of the two; so the result says which kinds of facts it covers and not that Hermes's tools or a7k are better everywhere; web results vary, mitigated by repeats; an arm's quality on Chinese-language sources may differ from English ones, and the report breaks results down by source type but does not equalize them.
 
 **Feature Interaction:**
 
@@ -106,7 +107,7 @@ flowchart LR
   run[a-share run<br/>evidence ledgers] --> H[harvester]
   log[sr1 call log] --> H
   H --> T[(tasks.jsonl)]
-  T --> O[ours: Hermes + sr1 search + crawl]
+  T --> O[a7k: Hermes + sr1 search + crawl]
   T --> HM[hermes: Hermes + built-in web tools]
   T -. only to attribute a loss .-> G[general: Hermes + DDG + crawl]
   O --> S[scorer]
@@ -123,17 +124,17 @@ One script, run as its own Argo CronWorkflow, so the a-share workflow is not slo
 
 - **Harvester.** Reads `*_evidence.md` of the newest run (a tolerant markdown-table parser; the columns vary by skill), selects rows, normalizes them, and writes tasks.
 - **Normalizer.** The main LLM turns a selected row into `{entity, metric, period, unit, value, as_of}` under a strict JSON schema; a deterministic check then requires the value to appear in the row's own text. The task question is generated from the fields, not from the LLM's phrasing: "As of {as_of}, what is {metric} of {entity} for {period}? Give the value with its unit and the URL of the source you used."
-- **Arm runners.** Every arm is **Hermes, the same agent that runs the intents**, with the same LLM, the same system prompt, the same turn budget and the same `as_of`; the arms differ only in the **tools** their config exposes and in one line of the prompt that names them (Hermes defers MCP tools behind `tool_search`, so an arm that is not told its tools may never look for them; production prompts and skills name theirs too). One agent loop for all arms is what makes the tools the only variable (a custom loop for one arm and Hermes for another would compare agents, not tools), and it matches production, where `ours` is Hermes plus the sr1 and crawler MCP tools.
+- **Arm runners.** Every arm is **Hermes, the same agent that runs the intents**, with the same LLM, the same system prompt, the same turn budget and the same `as_of`; the arms differ only in the **tools** their config exposes and in one line of the prompt that names them (Hermes defers MCP tools behind `tool_search`, so an arm that is not told its tools may never look for them; production prompts and skills name theirs too). One agent loop for all arms is what makes the tools the only variable (a custom loop for one arm and Hermes for another would compare agents, not tools), and it matches production, where `a7k` is Hermes plus the sr1 and crawler MCP tools.
 
   | Arm | Role | Hermes config for the arm |
   |---|---|---|
   | **hermes** | the baseline to beat | the built-in `web` toolset on (`web_search`, `web_extract`); no MCP servers |
-  | **ours** | the challenger: the stack production uses | the `web` toolset off; the sr1 `search` and crawler `crawl` MCP tools on |
+  | **a7k** | the challenger: AlphaSeek's own stack, as production uses it | the `web` toolset off; the sr1 `search` and crawler `crawl` MCP tools on |
   | **general** | a diagnostic, run only to attribute a loss | the `web` toolset off; the crawler `crawl` plus a small DuckDuckGo search MCP server (`ddgs`, the library sr1's web retriever uses), shipped with the benchmark |
 
-  `ours` is the sr1 search tool **and** the crawler together, because that is how a run uses them: sr1 finds the page, `crawl` reads it. Comparing sr1 alone with Hermes's search-and-extract would not match production. The image's Hermes only accepts its own home (`/opt/data`; a scratch `HERMES_HOME` is refused with `profile_mismatch`), so the arms run in that home and the runner swaps `config.yaml` for each arm and restores it afterwards, as `run-intent` does; Hermes reads the config on every call, so the swap takes effect. The benchmark pod runs nothing else. The call budget is Hermes's `agent.max_turns`; a batch that runs out is cut and scored on what it returned.
+  `a7k` is the sr1 search tool **and** the crawler together, because that is how a run uses them: sr1 finds the page, `crawl` reads it. Comparing sr1 alone with Hermes's search-and-extract would not match production. The image's Hermes only accepts its own home (`/opt/data`; a scratch `HERMES_HOME` is refused with `profile_mismatch`), so the arms run in that home and the runner swaps `config.yaml` for each arm and restores it afterwards, as `run-intent` does; Hermes reads the config on every call, so the swap takes effect. The benchmark pod runs nothing else. The call budget is Hermes's `agent.max_turns`; a batch that runs out is cut and scored on what it returned.
 
-  Tasks are grouped into batches on the same entity or source; the arm returns a JSON list `[{id, value, unit, source_url}]`, with `not_found` allowed. The prompt asks for narrow questions, as the skills do. Each arm records model tokens (from Hermes's `--usage-file`) and wall time; Hermes does not report tool calls, so a call count is not recorded. Each batch runs `repeats` times per arm; a task is judged by the majority of its repeats.
+  Tasks are grouped into batches on the same entity or source; the arm returns a JSON list `[{id, value, unit, source_url}]`, with `not_found` allowed. The prompt asks for narrow questions, as the skills do. Each arm records model tokens (from Hermes's `--usage-file`) and wall time; Hermes does not report tool calls, so a call count is not recorded. Each batch runs `repeats` times per arm; a task is judged by the majority of its repeats. **Speed:** the arms run one after the other (they swap the one config), but within an arm the batches and repeats are independent and run `parallel` Hermes one-shots at a time (default 4). Behind those calls Flame does the heavy part: sr1's GPU executors and the crawler's executors scale out with the concurrent calls; the benchmark pod itself only drives Hermes. Both arms use the same `parallel`, so the comparison stays fair; wall time per task is recorded but not scored.
 - **Scorer.** Matches, grounds and counts (below).
 - **Summarizer.** Aggregates repeats by majority, applies the decision rule, writes `summary.json` and `bench.md`.
 - **Workflow.** A CronWorkflow step running `search_bench.py all` in the Hermes image.
@@ -182,20 +183,20 @@ The kind is set by the normalizer when the task is made, and the tolerance is st
 | gap_found, fabricated, ungrounded_correct | as above |
 | cost | tokens and seconds per task |
 
-*Decision.* The question is whether `ours` beats `hermes`. Both arms answered the same tasks, so the comparison is **paired**: only the tasks where they differ carry information. Let `ours_only` be the gold tasks `ours` got correct and `hermes` did not, and `hermes_only` the reverse (tasks both got right or both missed cancel out). The **lead** is `ours_only - hermes_only`, which equals `correct(ours) - correct(hermes)`, but the two counts are also reported, since a lead of 5 from 6 against 1 is firmer than 25 against 20. With results by majority of repeats and at least `minGoldTasks` gold tasks, let `margin` be max(`facts`, `share` of requested) and require, for a win, `ours_only` to be at least twice `hermes_only`:
+*Decision.* The question is whether `a7k` beats `hermes`. Both arms answered the same tasks, so the comparison is **paired**: only the tasks where they differ carry information. Let `a7k_only` be the gold tasks `a7k` got correct and `hermes` did not, and `hermes_only` the reverse (tasks both got right or both missed cancel out). The **lead** is `a7k_only - hermes_only`, which equals `correct(a7k) - correct(hermes)`, but the two counts are also reported, since a lead of 5 from 6 against 1 is firmer than 25 against 20. With results by majority of repeats and at least `minGoldTasks` gold tasks, let `margin` be max(`facts`, `share` of requested) and require, for a win, `a7k_only` to be at least twice `hermes_only`:
 
 | Outcome | Condition | Action |
 |---|---|---|
-| **ours wins** | the lead is at least the margin, `ours_only` is at least twice `hermes_only`, and `precision(ours)` is at most `precision` below `precision(hermes)` | keep sr1 and the crawler for research runs |
-| **Hermes wins or ties** | the lead is below the margin, or `ours_only` is under twice `hermes_only` | a person switches the chart back to Hermes's built-in `web` toolset for research runs; sr1 and the crawler stay only if something else uses them. A tie goes to Hermes: it costs nothing extra |
+| **a7k wins** | the lead is at least the margin, `a7k_only` is at least twice `hermes_only`, and `precision(a7k)` is at most `precision` below `precision(hermes)` | keep sr1 and the crawler for research runs |
+| **Hermes wins or ties** | the lead is below the margin, or `a7k_only` is under twice `hermes_only` | a person switches the chart back to Hermes's built-in `web` toolset for research runs; sr1 and the crawler stay only if something else uses them. A tie goes to Hermes: it costs nothing extra |
 | **cannot judge** | fewer than `minGoldTasks` gold tasks | no decision; collect more runs |
 
-When `ours` does not win, run the `general` arm on the same tasks to attribute it:
+When `a7k` does not win, run the `general` arm on the same tasks to attribute it:
 
-| `general` vs `ours` | Reading | Action |
+| `general` vs `a7k` | Reading | Action |
 |---|---|---|
-| `general` beats `ours` by the margin | sr1 is the weak part | train sr1 on these tasks (section 4), or drop sr1 and keep the crawler |
-| `general` is level with `ours` and below `hermes` | the search and read path, not sr1 | fix the retrieval path (sources, extraction, query rules) |
+| `general` beats `a7k` by the margin | sr1 is the weak part | train sr1 on these tasks (section 4), or drop sr1 and keep the crawler |
+| `general` is level with `a7k` and below `hermes` | the search and read path, not sr1 | fix the retrieval path (sources, extraction, query rules) |
 | all three are poor on a task type | the data source | change the skill or the source, not the model |
 
 The margins are first guesses to be tuned on the first results; with few tasks a gap of one or two facts is noise.
@@ -204,7 +205,7 @@ The margins are first guesses to be tuned on the first results; with few tasks a
 
 **Training data:**
 
-Used only when the benchmark says sr1 is the weak part (the `general` arm beats `ours`, or sr1 is behind on a task type) and a person or the eval intent starts a training run. Today sr1 trains on HotpotQA: short Wikipedia questions, a BM25 corpus of their own paragraphs, exact-match reward. The benchmark's tasks add what that lacks: questions about current company and macro figures, answered from official sources.
+Used only when the benchmark says sr1 is the weak part (the `general` arm beats `a7k`, or sr1 is behind on a task type) and a person or the eval intent starts a training run. Today sr1 trains on HotpotQA: short Wikipedia questions, a BM25 corpus of their own paragraphs, exact-match reward. The benchmark's tasks add what that lacks: questions about current company and macro figures, answered from official sources.
 
 *Examples.* The `dataset` command writes `train.jsonl` and `heldout.jsonl`, one example per line, in HotpotQA's shape plus the matching fields:
 
@@ -219,7 +220,7 @@ Used only when the benchmark says sr1 is the weak part (the `general` arm beats 
 - **gap** tasks are not used: their truth is unknown.
 - **Phrasing.** Besides the generated question, a question the agent really asked sr1 (from `questions.jsonl`) is added as a second phrasing of a gold example when the scorer matched that call's answer to the same fact; no other call-log question is used, because without a gold there is no reward.
 
-*Corpus for training rollouts.* Training searches a **frozen corpus**, not the live web: live pages change, rate-limit and cost, and a rollout whose page disappeared teaches nothing. The corpus is the stored source texts (`sources/<sha256>.txt`) of the training tasks, split into passages, plus distractors: passages from the other tasks' sources and the existing HotpotQA paragraphs. It is indexed with the BM25 index sr1 already builds. Training therefore differs from deployment (static pages against live web); the benchmark closes the loop by always measuring the trained model on the live web, so a model that only learned the frozen corpus shows up as no gain on the `ours` arm.
+*Corpus for training rollouts.* Training searches a **frozen corpus**, not the live web: live pages change, rate-limit and cost, and a rollout whose page disappeared teaches nothing. The corpus is the stored source texts (`sources/<sha256>.txt`) of the training tasks, split into passages, plus distractors: passages from the other tasks' sources and the existing HotpotQA paragraphs. It is indexed with the BM25 index sr1 already builds. Training therefore differs from deployment (static pages against live web); the benchmark closes the loop by always measuring the trained model on the live web, so a model that only learned the frozen corpus shows up as no gain on the `a7k` arm.
 
 *Reward.* Per rollout, 1 when the final answer matches the gold under the same matching rule as the scorer (section 3, *Matching*) **and** the value appears in a passage the rollout retrieved; otherwise 0. A `none` example is rewarded when the model searched at least once and answered `not_found`. A rollout with no search is 0 on every example: that is run 9's failure, and it should never pay. The existing exact-match reward stays for the HotpotQA share.
 
@@ -227,7 +228,7 @@ Used only when the benchmark says sr1 is the weak part (the `general` arm beats 
 
 *Split.* The held-out set is never trained on: every example from the latest run date, and every example from one source domain in five (chosen by a hash of the domain, so it is stable). Splitting by date tests recency, and by domain tests unseen sources. Everything in `heldout.jsonl` is also used to check the new model.
 
-*Acceptance.* The training job publishes under a dated name and does not replace the served model (already the workflow's rule). The new model is run as the `ours` arm on `heldout.jsonl` and on the next benchmark, and is promoted only if it beats the current model by the paired rule in *Decision*; if it does not, nothing changes.
+*Acceptance.* The training job publishes under a dated name and does not replace the served model (already the workflow's rule). The new model is run as the `a7k` arm on `heldout.jsonl` and on the next benchmark, and is promoted only if it beats the current model by the paired rule in *Decision*; if it does not, nothing changes.
 
 *Files.* `$ALPHASEEK_BENCH_DIR/train/<date>/{train,heldout,corpus}.jsonl` and `manifest.json` (the counts, the split, the hashes, the source runs). The training run records the manifest id, so a model can be traced to its data. The sr1 `train` tool taking a dataset argument is the change in the separate RFE.
 
@@ -252,24 +253,24 @@ Used only when the benchmark says sr1 is the weak part (the `general` arm beats 
 **Basic Use Cases:**
 
 **Example 1: our stack beats Hermes's tools**
-- Sunday 03:00 the workflow harvests the latest a-share run and runs `ours` and `hermes` over the tasks.
-- Say `ours` is correct on 41 of 52 gold tasks at 0.93 precision and `hermes` on 33 at 0.88: 10 tasks only `ours` got, 2 only `hermes` got. The margin is max(3, 10% of 52) = 5, the lead is 8 and 10 is at least twice 2, so `ours` wins.
+- Sunday 03:00 the workflow harvests the latest a-share run and runs `a7k` and `hermes` over the tasks.
+- Say `a7k` is correct on 41 of 52 gold tasks at 0.93 precision and `hermes` on 33 at 0.88: 10 tasks only `a7k` got, 2 only `hermes` got. The margin is max(3, 10% of 52) = 5, the lead is 8 and 10 is at least twice 2, so `a7k` wins.
 - The eval intent records "keep sr1 and the crawler" with these numbers in its next report.
 
-**Example 2: Hermes's tools match ours**
-- `ours` is correct on 34 and `hermes` on 33, a lead of 1, inside the margin. The rule says Hermes wins or ties, so the report recommends switching research runs back to the built-in `web` toolset, a values change a person makes.
+**Example 2: Hermes's tools match a7k**
+- `a7k` is correct on 34 and `hermes` on 33, a lead of 1, inside the margin. The rule says Hermes wins or ties, so the report recommends switching research runs back to the built-in `web` toolset, a values change a person makes.
 - The report says what we would save (no sr1 GPU, no model to train) and what the numbers were.
 
-**Example 3: ours loses, and the diagnostic says why**
-- `hermes` is correct on 38 tasks against 30 for `ours`. The `general` arm is run on the same tasks and returns 37. DuckDuckGo plus the crawler beats sr1 plus the crawler, so sr1 is the weak part. The decision is to train sr1 on these tasks, or to drop it and keep the crawler.
+**Example 3: a7k loses, and the diagnostic says why**
+- `hermes` is correct on 38 tasks against 30 for `a7k`. The `general` arm is run on the same tasks and returns 37. DuckDuckGo plus the crawler beats sr1 plus the crawler, so sr1 is the weak part. The decision is to train sr1 on these tasks, or to drop it and keep the crawler.
 
 **Example 4: a source regresses**
 - All arms score near zero on tasks sourced from one site, which started refusing requests. The decision is to fix the source in the skill, not the model.
 
 **Advanced Use Cases:**
 
-- After a sr1 retrain, run the benchmark on the same tasks with the new model repo and compare with the previous `summary.json` (same task ids, a different `ours` version).
-- After a Hermes upgrade, rerun the `hermes` arm only (`--arm hermes`): its tools may have improved, and the bar for `ours` moves with them.
+- After a sr1 retrain, run the benchmark on the same tasks with the new model repo and compare with the previous `summary.json` (same task ids, a different `a7k` version).
+- After a Hermes upgrade, rerun the `hermes` arm only (`--arm hermes`): its tools may have improved, and the bar for `a7k` moves with them.
 
 ## 5. References
 

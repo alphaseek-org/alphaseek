@@ -107,10 +107,11 @@ workflows:
     schedule: "0 3 * * 0" # weekly, Sunday
     timeZone: UTC
     source: a-share # the workflow whose reports supply the tasks
-    arms: [ours, hermes] # add `general` (DuckDuckGo + crawler) to attribute a loss to sr1 or the read path
+    arms: [a7k, hermes] # add `general` (DuckDuckGo + crawler) to attribute a loss to sr1 or the read path
     repeats: 3 # runs per batch and arm; a task counts when it is right in the majority
     maxTurns: 12 # Hermes agent.max_turns per batch, the same for every arm
     batchSize: 8 # tasks per batch
+    parallel: 4 # Hermes one-shots running at once within an arm; sr1 and the crawler scale out on Flame behind them
     maxTasks: 60 # at most this many gold tasks per run
     minGoldTasks: 30 # below this the result is "cannot judge"
     margin: {facts: 3, share: 0.10, precision: 0.02}

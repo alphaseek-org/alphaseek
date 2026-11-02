@@ -1,7 +1,7 @@
 """Benchmark our retrieval stack against Hermes's built-in web tools (docs/design/RFE36-search-benchmark).
 
     search_bench.py harvest --reports /opt/inputs/a-share/a7k --out /opt/data/bench
-    search_bench.py run --tasks T.jsonl --arm ours|hermes|general --out results-ours.jsonl
+    search_bench.py run --tasks T.jsonl --arm a7k|hermes|general --out results-a7k.jsonl
     search_bench.py score --tasks T.jsonl --results results-*.jsonl --out scores.json
     search_bench.py summarize --dir /opt/data/bench/2026-11-02
     search_bench.py dataset --bench /opt/data/bench --out /opt/data/bench/train/2026-11-02
@@ -85,7 +85,13 @@ def harvest(args, chat=None, fetch=None) -> Path:
 
 
 def run_settings(args) -> dict:
-    return {"maxTurns": args.max_turns, "batchSize": args.batch_size, "repeats": args.repeats, "timeout": args.timeout}
+    return {
+        "maxTurns": args.max_turns,
+        "batchSize": args.batch_size,
+        "repeats": args.repeats,
+        "timeout": args.timeout,
+        "parallel": args.parallel,
+    }
 
 
 def run(args) -> int:
@@ -236,6 +242,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--max-turns", type=int, default=12)
         p.add_argument("--batch-size", type=int, default=8)
         p.add_argument("--timeout", type=int, default=900)
+        p.add_argument("--parallel", type=int, default=4, help="Hermes one-shots running at once within an arm")
         p.add_argument("--min-gold-tasks", type=int, default=30)
         p.add_argument("--margin-facts", type=float, default=3)
         p.add_argument("--margin-share", type=float, default=0.10)
@@ -272,7 +279,7 @@ def parser() -> argparse.ArgumentParser:
     a = sub.add_parser("all")
     common(a)
     source(a)
-    a.add_argument("--arms", nargs="+", choices=bench_arms.ARMS, default=["ours", "hermes"])
+    a.add_argument("--arms", nargs="+", choices=bench_arms.ARMS, default=["a7k", "hermes"])
     return top
 
 
