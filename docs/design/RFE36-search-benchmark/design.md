@@ -21,7 +21,7 @@ What exists is indirect. The call log and `/metrics` (#28) say whether sr1 searc
 3. Produce a result the evaluation intent can act on: keep our stack, switch the chart back to Hermes's tools, or fix a part.
 4. Keep the task set growing with every run, in the shape sr1 training needs.
 
-"Beat" means **more right data**: more correct facts at no lower precision. More answers with more wrong values is not winning. Success criterion: on at least 30 gold tasks, the report says whether our stack beats Hermes's tools by the margin in section 3 (Algorithms), reproducibly across two runs of the benchmark on the same tasks.
+"Beat" means **more right data**, defined in section 3 (Algorithms, *Definitions*): more **correct** facts, each matching the gold value and grounded in text the arm retrieved, at no lower precision. More answers with more wrong values is not winning. Success criterion: on at least 30 gold tasks, the report says whether our stack beats Hermes's tools by the margin in section 3 (Algorithms), reproducibly across two runs of the benchmark on the same tasks.
 
 ## 2. Function Specification
 
@@ -34,7 +34,7 @@ Chart values (`helm/alphaseek/values.yaml`), a new entry under `workflows`:
 | `workflows.search-bench.schedule` | `"0 3 * * 0"` | Weekly, Sunday 03:00 (`timeZone`, default UTC) |
 | `workflows.search-bench.source` | `a-share` | The intent whose runs supply the tasks |
 | `workflows.search-bench.arms` | `[ours, hermes]` | The arms to run; `general` (a diagnostic, section 3) is added when attributing a loss |
-| `workflows.search-bench.repeats` | `3` | Repeats per batch and arm; the median counts |
+| `workflows.search-bench.repeats` | `3` | Repeats per batch and arm; a task counts as answered or correct when it is so in a majority of them |
 | `workflows.search-bench.callBudget` | `12` | Tool calls an arm may make per batch |
 | `workflows.search-bench.batchSize` | `8` | Tasks per batch |
 | `workflows.search-bench.minGoldTasks` | `30` | Below this the result is "cannot judge" |
@@ -69,14 +69,14 @@ Data formats, all JSON Lines or JSON under `$ALPHASEEK_BENCH_DIR/<run-date>/`:
   ```json
   {"id": "20261102-064603-AE4", "run": "a7k/2026-11-02/run-064603", "evidence_id": "AE4", "kind": "gold",
    "entity": "中际旭创", "metric": "归母净利润", "period": "2026Q1-Q3", "as_of": "2026-11-02",
-   "unit": "亿元", "value": 222.38, "tolerance": {"rel": 0.005},
+   "unit": "亿元", "value": 222.38, "value_kind": "amount", "tolerance": {"rel": 0.005},
    "source_url": "https://...", "source_sha256": "...", "question": "As of 2026-11-02, what is ..."}
   ```
 
   A `gap` task has `"kind": "gap"` and `"value": null`. A no-answer task has `"kind": "none"`.
 - `questions.jsonl`: the agent's real sr1 questions from the call log (`question`, `searches`, `answer`, `sources`, `at`).
 - `results-<arm>.jsonl`: one line per task per repeat: `{task_id, arm, repeat, value, unit, source_url, not_found, retrieved: [refs], calls, tokens, seconds}`.
-- `summary.json`: the metrics per arm and per task type, the decision and its reason, counts of rows parsed and dropped (with reasons), and the versions (Hermes, the LLM name, the sr1 model repo).
+- `summary.json`: the metrics per arm and per task type, the decision and its reason, counts of rows parsed and dropped (with reasons: `unfetchable`, `stale`, value not in the row text), and the versions (Hermes, the LLM name, the sr1 model repo).
 - `bench.md`: a short written report.
 - Sources are stored as `sources/<sha256>.txt`, referenced by `source_sha256`.
 
@@ -84,7 +84,7 @@ Data formats, all JSON Lines or JSON under `$ALPHASEEK_BENCH_DIR/<run-date>/`:
 
 - **In Scope:** harvesting tasks from the evidence ledgers and the sr1 call log; our stack against Hermes's built-in tools, plus one diagnostic arm; deterministic scoring; a decision rule; a weekly workflow; the training-set format of the tasks.
 - **Out of Scope:** switching tools automatically (the benchmark reports; a person or the evaluation intent decides); an LLM judge of correctness; the sr1 training task itself and its reward code (it consumes the tasks; a separate RFE); judging the investment content of a report; synthetic question generators (FRED, SEC XBRL, arXiv), which remain a later source of extra tasks.
-- **Limitations:** the tasks only cover facts a run needed and found (survivorship), mitigated by gap tasks; web results vary, mitigated by repeats; an arm's quality on Chinese-language sources may differ from English ones, and the report breaks results down by source type but does not equalize them.
+- **Limitations:** the tasks only cover facts a run needed and found (survivorship): gap tasks are reported as a second view but cannot enter the decision, so the result says which kinds of facts it covers and not that Hermes's tools or ours are better everywhere; web results vary, mitigated by repeats; an arm's quality on Chinese-language sources may differ from English ones, and the report breaks results down by source type but does not equalize them.
 
 **Feature Interaction:**
 
@@ -130,9 +130,9 @@ One script, run as its own Argo CronWorkflow, so the a-share workflow is not slo
 
   `ours` is the sr1 search tool **and** the crawler together, because that is how a run uses them: sr1 finds the page, `crawl` reads it. Comparing sr1 alone with Hermes's search-and-extract would not match production.
 
-  Tasks are grouped into batches on the same entity or source; the arm returns a JSON list `[{id, value, unit, source_url}]`, with `not_found` allowed. sr1 answers narrow questions, so the `ours` loop splits a batch into narrow calls, as the agent does in real runs. For every arm the scorer records what was retrieved; for `hermes`, from the run's session in `state.db`. Each arm records its tool-call count, model tokens and wall time. Each batch runs `repeats` times per arm and the median counts.
+  Tasks are grouped into batches on the same entity or source; the arm returns a JSON list `[{id, value, unit, source_url}]`, with `not_found` allowed. sr1 answers narrow questions, so the `ours` loop splits a batch into narrow calls, as the agent does in real runs. For every arm the scorer records what was retrieved; for `hermes`, from the run's session in `state.db`. Each arm records its tool-call count, model tokens and wall time. Each batch runs `repeats` times per arm; a task is judged by the majority of its repeats.
 - **Scorer.** Matches, grounds and counts (below).
-- **Summarizer.** Aggregates repeats by median, applies the decision rule, writes `summary.json` and `bench.md`.
+- **Summarizer.** Aggregates repeats by majority, applies the decision rule, writes `summary.json` and `bench.md`.
 - **Workflow.** A CronWorkflow step running `search_bench.py all` in the Hermes image.
 
 **Data Structures:**
@@ -141,11 +141,29 @@ The task, result and summary records of section 2 (Other Interfaces). A row is s
 
 **Algorithms:**
 
-*Matching.* A returned value matches gold when, after unit normalization (亿元, 万元, 元, billion, million, percent, basis points), the numbers are within the task's tolerance (default relative 0.5%, or rounding to the precision the source reports). Strings and dates are normalized (case, width, punctuation) and compared exactly. `not_found` matches only a none task.
+*Definitions.* The terms the decision uses, fixed here so a number means one thing:
 
-*Grounding.* A match counts as **correct** only if the normalized value appears in text the arm retrieved for that task (the `hermes` arm: read from its session in `state.db`). A match without that is `ungrounded_correct` and is reported separately; for fresh facts, memory cannot be right, so it is a flag. Fabricated values (no supporting text, or a source URL that does not resolve) are counted as `fabricated`.
+- **A fact** is one task: one entity, metric and period. Every task weighs the same; `correct` counts facts, not words or sources.
+- **Answered** ("more data"): the arm returned a value (not `not_found`) for the task.
+- **Correct** ("more right data"): answered, **matches** the gold, and is **grounded** (both below).
+- **A task's result** over `repeats` runs: correct if it is correct in a majority of the repeats (at least ceil(repeats/2)); answered if answered in a majority. One lucky search does not count, and one unlucky one does not either.
+- **The decision counts gold tasks only.** `gap` and `none` tasks are reported (`gap_found`, `none_correct`, `fabricated`) but never enter `correct`, `precision` or the margin, because their truth is not known.
 
-*Gap tasks.* An arm's value counts as `gap_found` only if the cited source, opened by the scorer, contains it.
+*Matching.* A returned value matches gold after unit normalization (亿元, 万元, 元, billion, million, percent, basis points) by the task's `kind` of value:
+
+| Value kind | Rule |
+|---|---|
+| amount (profit, revenue, price, count) | relative difference within 0.5%, or equal after rounding to the precision the arm reports and the source reports, whichever is looser, but never looser than 2% |
+| ratio or percent (ROE, margin, growth, rate) | equal at the gold's own decimals (a gold of `3.88%` accepts `3.88`, not `3.9`); a different period or a different base is a mismatch |
+| date, name, text | normalized (case, width, punctuation) and exact |
+
+The kind is set by the normalizer when the task is made, and the tolerance is stored on the task, so the scorer applies a recorded rule and never decides one. `not_found` matches only a `none` task.
+
+*Grounding.* A match counts as **correct** only if the normalized value appears in text the arm retrieved for that task (the `hermes` arm: read from its session in `state.db`). A match without that is `ungrounded_correct` and is reported separately; for fresh facts, memory cannot be right, so it is a flag. Fabricated values (no supporting text, or a source URL that does not resolve) are counted as `fabricated` and are wrong.
+
+*Freshness of the gold.* A page can change after the run. At harvest the source is fetched again; if the gold value is no longer in it the task is dropped and counted as `stale` (a value that still matches the stored copy but not the live page is not safe to grade against). Tasks keep the stored copy's hash so a later review can see what the gold came from.
+
+*Gap and none tasks.* A `gap` task's value counts as `gap_found` only if the cited source, opened by the scorer, contains it. A `none` task asks for a value that does not exist; an arm that gives one has `fabricated` it. Both are shown per arm in the report as a second view of quality, apart from the decision.
 
 *Metrics per arm and per task type:*
 
@@ -156,12 +174,12 @@ The task, result and summary records of section 2 (Other Interfaces). A row is s
 | correct | matched gold and grounded ("more right data") |
 | wrong | answered, not matching |
 | missing | not answered |
-| recall | correct / requested |
-| precision | correct / answered |
+| recall | correct / requested, over gold tasks |
+| precision | correct / answered, over gold tasks |
 | gap_found, fabricated, ungrounded_correct | as above |
 | cost | tool calls, tokens, seconds per task |
 
-*Decision.* The question is whether `ours` beats `hermes`. With the median over repeats and at least `minGoldTasks` gold tasks, let `margin` be max(`facts`, `share` of requested) correct facts:
+*Decision.* The question is whether `ours` beats `hermes`. With results by majority of repeats and at least `minGoldTasks` gold tasks, let `margin` be max(`facts`, `share` of requested) correct facts:
 
 | Outcome | Condition | Action |
 |---|---|---|
@@ -179,13 +197,13 @@ When `ours` does not win, run the `general` arm on the same tasks to attribute i
 
 The margins are first guesses to be tuned on the first results; with few tasks a gap of one or two facts is noise.
 
-*Edge cases.* A task whose source text cannot be fetched at harvest time is dropped and counted. A row that passes normalization but whose value is not in the row text is dropped and counted. A batch that exceeds the call budget is cut and scored on what was returned.
+*Edge cases.* A task whose source text cannot be fetched at harvest time is dropped and counted (`unfetchable`), as is one whose gold no longer appears in the live page (`stale`). A row that passes normalization but whose value is not in the row text is dropped and counted. A batch that exceeds the call budget is cut and scored on what was returned.
 
 **System Considerations:**
 
 - **Performance:** about 2 arms (3 with the diagnostic) by 3 repeats by tens of tasks per run; the Hermes arm is the slowest (one process per batch). Measured in the first run before it is scheduled; the workflow step has an `activeDeadlineSeconds`.
 - **Scalability:** the task set grows with each run, but the benchmark samples at most `maxTasks` (default 60) per run, favouring a spread over task types; arms run sequentially so the search rate limit is respected.
-- **Reliability:** a failed arm is recorded and the others still score; the summary says which arms ran. Repeats and the median absorb web variance. The job is idempotent per run date (it reuses `tasks.jsonl` if present).
+- **Reliability:** a failed arm is recorded and the others still score; the summary says which arms ran. Repeats and the majority rule absorb web variance. The job is idempotent per run date (it reuses `tasks.jsonl` if present).
 - **Resource Usage:** CPU and memory modest (no model inference locally; the LLM is remote). Disk: tasks, stored source text and results, a few MB per run.
 - **Security:** the LLM key and MCP token come from the existing Secret; the job reads the reports read-only. Retrieved web text is untrusted data: it is stored and scored, never executed or followed as instructions, and tool results are bounded in size. The benchmark does not publish anything.
 - **Observability:** `summary.json` and `bench.md` per run; the step's logs show per-arm progress; optional Prometheus metrics (arm, correct, precision) could be added with the sr1 `/metrics` pattern; the evaluation intent cites the summary in its report.
