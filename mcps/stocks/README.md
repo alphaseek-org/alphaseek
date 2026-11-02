@@ -19,6 +19,7 @@ MCP server that keeps a cache of A-share market data in the cluster, over Stream
 ## Limits to know
 
 - Sina and Tencent give current quotes. The cache builds up one snapshot per day (the daily refresh), so `universe` for a past `as_of` works for days that were refreshed; for an earlier day it returns the nearest earlier snapshot and says so in `quote_date`. Check `quote_date` against the date you asked for.
+- A source error on one item (a code Tencent cannot answer for, a batch Eastmoney fails) does not end the refresh: the item is recorded under `failed` in that step, the job finishes `done` with `partial` naming the steps, and the log marks it not ok. Only a refusal ends a refresh.
 - A refresh stopped by a refusal keeps what it stored; `status` shows `blocked_for_seconds`. A refusal is a 403, 418, 429 or 456 status, or a body that says blacklisted or too frequent, and it stops all fetching for 30 minutes.
 - Scraped data is for internal use. The server is reachable only from pods of its namespace.
 

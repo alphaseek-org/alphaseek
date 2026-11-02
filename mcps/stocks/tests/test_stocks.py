@@ -333,6 +333,34 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(service.store.status()["counts"]["quotes"], 2)
         self.assertFalse(service.store.status()["recent_refreshes"][0]["ok"])
 
+    def test_one_item_the_source_cannot_answer_does_not_fail_the_refresh(self):
+        class OneBad(Canned):
+            def get(self, url, **kw):
+                if "fqkline" in url and "sz300308" in url:
+                    raise SourceError("HTTP Error 501: Not Implemented")
+                return super().get(url, **kw)
+
+        service = Service(Store(":memory:"), OneBad())
+        service.job = {"state": "running", "steps": {}}
+        job = service.run_steps(top_n=2, financial_names=2, history_days=5)
+        self.assertEqual((job["state"], job["partial"]), ("done", ["history"]))
+        self.assertEqual(job["steps"]["history"]["failed"][0]["item"], "300308.SZ")
+        self.assertEqual(job["steps"]["universe"]["names"], 2)  # the rest completed
+        self.assertFalse(service.store.status()["recent_refreshes"][0]["ok"])  # and the log says it was partial
+
+    def test_a_failed_batch_of_profiles_is_reported_and_the_refresh_goes_on(self):
+        class BadProfiles(Canned):
+            def get(self, url, **kw):
+                if "ORG_BASICINFO" in url:
+                    raise SourceError("HTTP Error 500")
+                return super().get(url, **kw)
+
+        service = Service(Store(":memory:"), BadProfiles())
+        service.job = {"state": "running", "steps": {}}
+        job = service.run_steps(top_n=2, financial_names=2, history_days=0)
+        self.assertEqual((job["state"], job["partial"]), ("done", ["profiles"]))
+        self.assertIn("financials", job["steps"])
+
     def test_only_one_refresh_runs_at_a_time(self):
         gate = threading.Event()
 
