@@ -18,7 +18,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import calls  # noqa: E402
 import common  # noqa: E402
+import metrics  # noqa: E402
 
 common.use_src()
 
@@ -399,6 +401,61 @@ class WebSearchTests(unittest.TestCase):
         self.assertEqual((models[0]["retriever"], models[0]["corpus"]), ("web:ddg", None))
 
 
+class MetricsTests(unittest.TestCase):
+    def test_a_call_is_counted_with_its_outcome_and_the_exposition_names_the_metrics(self):
+        item = calls.entry("q", "m/x", 0.0, {"searches": 2, "answer": None})
+        metrics.observe(item)
+        text = metrics.exposition()[0].decode()
+        self.assertIn('sr1_search_calls_total{complete="false",model="m/x",reason="no_answer"}', text)
+        for name in ("sr1_search_queries_bucket", "sr1_search_duration_seconds_bucket", "sr1_loaded_models"):
+            self.assertIn(name, text)
+
+
+class CallLogTests(StateDirCase):
+    def test_assess(self):
+        self.assertEqual(calls.assess({"searches": 2, "answer": "x"}), (True, None))
+        self.assertEqual(calls.assess({"searches": 0, "answer": None}), (False, "no_search"))
+        self.assertEqual(calls.assess({"searches": 0, "answer": "from memory"}), (False, "no_search"))
+        self.assertEqual(calls.assess({"searches": 1, "answer": None}), (False, "no_answer"))
+
+    def test_entries_are_bounded_and_secrets_are_redacted(self):
+        item = calls.entry(
+            "q" * 900, "a/m", 0.0, {"searches": 1, "answer": "a" * 900, "sources": [f"u{i}" for i in range(30)]}
+        )
+        self.assertEqual((len(item["question"]), len(item["answer"]), len(item["sources"])), (500, 400, 10))
+        failed = calls.entry("q", "a/m", 0.0, None, "boom hf_secretsecret")
+        self.assertEqual((failed["complete"], failed["reason"]), (False, "error"))
+        self.assertNotIn("hf_secretsecret", failed["error"])
+
+    def test_calls_are_appended_one_json_line_each(self):
+        calls.record(calls.entry("ok", "m", 0.0, {"searches": 1, "answer": "x"}))
+        calls.record(calls.entry("lazy", "m", 0.0, {"searches": 0, "answer": None}))
+        lines = [json.loads(line) for line in calls.log_path().read_text().splitlines()]
+        self.assertEqual(
+            [(i["question"], i["complete"], i["reason"]) for i in lines],
+            [("ok", True, None), ("lazy", False, "no_search")],
+        )
+
+    def test_a_log_that_cannot_be_written_does_not_fail_the_search(self):
+        with mock.patch.dict(os.environ, {"ALPHASEEK_STATE_DIR": "/proc/nope/x"}):
+            calls.record(calls.entry("q", "m", 0.0, None, "e"))  # no exception
+
+    def test_search_records_each_call_and_marks_it_complete_or_not(self):
+        class Lazy:
+            async def ask(self, *args):
+                return {"answer": None, "searches": 0, "turns": 1, "reasoning": "from memory", "sources": []}
+
+        with (
+            mock.patch.object(server, "deep", Lazy()),
+            mock.patch.dict(os.environ, {"ALPHASEEK_HF_NAMESPACE": "acme", "ALPHASEEK_HF_MODEL": "a7k-sr1"}),
+        ):
+            out = asyncio.run(server.search("what?"))
+        self.assertEqual((out["complete"], out["reason"]), (False, "no_search"))
+        self.assertEqual(len(calls.log_path().read_text().splitlines()), 1)
+        text = metrics.exposition()[0].decode()
+        self.assertIn('sr1_search_calls_total{complete="false",model="acme/a7k-sr1",reason="no_search"} 1.0', text)
+
+
 class PublishedModelTests(unittest.TestCase):
     def test_it_needs_both_the_namespace_and_the_name(self):
         for env, expected in (
@@ -516,8 +573,9 @@ class AuthTests(unittest.TestCase):
         asyncio.run(server.BearerAuth(inner, token)({"type": "http", "path": path, "headers": headers}, None, send))
         return sent[0]["status"]
 
-    def test_bearer_token_required_except_healthz(self):
+    def test_bearer_token_required_except_healthz_and_metrics(self):
         self.assertEqual(self.call("/healthz"), 200)
+        self.assertEqual(self.call("/metrics"), 200)
         self.assertEqual(self.call("/mcp"), 401)
         self.assertEqual(self.call("/mcp", "Bearer wrong"), 401)
         self.assertEqual(self.call("/mcp", "Basic s3cret"), 401)

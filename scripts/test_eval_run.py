@@ -1,0 +1,148 @@
+"""python3 -m unittest discover -s scripts -p 'test_*.py'"""
+
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import eval_run  # noqa: E402
+
+TABLE = "| 公司 | 输入 | 值 |\n|---|---|---|\n" + "".join(f"| c{i} | revenue | {i} |\n" for i in range(15))
+
+
+def make_run(root: Path, status="complete", table=TABLE, sections=eval_run.SECTIONS) -> Path:
+    run = root / "2026-11-02" / "run-010000"
+    run.mkdir(parents=True)
+    body = "\n".join(f"{h}\n" + (table if h == "### 核验表" else "x\n") for h in sections)
+    for name in eval_run.REPORTS:
+        (run / name).write_text(body if name == "a_share_pick.md" else "x")
+        (run / name.replace(".md", "_handoff.md")).write_text(f"- status: {status}\n")
+    return run
+
+
+class Report(unittest.TestCase):
+    def test_a_complete_run_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp))
+            self.assertEqual(eval_run.newest_run(Path(tmp)), run)
+            result = eval_run.report_checks(run)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["verification_rows"], 15)
+
+    def test_incomplete_handoffs_missing_files_and_headings_are_listed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp), status="incomplete", sections=eval_run.SECTIONS[:3])
+            (run / "usa_macro.md").unlink()
+            issues = eval_run.report_checks(run)["issues"]
+        self.assertIn("missing usa_macro.md", issues)
+        self.assertIn("china_macro_handoff.md: status incomplete", issues)
+        self.assertIn("a_share_pick.md: no ### 决策表", issues)
+
+    def test_too_few_verification_rows_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp), table="| a | b |\n|---|---|\n| 1 | 2 |\n")
+            self.assertEqual(eval_run.report_checks(run)["verification_rows"], 1)
+            self.assertFalse(eval_run.report_checks(run)["ok"])
+
+    def test_no_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(eval_run.newest_run(Path(tmp)))
+
+
+class Gate(unittest.TestCase):
+    def test_too_few_calls_is_not_judged(self):
+        result = eval_run.gate({"calls": 4, "no_search": 4}, 10, 0.1, 0.2)
+        self.assertEqual((result["needs_training"], result["judged"]), (False, False))
+
+    def test_a_high_no_search_rate_needs_training(self):
+        result = eval_run.gate({"calls": 20, "no_search": 6, "no_answer": 1}, 10, 0.1, 0.2)
+        self.assertTrue(result["needs_training"])
+        self.assertEqual(len(result["reasons"]), 1)
+        self.assertIn("no_search", result["reasons"][0])
+
+    def test_a_healthy_model_does_not(self):
+        self.assertFalse(eval_run.gate({"calls": 20, "no_search": 1, "no_answer": 2}, 10, 0.1, 0.2)["needs_training"])
+
+
+EXPOSITION = """# HELP sr1_search_calls_total x
+# TYPE sr1_search_calls_total counter
+sr1_search_calls_total{complete="true",model="a/m",reason="none"} 7.0
+sr1_search_calls_total{complete="false",model="a/m",reason="no_search"} 3.0
+sr1_search_calls_total{complete="false",model="b/m",reason="no_search"} 2.0
+sr1_search_calls_total{complete="false",model="a/m",reason="no_answer"} 1.0
+sr1_search_calls_created{complete="true",model="a/m",reason="none"} 1.7e9
+"""
+
+
+class Metrics(unittest.TestCase):
+    def test_counts_are_summed_over_models_and_created_series_are_ignored(self):
+        self.assertEqual(
+            eval_run.parse_calls(EXPOSITION), {"calls": 13, "complete": 7, "no_search": 5, "no_answer": 1, "error": 0}
+        )
+
+    def test_an_empty_exposition_is_zero(self):
+        self.assertEqual(eval_run.parse_calls("# nothing\n")["calls"], 0)
+
+    def test_the_window_is_the_difference_from_the_last_evaluation(self):
+        before = {"calls": 10, "complete": 6, "no_search": 3, "no_answer": 1, "error": 0}
+        now = {"calls": 25, "complete": 14, "no_search": 8, "no_answer": 3, "error": 0}
+        self.assertEqual(
+            eval_run.window(now, before), {"calls": 15, "complete": 8, "no_search": 5, "no_answer": 2, "error": 0}
+        )
+
+    def test_a_restart_or_a_first_evaluation_uses_the_current_counts(self):
+        now = {"calls": 4, "complete": 2, "no_search": 2, "no_answer": 0, "error": 0}
+        self.assertEqual(
+            eval_run.window(now, {"calls": 10, "complete": 6, "no_search": 3, "no_answer": 1, "error": 0}), now
+        )
+        self.assertEqual(eval_run.window(now, None), now)
+
+
+class Main(unittest.TestCase):
+    def test_it_reads_metrics_keeps_the_state_and_writes_the_result(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = EXPOSITION.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp) / "a7k")
+            args = [
+                "--reports",
+                str(Path(tmp) / "a7k"),
+                "--sr1-metrics-url",
+                f"http://127.0.0.1:{server.server_port}/metrics",
+                "--state",
+                str(Path(tmp) / "state.json"),
+                "--out",
+                str(Path(tmp) / "eval.json"),
+            ]
+            self.assertEqual(eval_run.main(args), 0)
+            first = json.loads((Path(tmp) / "eval.json").read_text())
+            self.assertEqual(first["search"]["calls"], 13)
+            self.assertTrue(first["gate"]["needs_training"])  # 5 of 13 calls never searched
+            self.assertEqual(first["report"]["run"], str(run))
+            eval_run.main(args)  # nothing new since the first evaluation
+            second = json.loads((Path(tmp) / "eval.json").read_text())
+        self.assertEqual(second["search"]["calls"], 0)
+        self.assertFalse(second["gate"]["needs_training"])
+        self.assertFalse(second["gate"]["judged"])
+
+
+if __name__ == "__main__":
+    unittest.main()
