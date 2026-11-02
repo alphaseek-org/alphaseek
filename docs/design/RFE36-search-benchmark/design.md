@@ -41,6 +41,7 @@ Chart values (`helm/alphaseek/values.yaml`), a new entry under `workflows`:
 | `workflows.search-bench.minGoldTasks` | `30` | Below this the result is "cannot judge" |
 | `workflows.search-bench.train.minGoldTasks` | `200` | Fewer distinct gold facts than this and the training set is not built ("collect more runs") |
 | `workflows.search-bench.train.hotpotShare` | `0.75` | Share of HotpotQA examples in the training mix |
+| `workflows.search-bench.nodeSelector`, `tolerations` | none | Where the step runs; a node with more ephemeral-storage than the small CPU nodes, if they evict it (no GPU is requested) |
 | `workflows.search-bench.margin` | `{facts: 3, share: 0.10, precision: 0.02}` | The decision margin (section 3, Algorithms) |
 
 Environment of the step: the intent's LLM key, `ALPHASEEK_MCP_TOKEN`, the sr1 and crawler MCP URLs, and `ALPHASEEK_BENCH_DIR` (default `/opt/data/bench`).

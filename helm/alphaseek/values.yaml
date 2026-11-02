@@ -118,6 +118,15 @@ workflows:
     resources: # merged over the eval intent's: Hermes writes sessions and logs to /opt/data, and a pod with little ephemeral-storage is evicted first
       requests: {ephemeral-storage: 3Gi}
       limits: {ephemeral-storage: 8Gi}
+    # Where the step runs. Empty: anywhere. The cluster's CPU nodes have 20 to 40 GiB of ephemeral-storage and have evicted this
+    # step when they ran low; a node with more disk needs its taints tolerated, for example:
+    #   nodeSelector: {nvidia.com/gpu.product: NVIDIA-B200}
+    #   tolerations:
+    #     - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+    #     - {key: node.lepton.ai/dedicated-node-group-id, operator: Exists, effect: NoSchedule}
+    # The step asks for no GPU. Set these in the release's own values, not here, because they are specific to a cluster.
+    nodeSelector: {}
+    tolerations: []
 
 # Every intent listed here is installed (a ConfigMap, a volume and a Secret key), and a workflow runs it; to leave one
 # out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ baked into the image. Each intent
