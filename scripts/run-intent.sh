@@ -44,8 +44,64 @@ until (set -C; : > "$report") 2>/dev/null; do # exclusive create: fails if the f
   report="$dir/report-$stamp-$who-$n.md"
 done
 
+# Optional completion rules in the intent's front matter, so a run cannot stop before its work is done:
+#   reports: [a.md, b.md]   files that must exist under reports/a7k/ when the run ends: the first written by this
+#                           run, the others written by it or reused from an earlier run within 30 days
+#   sections: [## A, ### B]  headings that must appear in the first of them
+#   budget_minutes: 80       the time the intent allows; a resume is only started while 20 minutes remain
+front() {
+  awk -v key="$1" 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+    $0 ~ "^" key ":" { list = index($0, "["); sub("^" key ":[ \t]*\\[?", ""); sub("\\][ \t]*(#.*)?$", ""); if (!list) sub("[ \t]+#.*$", ""); gsub(/[ \t]*,[ \t]*/, ","); gsub(/^[ \t]+|[ \t]+$/, ""); print }' "$intent_file"
+}
+required_files="$(front reports)"
+required_sections="$(front sections)"
+budget="$(front budget_minutes)"
+budget="${budget:-80}"
+resumes="${ALPHASEEK_MAX_RESUMES:-2}"
+
+marker="$(mktemp)"
+trap 'rm -f "$marker"' EXIT
+started="$(date +%s)"
+
+# What the run still owes: the required files and headings, one per word-separated entry.
+missing() {
+  gaps=""
+  first=""
+  seen=""
+  for f in $(printf '%s' "$required_files" | tr ',' ' '); do
+    if [ -z "$seen" ]; then fresh="-newer $marker"; else fresh="-mtime -30"; fi
+    found="$(find "$home/reports/a7k" -name "$f" $fresh 2>/dev/null | head -n 1)"
+    [ -n "$seen" ] || first="$found"
+    seen=1
+    [ -n "$found" ] || gaps="$gaps [$f]"
+  done
+  if [ -n "$first" ]; then
+    IFS=,
+    for h in $required_sections; do
+      grep -qF -- "$h" "$first" || gaps="$gaps [$h]"
+    done
+    unset IFS
+  fi
+  printf '%s' "$gaps"
+}
+
 status=0
 hermes -z "$prompt" --skills "$skills" > "$report" || status=$?
+
+# Resume the same Hermes session while something is missing and time remains.
+attempt=0
+while [ "$status" -eq 0 ] && [ -n "$required_files" ]; do
+  gaps="$(missing)"
+  [ -n "$gaps" ] || break
+  elapsed=$(( ($(date +%s) - started) / 60 ))
+  if [ "$attempt" -ge "$resumes" ] || [ "$elapsed" -ge $((budget - 20)) ]; then
+    echo "incomplete after $elapsed minutes: missing$gaps" >&2
+    break
+  fi
+  attempt=$((attempt + 1))
+  echo "resuming ($attempt): missing$gaps, $elapsed of $budget minutes used" >&2
+  hermes -z "You stopped before the '$intent' intent was complete. Still missing:$gaps. About $((budget - elapsed)) of $budget minutes remain. Continue from where you stopped without redoing finished work, finish the missing items as the intent and the skills require, then stop. If an item cannot be done, say why under the gaps section of the report." --skills "$skills" --continue >> "$report" || status=$?
+done
 
 echo "wrote $report"
 exit "$status"

@@ -224,6 +224,34 @@ class Tests(unittest.TestCase):
         self.assertEqual(out[0]["stdout"], "a")
         self.assertIn("no executor", out[2]["stderr"])
 
+    def test_run_code_runs_a_shipped_script_with_its_args(self):
+        with tempfile.TemporaryDirectory() as skills:
+            Path(skills, "pkg", "scripts").mkdir(parents=True)
+            Path(skills, "pkg", "scripts", "tool.py").write_text("print('hi')\n")
+            with mock.patch.dict(os.environ, {"ALPHASEEK_SKILLS_DIR": skills}):
+                sandbox.run_code(
+                    {"script": "pkg/scripts/tool.py", "args": ["status", "--x", "1"]}, sandbox_cls=FakeSandbox
+                )
+        kind, code, language = FakeSandbox.calls[-1]
+        self.assertEqual((kind, language), ("run_code", "python"))
+        self.assertIn("print('hi')", code)
+        self.assertIn("['status', '--x', '1']", code)
+        self.assertIn("/tmp/alphaseek", code)
+
+    def test_a_script_outside_the_tools_directory_is_refused(self):
+        with tempfile.TemporaryDirectory() as tools:
+            Path(tools, "ok.txt").write_text("x")
+            with mock.patch.dict(os.environ, {"ALPHASEEK_TOOLS_DIR": tools}):
+                for bad in (
+                    {"script": "../etc.py"},
+                    {"script": "ok.txt"},
+                    {"script": "missing.py"},
+                    {"script": "a.py", "code": "x"},
+                    {},
+                ):
+                    with self.assertRaises(common.ToolError):
+                        sandbox.run_code(bad, sandbox_cls=FakeSandbox)
+
     def test_validation(self):
         for call in (
             lambda: sandbox.run({}, sandbox_cls=FakeSandbox),
