@@ -56,6 +56,16 @@ class Service:
         )
         return {"quote_date": day, "final": final, "names": len(rows)}
 
+    def _try(self, failed: list, what: Any, url: str, **kw: Any) -> str | None:
+        """Fetch one item; a source error is recorded and skipped, a refusal (Blocked) ends the refresh."""
+        try:
+            return self.fetcher.get(url, **kw)
+        except Blocked:
+            raise
+        except SourceError as error:
+            failed.append({"item": what, "error": common.redact(str(error))[:160]})
+            return None
+
     def refresh_profiles(self, codes: list[str]) -> dict[str, Any]:
         """Industry and listing date of the codes with no profile or an old one."""
         at = common.utc_stamp()
@@ -63,51 +73,53 @@ class Service:
             "%Y-%m-%dT%H:%M:%SZ"
         )
         todo = self.store.codes_without_profile(codes, old)
-        done = 0
+        done, failed = 0, []
         for batch in chunks(todo, 40):
-            text = self.fetcher.get(
-                sources.eastmoney_url(
-                    "RPT_F10_ORG_BASICINFO",
-                    "SECUCODE,SECURITY_NAME_ABBR,CSRC_INDUSTRY_NAME,SWINDUSTRY_NAME2,LISTING_DATE",
-                    sources.in_filter("SECUCODE", batch),
-                    len(batch),
-                )
+            url = sources.eastmoney_url(
+                "RPT_F10_ORG_BASICINFO",
+                "SECUCODE,SECURITY_NAME_ABBR,CSRC_INDUSTRY_NAME,SWINDUSTRY_NAME2,LISTING_DATE",
+                sources.in_filter("SECUCODE", batch),
+                len(batch),
             )
-            done += self.store.set_profiles([sources.profile_row(r, at) for r in sources.parse_eastmoney(text)])
-            self._progress(f"profiles {done}/{len(todo)}")
-        return {"requested": len(todo), "stored": done}
+            if (text := self._try(failed, batch, url)) is not None:
+                done += self.store.set_profiles([sources.profile_row(r, at) for r in sources.parse_eastmoney(text)])
+                self._progress(f"profiles {done}/{len(todo)}")
+        return {"requested": len(todo), "stored": done, **({"failed": failed} if failed else {})}
 
     def refresh_financials(self, codes: list[str], periods: int = 6) -> dict[str, Any]:
         """The latest reporting periods of the codes, each with its announcement date."""
-        at, done = common.utc_stamp(), 0
+        at, done, failed = common.utc_stamp(), 0, []
         columns = "SECUCODE,REPORT_DATE,NOTICE_DATE,TOTALOPERATEREVE,PARENTNETPROFIT,ROEJQ,XSMLL,XSJLL,TOTALOPERATEREVETZ,PARENTNETPROFITTZ,ZCFZL"
         for batch in chunks(codes, 20):
-            text = self.fetcher.get(
-                sources.eastmoney_url(
-                    "RPT_F10_FINANCE_MAINFINADATA",
-                    columns,
-                    sources.in_filter("SECUCODE", batch),
-                    len(batch) * periods,
-                    "REPORT_DATE",
-                )
+            url = sources.eastmoney_url(
+                "RPT_F10_FINANCE_MAINFINADATA",
+                columns,
+                sources.in_filter("SECUCODE", batch),
+                len(batch) * periods,
+                "REPORT_DATE",
             )
-            done += self.store.upsert_financials([sources.financial_row(r, at) for r in sources.parse_eastmoney(text)])
-            self._progress(f"financials {done}")
-        return {"codes": len(codes), "rows": done}
+            if (text := self._try(failed, batch, url)) is not None:
+                done += self.store.upsert_financials(
+                    [sources.financial_row(r, at) for r in sources.parse_eastmoney(text)]
+                )
+                self._progress(f"financials {done}")
+        return {"codes": len(codes), "rows": done, **({"failed": failed} if failed else {})}
 
     def refresh_history(self, codes: list[str], days: int) -> dict[str, Any]:
         """Daily closes for the codes, so a past `as_of` can be answered. Today's candle is final only after the close."""
         day, final = self.market_day()
-        at, done = common.utc_stamp(), 0
+        at, done, failed = common.utc_stamp(), 0, []
         for i, code in enumerate(codes, 1):
-            rows = sources.parse_tencent_kline(self.fetcher.get(sources.tencent_kline_url(code, days)), code, at)
-            for r in rows:
-                if r["date"] == day and not final:
-                    r["final"] = 0
-            done += self.store.upsert_quotes(rows)
+            # one code the source cannot answer for (it did answer HTTP 501 for one) does not end the backfill
+            if (text := self._try(failed, code, sources.tencent_kline_url(code, days))) is not None:
+                rows = sources.parse_tencent_kline(text, code, at)
+                for r in rows:
+                    if r["date"] == day and not final:
+                        r["final"] = 0
+                done += self.store.upsert_quotes(rows)
             if i % 20 == 0:
                 self._progress(f"history {i}/{len(codes)}")
-        return {"codes": len(codes), "rows": done}
+        return {"codes": len(codes), "rows": done, **({"failed": failed} if failed else {})}
 
     # ---- the whole refresh, as a background job ----
 
@@ -137,8 +149,11 @@ class Service:
             steps["financials"] = self.refresh_financials(top)
             if history_days:
                 steps["history"] = self.refresh_history(top, history_days)
-            self.job.update(state="done", finished_at=common.utc_stamp())
-            self.store.log(common.utc_stamp(), "refresh", True, steps)
+            partial = [name for name, step in steps.items() if step.get("failed")]
+            self.job.update(state="done", finished_at=common.utc_stamp(), **({"partial": partial} if partial else {}))
+            self.store.log(
+                common.utc_stamp(), "refresh", not partial, {"partial": partial, "steps": steps} if partial else steps
+            )
         except Blocked as error:
             self.job.update(state="blocked", error=str(error), finished_at=common.utc_stamp())
             self.store.log(common.utc_stamp(), "refresh", False, {"blocked": str(error), "steps": steps})
