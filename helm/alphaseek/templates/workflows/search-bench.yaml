@@ -29,6 +29,12 @@ spec:
       - name: main
         activeDeadlineSeconds: 21600
         retryStrategy: {limit: 1, retryPolicy: OnError}
+        {{- with $w.nodeSelector }}
+        nodeSelector: {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with $w.tolerations }}
+        tolerations: {{- toYaml . | nindent 10 }}
+        {{- end }}
         container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $eval "containerName" "main" "inputFrom" $source "args" $args "extraEnv" $extra "resources" $w.resources) | nindent 10 }}
         volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $eval "inputFrom" $source) | nindent 10 }}
 {{- end }}
