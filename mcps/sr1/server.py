@@ -9,7 +9,6 @@ stays open until the server exits; a training run's closes when it is done. Clie
 
 from __future__ import annotations
 
-import asyncio
 import atexit
 import hmac
 import os
@@ -43,16 +42,16 @@ def record_call(item: dict[str, Any]) -> None:
 async def search(
     question: str,
     model: str | None = None,
-    job_id: str | None = None,
     max_turns: int = 4,
 ) -> dict[str, Any]:
     """Answer a hard factual question by deep search of the web.
 
     A Hugging Face model reasons, issues web searches (DuckDuckGo by default), reads the results, and
     answers. It runs on a Flame GPU executor; its session stays open between calls, so the first call for
-    a model takes minutes and later ones seconds. The model is the one `train` publishes by default;
-    pass `model` (a Hugging Face repo id) for another, or job_id (from train) to use that training
-    run's latest weights. Returns answer (null when the model gave none), searches, turns, reasoning,
+    a model takes minutes and later ones seconds, and several questions run at once on several executors.
+    The model is the one `train` publishes by default; pass `model` (a Hugging Face repo id) for another.
+    An executor loads the repo's latest revision when it starts, new executors included, and keeps it while
+    it runs; a search never changes the weights. Returns answer (null when the model gave none), searches, turns, reasoning,
     model, retriever, and sources (the URLs read), and complete (it searched and answered) with
     reason when it did not (no_search, no_answer). An answer of a call that is not complete is not
     evidence.
@@ -61,17 +60,12 @@ async def search(
         raise ToolError("question must be a non-empty string")
     turns = common.bounded_int({"max_turns": max_turns}, "max_turns", 4, 1, 8)
     web = os.environ.get("ALPHASEEK_WEB_PROVIDER") or "ddg"
-    checkpoint = None
-    if job_id:
-        checkpoint = await asyncio.to_thread(jobs.checkpoint, job_id)
-        model = checkpoint["model"]
-    else:
-        model = model or published_model()
+    model = model or published_model()
     if not model or not REPO_ID.fullmatch(model):
         raise ToolError("model must be a Hugging Face repo id like owner/name (none configured)")
     started = time.monotonic()
     try:
-        result = await deep.ask(model, None, question, turns, checkpoint, web)
+        result = await deep.ask(model, None, question, turns, web)
     except ToolError as error:
         record_call(calls.entry(question, model, started, None, str(error)))
         raise
@@ -91,8 +85,8 @@ def train(
 
     Starts the run and returns a job_id at once; training takes hours. The model is published as a
     private repo <namespace>/<name>; name defaults to the server's configured model name. The number of GPU trainers and rollout executors is the server's
-    configuration. Follow progress with status; use the job_id with search to try
-    the latest weights while it trains.
+    configuration. Follow progress with status. Executors that start after it publishes
+    to an existing repo load that revision; running ones keep the model they loaded.
     """
     return jobs.start(
         {

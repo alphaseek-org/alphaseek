@@ -278,18 +278,49 @@ class DeepSearchTests(unittest.TestCase):
         self.cluster = FakeCluster()
         return deep.DeepSearch(lambda: self.cluster, load=lambda corpus: ["p1", "p2"], **kwargs)
 
-    def test_a_loaded_model_is_reused_and_follows_checkpoints(self):
+    def test_a_loaded_model_is_reused_and_a_search_never_carries_weights(self):
         async def scenario():
             pool = self.pool(limit=2)
-            first = await pool.ask("a/model", CORPUS, "who", 4)
-            second = await pool.ask("a/model", CORPUS, "why", 4, {"ref": {"shards": []}, "version": 7})
-            return first, second, pool.status()
+            await pool.ask("a/model", CORPUS, "who", 4)
+            await pool.ask("a/model", CORPUS, "why", 4)
+            return pool.status()
 
-        first, second, status = asyncio.run(scenario())
+        status = asyncio.run(scenario())
         self.assertEqual(len(self.cluster.rollouts), 1)
-        self.assertEqual((first["weights_version"], second["weights_version"]), (None, 7))
-        self.assertEqual(self.cluster.rollouts[0].calls[1][:2], ({"shards": []}, 7))
+        # no weights and version 0 on every call: an executor keeps the model it loaded when it started
+        self.assertEqual([call[:2] for call in self.cluster.rollouts[0].calls], [(None, 0), (None, 0)])
         self.assertEqual((status[0]["model"], status[0]["passages"]), ("a/model", 2))
+
+    def test_every_question_goes_to_flame_at_once_with_no_queue_here(self):
+        import threading
+
+        gate, state, lock = threading.Event(), {"running": 0, "peak": 0}, threading.Lock()
+
+        class Slow(Future):
+            def get(self):
+                with lock:
+                    state["running"] += 1
+                    state["peak"] = max(state["peak"], state["running"])
+                gate.wait(5)
+                with lock:
+                    state["running"] -= 1
+                return super().get()
+
+        async def scenario():
+            pool = self.pool()
+            await pool.ask("a/model", CORPUS, "warm", 4)  # creates the instance
+            self.cluster.rollouts[0].generate = lambda items, *a: Slow([trajectory(items[0]["id"], 1.0)])
+            tasks = [asyncio.ensure_future(pool.ask("a/model", CORPUS, f"q{i}", 4)) for i in range(5)]
+            await asyncio.sleep(0.3)
+            in_flight = pool.status()[0]["in_flight"]
+            gate.set()
+            await asyncio.gather(*tasks)
+            return in_flight, pool.status()[0]
+
+        in_flight, status = asyncio.run(scenario())
+        self.assertEqual(in_flight, 5)  # all five were handed to the session; scheduling them is Flame's job
+        self.assertEqual(state["peak"], 5)
+        self.assertEqual((status["in_flight"], status["busy"]), (0, False))
 
     def test_at_the_limit_a_new_model_is_refused_and_no_session_is_closed(self):
         async def scenario():

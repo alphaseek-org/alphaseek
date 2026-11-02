@@ -7,7 +7,7 @@ Based on [xflops/flame `examples/rl/search-r1`](https://github.com/xflops/flame/
 | Tool | Does |
 |---|---|
 | `train` | Trains a new model by GRPO on Flame GPUs and publishes it to Hugging Face as a private repo `<namespace>/<name>`; returns a `job_id` at once |
-| `search` | Answers a question with a Hugging Face model that searches the web (DuckDuckGo). It uses the model `train` publishes by default (`<namespace>/<model>`); `model` picks another. Its session stays open between calls, so only the first call pays the load. With a `job_id` it uses that run's latest weights over the base model, so it follows the training |
+| `search` | Answers a question with a Hugging Face model that searches the web (DuckDuckGo). It uses the model `train` publishes by default (`<namespace>/<model>`); `model` picks another. Its session stays open between calls, so only the first call pays the load, and several searches run at once on several executors. An executor loads the repo's latest revision when it starts (so executors Flame starts later pick up a newer publish) and keeps it while it runs; a search never changes weights |
 | `status` | One job's state (`running`, `published`, `failed`, `stopped`), latest metrics and repo; without `job_id`, the jobs and the loaded search models |
 | `stop` | Cancels a running job at its next step |
 
@@ -36,7 +36,7 @@ tests/        no Flame or GPU needed
 ## Behaviour and limits
 
 - The decorator fixes the executor counts for the whole server: `ALPHASEEK_TRAINERS` trainer replicas (a gang) and `ALPHASEEK_ROLLOUTS` rollout executors per service instance, started up front and autoscaled from there. `train` therefore has no trainer or rollout arguments. Rollout warmup applies to every search model too, so keep it small unless you train
-- A search model holds a GPU until the server exits; at most `ALPHASEEK_DEEP_MAX_MODELS` (default 2) are loaded, and a further one is refused, not swapped in. One training job runs at a time
+- A search model holds a GPU until the server exits; at most `ALPHASEEK_DEEP_MAX_MODELS` (default 2) are loaded, and a further one is refused, not swapped in. One search runs on one executor, but searches run at once: each is a task of the model's Flame session, and Flame (autoscaling, no instance cap) starts another executor for the pending ones, each of the size `ALPHASEEK_ROLLOUT_RESREQ` declares (a GPU, loading the model on its first question); when no GPU is free it starts none and the searches wait, so the scheduling is Flame's and the server queues nothing. `status` reports `in_flight` per model. One training job runs at a time
 - Restarting the server ends running jobs and unloads the search models (checkpoints stay in the Flame cache, but training does not resume yet); `status` then reports such jobs as failed. On shutdown the server stops jobs, closes sessions, and destroys the application
 - Web search uses the `ddgs` package (DuckDuckGo): no API key, but unofficial and rate limited, so it is meant for testing and light use. The rollout executor needs outbound network, and a failed query returns no passages instead of failing the question. The models are trained on a Wikipedia-style corpus, so web snippets may lower answer quality, which is worth measuring. Training always uses the BM25 corpus
 - Training data is HotpotQA, as in the example. The Hugging Face token reaches the trainer as a Flame task argument when publishing
