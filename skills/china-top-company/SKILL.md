@@ -39,10 +39,12 @@ Fetch every external fact through research-and-sourcing.md. Do not collect data 
 
 | `args` | What it does |
 | --- | --- |
-| `universe start --cutoff YYYY-MM-DD [--top-x 100] [--workers 6]` | Lists the SSE and SZSE A-shares that are not ST, looks up each one's CSRC industry, keeps the industries that can serve AI, takes close, valuation, traded value and total shares on the cutoff session, and keeps the `top-x` largest by market cap (close times total shares) |
+| `universe start --cutoff YYYY-MM-DD [--top-x 100] [--workers 3]` | Lists the SSE and SZSE A-shares that are not ST, looks up each one's CSRC industry, keeps the industries that can serve AI, takes close, valuation, traded value and total shares on the cutoff session, and keeps the `top-x` largest by market cap (close times total shares) |
 | `screen start --cutoff YYYY-MM-DD [--list-size 10]` | For that universe, picks the latest reporting period at least 70% of it had published, scores quality, growth, valuation and liquidity as percentiles (financials among themselves) with the fixed weights 40, 25, 20 and 15, drops names under 70% coverage, ranks, keeps the top `2 x list-size`, and tests the sensitivity of each weight by 5 points |
 | `status` | Progress or failure of the running or last step |
 | `result universe` or `result screen` | The finished table; the files are under `/tmp/ashare` in the sandbox |
+
+If `status` shows `failed`, read its error, wait two minutes and start the step again once with `--workers 2`. If it fails again, write the gap into the handoff (`status: incomplete`) and collect the market packet for the largest candidates as market-data.md says.
 
 Treat its output as the stage-1 market packet: record it in the ledger with `baostock` as the source and the retrieval time. Its industries are the AI ones; for another theme collect the market packet as market-data.md says. A name's AI exposure is not decided by the script: stage 2 confirms it from filings.
 
@@ -52,7 +54,7 @@ When the host can write safely and the request has no non-public or sensitive ma
 
 - `reports/a7k/<report-date>/run-<UTC-time>/china_top_company.md`
 - `china_top_company_evidence.md`
-- `china_top_company_handoff.md` (vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+- `china_top_company_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
 
 Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
 

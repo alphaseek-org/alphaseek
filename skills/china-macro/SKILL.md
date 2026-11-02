@@ -37,7 +37,7 @@ When the host can write safely and the request has no non-public or sensitive ma
 
 - `reports/a7k/<report-date>/run-<UTC-time>/china_macro.md`
 - `china_macro_evidence.md`
-- `china_macro_handoff.md` (vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+- `china_macro_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
 
 Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
 

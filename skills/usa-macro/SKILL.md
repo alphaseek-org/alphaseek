@@ -31,13 +31,17 @@ Fetch every external fact through research-and-sourcing.md. Do not collect data 
 
 1. **Collect and analyze** — run macro-indicators.md. Declare the window and indicators first, collect with release dates and bases, then judge each direction.
 
+## Scripts
+
+`scripts/fred_series.py` reads FRED series from the Flame sandbox (the crawler cannot read FRED's CSV). Run it with the `run_code` tool: `script` is `usa-macro/scripts/fred_series.py` and `args` is, for example, `["DFF", "DGS10", "DGS2", "DTWEXBGS", "GDPC1", "CPIAUCSL", "PCEPILFE", "UNRATE", "PAYEMS", "INDPRO", "--as-of", "YYYY-MM-DD", "--last", "6"]`. It prints each series with what it is, its publisher and the last observations on or before the date. Cite the publisher, with FRED as the transparent secondary source; FRED serves the current vintage, so a value that may have been revised is labelled `revised`. Read the policy text itself (the FOMC statement of the latest meeting, the BEA release) with `mcp__crawler__crawl` from the pages named in macro-indicators.md.
+
 ## Persist
 
 When the host can write safely and the request has no non-public or sensitive material, write:
 
 - `reports/a7k/<report-date>/run-<UTC-time>/usa_macro.md`
 - `usa_macro_evidence.md`
-- `usa_macro_handoff.md` (vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+- `usa_macro_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
 
 Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
 

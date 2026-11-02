@@ -8,12 +8,23 @@ Describe how the AI industry is moving, from four streams of evidence read over 
 - [ ] Use only information published on or before `as_of`; keep later facts for the post-hoc appendix
 - [ ] Work the streams in the order below. Each stream ends in a short list of dated findings; the trend is called only afterwards, in Synthesis
 
+## Where to read it
+
+Read pages with `mcp__crawler__crawl` and the two numeric sources with the skill's script (SKILL.md, Scripts). These were fetched from the cluster in testing; a page that fails is a gap to report, and OpenAI's newsroom (`openai.com/news`) refuses the crawler, so use another source for its releases.
+
+| Stream | Source |
+| --- | --- |
+| Papers | the script: arXiv monthly counts and Hugging Face top papers |
+| Companies | Anthropic `https://www.anthropic.com/news`; Google DeepMind `https://deepmind.google/discover/blog/`; Meta `https://ai.meta.com/blog/`; NVIDIA `https://blogs.nvidia.com/`; Qwen `https://qwenlm.github.io/blog/`; DeepSeek `https://api-docs.deepseek.com/news/`; each company's own newsroom or release notes for the others |
+| Deals | company press releases and filings first; Crunchbase News `https://news.crunchbase.com/` and TechCrunch's AI section `https://techcrunch.com/category/artificial-intelligence/` to find deals and `crawl` the company's own announcement to confirm them; HKEX `https://www.hkexnews.hk/` for Hong Kong listings |
+| Policy | United States: the Federal Register API, for example `https://www.federalregister.gov/api/v1/documents.json?conditions[term]=artificial+intelligence&conditions[publication_date][gte]=YYYY-MM-DD&per_page=20&order=newest`, and `https://www.bis.gov/` for export controls; China: `https://www.cac.gov.cn/`; EU: `https://digital-strategy.ec.europa.eu/en/policies/european-approach-artificial-intelligence` |
+
 ## Stream 1: research papers
 
 What researchers are working on, and what is getting more of it. Source: arXiv.
 
-- [ ] Volume: for each month in the window and for the categories `cs.AI`, `cs.CL`, `cs.LG`, `cs.CV`, `cs.RO`, read the submission count from the arXiv API (`https://export.arxiv.org/api/query?search_query=cat:<cat>+AND+submittedDate:[YYYYMMDD0000+TO+YYYYMMDD2359]&max_results=1`, field `opensearch:totalResults`). Call it from the sandbox, one month per call, a pause of 3 seconds between calls, and keep the numbers in a table
-- [ ] Themes: sample titles and abstracts for each quarter (arXiv API, `sortBy=submittedDate`, 100 per category per quarter, and the Hugging Face daily papers list `https://huggingface.co/api/daily_papers?date=YYYY-MM-DD` for the most upvoted papers of the quarter). Group them into themes yourself (for example reasoning, agents, multimodal, efficient training and inference, post-training and reinforcement learning, robotics and embodied AI, safety). Count the sampled papers per theme per quarter
+- [ ] Volume: for each month in the window and for the categories `cs.AI`, `cs.CL`, `cs.LG`, `cs.CV`, `cs.RO`, read the submission count with the skill's script (`counts`, one category per call; it uses the arXiv API at no more than one request every 3 seconds), and keep the numbers in a table
+- [ ] Themes: sample titles and abstracts for each quarter (arXiv API, `sortBy=submittedDate`, 100 per category per quarter, and the script's `papers` for the most upvoted papers of each month). Group them into themes yourself (for example reasoning, agents, multimodal, efficient training and inference, post-training and reinforcement learning, robotics and embodied AI, safety). Count the sampled papers per theme per quarter
 - [ ] For the five themes that changed most, read the abstracts of the two most upvoted papers and say in one line what became possible or cheaper
 - [ ] Say what a count can and cannot show: arXiv counts submissions, not quality or adoption; a rising theme is attention, not yet product
 - [ ] Chinese work: include the same themes from Chinese labs' own technical reports (see Stream 2 sources) because many are published on arXiv under company authors

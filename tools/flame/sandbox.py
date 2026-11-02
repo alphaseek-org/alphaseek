@@ -10,7 +10,7 @@ import threading
 from typing import Any, Mapping
 
 from . import common
-from .common import RESULT_NOTE, RUN_ENVS
+from .common import RESULT_NOTE
 
 RUN_SCHEMA = {
     "name": "run",
@@ -127,7 +127,8 @@ def with_sandbox(action: Any, sandbox_cls: Any = None) -> Any:
 def run(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
     cmd = common.text(args.get("cmd"), "cmd")
     result = with_sandbox(
-        lambda sandbox: sandbox.run(cmd, cwd=args.get("cwd"), envs=RUN_ENVS, timeout=args.get("timeout")), sandbox_cls
+        lambda sandbox: sandbox.run(cmd, cwd=args.get("cwd"), envs=common.run_envs(), timeout=args.get("timeout")),
+        sandbox_cls,
     )
     return common.dumps(common.result_dict(result))
 
@@ -141,7 +142,7 @@ def run_code(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
         code, language = common.text(args.get("code"), "code"), common.language(args)
     result = with_sandbox(
         lambda sandbox: sandbox.run_code(
-            code, language=language, cwd=args.get("cwd"), envs=RUN_ENVS, timeout=args.get("timeout")
+            code, language=language, cwd=args.get("cwd"), envs=common.run_envs(), timeout=args.get("timeout")
         ),
         sandbox_cls,
     )

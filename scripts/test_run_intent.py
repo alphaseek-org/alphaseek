@@ -230,6 +230,25 @@ class CompletionTests(Harness):
         self.assertEqual(len(self.call_lines()), 1)
         self.assertIn("incomplete after", done.stderr)
 
+    def test_a_handoff_that_says_incomplete_counts_as_missing(self):
+        self.intent("demo", COMPLETE_INTENT % "")
+        d = self.tmp / "home" / "reports" / "a7k" / "2026-01-01" / "run-000000"
+        fake = self.tmp / "bin" / "hermes"
+        # the first call writes both reports and a handoff for final.md that says it is incomplete; a resume fixes it
+        fake.write_text(
+            "#!/bin/sh\n"
+            'echo "$*" >> "$FAKE_HERMES_CALLS"\n'
+            f"mkdir -p {d}\n"
+            f'for f in final.md part.md; do printf "## Done\\n### Gaps\\n" > {d}/$f; done\n'
+            'case "$*" in *--continue*) printf -- "- status: complete\\n" > ' + str(d) + "/final_handoff.md;; "
+            '*) printf -- "- status: incomplete\\n" > ' + str(d) + "/final_handoff.md;; esac\n"
+        )
+        done, _ = self.run_intent("demo", extra_env=self.env)
+        calls = self.call_lines()
+        self.assertEqual(len(calls), 2)
+        self.assertIn("[final.md is not complete]", calls[1])
+        self.assertNotIn("incomplete after", done.stderr)
+
     def test_an_intent_without_completion_rules_runs_once(self):
         self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n")
         done, _ = self.run_intent("demo", extra_env=self.env)

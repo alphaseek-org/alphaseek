@@ -18,6 +18,11 @@ flame:
   # mounts it into them. TLS files and tokens must come from the image or a volume.
   config: ""
 
+# SEC EDGAR refuses clients that do not name a contact. The usa-top-company skill reads EDGAR from the sandbox, so
+# give an email address (yours or your team's) here; empty leaves the SEC filings of that skill unavailable.
+sec:
+  contact: ""
+
 # The MCP servers, long-lived and reached by Hermes over Streamable HTTP at http://<release>-<server>.<namespace>.svc:<port>/mcp.
 # The chart points Hermes at every enabled server. One Deployment and Service per server, and a PVC for sr1.
 mcp:

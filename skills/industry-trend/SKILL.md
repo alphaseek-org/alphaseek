@@ -31,13 +31,24 @@ Fetch every external fact through research-and-sourcing.md. Do not collect data 
 
 1. **Collect and analyze** — run industry-trend.md. Declare the window, regions, and layers first, work the four streams in order (papers, companies, capital, policy), trace each concept from idea to practice, draw the last 12 months as diagrams, then call each layer's trend from the streams together.
 
+## Scripts
+
+`scripts/arxiv_hf.py` reads arXiv and Hugging Face daily papers from the Flame sandbox. Run it with the `run_code` tool: `script` is `industry-trend/scripts/arxiv_hf.py` and `args` is one of:
+
+| `args` | What it prints |
+| --- | --- |
+| `["counts", "--cat", "cs.AI", "--as-of", "YYYY-MM-DD", "--months", "12"]` | arXiv submissions per month in the category (about a minute; one category per call, for `cs.AI`, `cs.CL`, `cs.LG`, `cs.CV`, `cs.RO`) |
+| `["papers", "--month", "YYYY-MM", "--n", "15"]` | The month's most upvoted papers on Hugging Face daily papers: id, title, upvotes, date |
+
+Use the counts for the volume in the papers stream, and the top papers of each month for the themes. Company, deal and policy items come from the official pages named in industry-trend.md, read with `mcp__crawler__crawl`.
+
 ## Persist
 
 When the host can write safely and the request has no non-public or sensitive material, write:
 
 - `reports/a7k/<report-date>/run-<UTC-time>/industry_trend.md`
 - `industry_trend_evidence.md`
-- `industry_trend_handoff.md` (vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+- `industry_trend_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
 
 Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
 

@@ -11,7 +11,6 @@ import threading
 from typing import Any, Mapping
 
 from . import common
-from .common import RUN_ENVS
 
 MAX_CODES = 64
 
@@ -111,7 +110,7 @@ def run_codes(args: Mapping[str, Any], *, open_session: Any = None, state_of: An
 
     def submit_all() -> list:
         session = get_session(open_session, state_of)
-        return [session.submit_code(code, language=language, envs=RUN_ENVS, timeout=timeout) for code in codes]
+        return [session.submit_code(code, language=language, envs=common.run_envs(), timeout=timeout) for code in codes]
 
     try:
         futures = submit_all()

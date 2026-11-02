@@ -18,6 +18,19 @@ Pick the indicators for each domain before collecting, and keep them for the who
 | Surveys | official manufacturing and non-manufacturing PMIs; private-sector PMIs | NBS and China Federation of Logistics and Purchasing; private-sector PMIs are P2 |
 | Policy direction | Central Economic Work Conference, Politburo meeting readouts, government work report, State Council and NDRC notices | Official texts via Xinhua, gov.cn, and the issuing body |
 
+## Where to read it
+
+Read these with `mcp__crawler__crawl` (all fetched from the cluster in testing). The release pages list the newest items first; open the release for the month and cite its date.
+
+| What | Page |
+| --- | --- |
+| NBS data releases (GDP, industrial output, retail sales, investment, CPI, PPI, PMI), Chinese | `https://www.stats.gov.cn/sj/zxfb/` |
+| NBS press releases, English | `https://www.stats.gov.cn/english/PressRelease/` |
+| PBoC financial statistics and their commentary (M1, M2, social financing, loans) | `https://www.pbc.gov.cn/diaochatongjisi/116219/116225/index.html` |
+| PBoC interest-rate policy (LPR, policy rates) | `https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125440/index.html` |
+
+Search is only for finding a page the table does not name. A deep-search answer is not a source.
+
 ## China conventions
 
 - [ ] NBS reports many series as year-on-year and as cumulative year-to-date; say which one each figure is, and do not subtract a cumulative figure from a monthly one
