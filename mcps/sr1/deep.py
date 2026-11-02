@@ -3,9 +3,14 @@
 Each entry is a service instance of the server's Flame application: a vLLM engine on a GPU executor
 plus its retriever, a BM25 index of a corpus or a web search provider (executors then need outbound
 network). Its session is opened by the first question for a model and closed only when the server exits,
-so only that first question pays the load. A model follows a training run by receiving the run's latest
-weights with each question; the engine applies them in place when the version changes. Entries are
+so only that first question pays the load. A search never carries weights: each executor loads the model's latest revision when it starts, and keeps it while it
+runs, so an executor that Flame starts later picks up a newer publish and a running one is unchanged. Entries are
 bounded in number because each holds a GPU: past the limit a new model is refused, none is closed.
+
+One question runs on one executor at a time, but several questions run at once: each is a task of the model's
+session, handed to Flame without queueing here. Flame (autoscaling, no instance cap) starts more executors for the
+tasks that are pending, each of the size the service declares (a GPU, and the model loads on its first question), and
+when no GPU is free it starts none and the tasks wait. The scheduling is Flame's, not this server's.
 """
 
 from __future__ import annotations
@@ -48,7 +53,7 @@ def sources(reasoning: str) -> list[str]:
 class LoadedModel:
     def __init__(self, key: tuple, instance: Any, passages: int):
         self.key, self.instance, self.passages = key, instance, passages
-        self.lock = asyncio.Lock()
+        self.in_flight = 0
 
 
 class DeepSearch:
@@ -70,25 +75,24 @@ class DeepSearch:
         corpus: dict | None,
         question: str,
         max_turns: int,
-        checkpoint: dict | None = None,
         web: str | None = None,
     ) -> dict:
         loaded = await self._load_model(model, corpus, web)
         item = {"id": "question", "question": question}
-        weights, version = (checkpoint["ref"], checkpoint["version"]) if checkpoint else (None, 0)
-        async with loaded.lock:
-            try:
-                future = loaded.instance.generate([item], weights, version, 1, max_turns, 0.0)
-                trajectory = (await asyncio.to_thread(future.get))[0]
-            except Exception as error:
-                raise ToolError(common.redact(f"{type(error).__name__}: {error}")) from error
+        loaded.in_flight += 1
+        try:
+            future = loaded.instance.generate([item], None, 0, 1, max_turns, 0.0)
+            trajectory = (await asyncio.to_thread(future.get))[0]
+        except Exception as error:
+            raise ToolError(common.redact(f"{type(error).__name__}: {error}")) from error
+        finally:
+            loaded.in_flight -= 1
         result = {
             "answer": trajectory["answer"],
             "searches": trajectory["searches"],
             "turns": trajectory["turns"],
             "reasoning": trajectory["text"],
             "model": model,
-            "weights_version": version if weights else None,
         }
         if web:
             return {**result, "retriever": f"web:{web}", "sources": sources(trajectory["text"])}
@@ -124,7 +128,8 @@ class DeepSearch:
                 "retriever": f"web:{w.key[2]}" if w.key[1] == "web" else "corpus",
                 "corpus": None if w.key[1] == "web" else w.key[1],
                 "passages": w.passages,
-                "busy": w.lock.locked(),
+                "busy": w.in_flight > 0,
+                "in_flight": w.in_flight,
             }
             for w in self._models.values()
         ]
