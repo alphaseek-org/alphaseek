@@ -41,7 +41,8 @@ A report that is incomplete, or whose handoff lists `failed` or gaps for somethi
 ## Tools
 
 - [mcp](../../tools/mcp.md): research the web with deep search (`mcp__sr1__search`) and read pages with `mcp__crawler__crawl`; Hermes's own web search is not available
-- [flame](../../tools/flame.md): run every data pull and calculation in the Flame sandbox (`run_code`, `run_codes`) rather than the local terminal, which has no Python packages. Keep each call short: it has a hard 420 s ceiling and the work continues after it
+- [stocks](../../mcps/stocks/README.md): A-share market data and the stage-1 screen from the cluster's cache (`mcp__stocks__universe`, `screen`, `financials`, `quotes`, `status`); never from the outside market-data sources directly
+- [flame](../../tools/flame.md): run other data pulls and calculations in the Flame sandbox (`run_code`, `run_codes`) rather than the local terminal, which has no Python packages. Keep each call short: it has a hard 420 s ceiling and the work continues after it
 
 Sourcing and analysis come from the skills above. If a tool is missing, continue without it and report the gap.
 
@@ -60,7 +61,7 @@ Sourcing and analysis come from the skills above. If a tool is missing, continue
 
 - [ ] Work on the `top_x` names only. Take the universe from the candidate pool under AI exposure below, then fetch per-company data for those names; never loop over every listed stock
 - [ ] Time one per-company call, multiply by `top_x` and the number of calls per name, and split the pull into batches that each finish within about 2 minutes
-- [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. Public sources that work from the cluster: `baostock` for the stock list, industries, prices and financials, and Eastmoney's F10 financial summary (`datacenter.eastmoney.com`) for per-company financials. Do not use the Eastmoney quote list (`push2`): it returns 502 from the cluster
+- [ ] A source that fails twice (an error, a 502, a timeout) is dropped for this run and listed as a gap; try the next source instead of retrying. A-share market data comes from the stocks tools (`mcp__stocks__*`), which read the cluster's cache; do not call the outside market-data sources yourself, from the sandbox or anywhere else: one server is their only client, so that no run can get the cluster blocked. Per-company filings come through `crawl`
 - [ ] Take every time from the system clock, never from your own estimate: run `date -u +%FT%TZ` when you start and again just before you write the report, and state those two times. The report's start, end and duration must match them
 - [ ] Budget: about 80 minutes in all, as a ceiling for stopping, not a target. Plan about 20 for phase 1, 30 for phase 2 (15 for the screen, 15 or more for verification), 15 for phase 3 and 10 for phase 4. A phase ends when its output exists or its share is spent; say in the report which phases were cut short and what is missing. The job is killed at 90 minutes
 - [ ] Write reports under the absolute path `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable
@@ -103,23 +104,24 @@ The AI industry here is the companies whose disclosed operations materially serv
 | Models | foundation and domain models developed or operated by the issuer |
 | Applications | products whose revenue comes from AI-based features or services |
 
-- [ ] Build the candidate pool and the universe with the china-top-company skill's script, not by hand: `run_code` with `script` `china-top-company/scripts/a_share_screen.py` and `args` `["universe", "start", "--cutoff", "<cutoff date>", "--top-x", "<top_x>"]`, then poll `["status"]` until it is `done` and read `["result", "universe"]`. A hand-picked list of well-known names is not a universe
-- [ ] Keep the `top_x` largest by total market capitalization, as the script does. If it ends with fewer, say how many and why, and list `dropped_without_value` as a gap. This is only a candidate pool: exposure is confirmed in stage 2
+- [ ] Build the candidate pool and the universe with the stocks tools, not by hand: `mcp__stocks__universe` with `as_of` the cutoff date, `top_x` and `industries` the CSRC industry words that can serve AI: 计算机、通信和其他电子设备制造业, 软件和信息技术服务业, 互联网和相关服务, 电气机械和器材制造业, 专用设备制造业, 通用设备制造业, 电力、热力生产和供应业. Add a word when a layer needs it. A hand-picked list of well-known names is not a universe
+- [ ] Check `quote_date` and `final` in the answer: state in the report which trading day the quotes are from, and that it is the cutoff day. If the cache has no snapshot of the cutoff day, say so as a gap and label the screen with the day it used. If `mcp__stocks__status` shows the cache is empty or fetching is stopped, write the gap and stop the screen rather than building the universe from another source
+- [ ] If the universe is smaller than `top_x`, say how many and why (the cache holds names with an industry only for the largest few hundred by market cap). This is only a candidate pool: exposure is confirmed in stage 2
 - [ ] Exposure is shown by the company's own disclosure: a revenue line, product, order or customer that serves AI, in a periodic report or exchange announcement. Concept-index membership, a theme label and news mentions do not count
 
 ## Screen and rank
 
 The ranking has two stages. The first is mechanical and cheap; the second is what makes a ranked name defensible.
 
-### Stage 1: screen (Flame sandbox)
+### Stage 1: screen (stocks server)
 
-- [ ] Run the china-top-company skill and let it write `china_top_company.md`. Its market stage is the script: `run_code` with `args` `["screen", "start", "--cutoff", "<cutoff date>", "--list-size", "<list_size>"]`, then `status` and `["result", "screen"]`. It supplies identity, the financial vintage and the scores of each universe member
-- [ ] Use one financial vintage for every name: the latest period that at least 70% of the universe had published by the cutoff, stated in the report. Do not mix annual and quarterly figures
-- [ ] Score each name on quality (ROE, net margin, gross margin, operating cash flow to net profit, leverage), growth (net profit and equity growth), valuation (P/E, P/B), and liquidity (turnover, traded value), as percentile averages with the china-top-company formulas
-- [ ] The weights are fixed by this intent and must not be changed: quality 40%, growth 25%, valuation 20%, liquidity 15%
-- [ ] Banks, insurers and brokers have a different balance-sheet and cash-flow meaning: take their percentiles within the financials only, and everyone else's within the non-financials
-- [ ] Rank deterministically (ties by average rank, then by security code) and keep the top `2 x list_size` names as the shortlist
-- [ ] Test sensitivity in the sandbox: move each weight by 5 points and note which shortlist names change places or leave the top `list_size`; mark ties and gaps under one point as unstable
+- [ ] Run the china-top-company skill and let it write `china_top_company.md`. Its market stage is `mcp__stocks__screen` with the same `as_of`, `top_x`, `industries` and `list_size`: it picks the financial period, scores, ranks and tests the sensitivity, deterministically, and returns the shortlist, the unscored names with the reason, and `vintage`
+- [ ] The financial vintage is one period for every name: the latest that at least 70% of the universe had announced by the cutoff; state it in the report. Do not mix annual and quarterly figures. A name that had not announced that period is unscored and listed with the reason, not given an older figure
+- [ ] The screen scores quality (ROE, net margin, gross margin, liability ratio), growth (net profit growth and revenue growth), valuation (P/E, P/B) and liquidity (traded value, turnover) as percentile averages, in the way the china-top-company skill describes. Operating cash flow to net profit and equity growth are not in the data; stage 2 checks cash flow against the filing
+- [ ] The weights are fixed by this intent and by the tool and must not be changed: quality 40%, growth 25%, valuation 20%, liquidity 15%
+- [ ] Banks, insurers and brokers have a different balance-sheet meaning: the tool takes their percentiles within the financials only, and everyone else's within the non-financials
+- [ ] The tool ranks deterministically (ties by average rank, then by security code) and returns the top `2 x list_size` names as the shortlist
+- [ ] Use the tool's sensitivity result: each weight moved by 5 points, the shortlist names that change places or leave the top `list_size`, and the ties under one point, which are unstable
 
 ### Stage 2: verify the shortlist (deep search, crawl, sandbox)
 
@@ -136,7 +138,7 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 
 - [ ] Take the first `finalists` names of the verified ranking. If fewer than three names passed verification, stop here and publish the ranking with the statement that no pick can be supported
 - [ ] Run the enterprise-analysis skill on each finalist as a company profile: business model and revenue drivers, products, customers and regions, market position and moat, financials and unit economics, management, governance and capital allocation, supply chain and key dependencies, catalysts, scenarios and risks. Build on the evidence already collected; do not repeat it
-- [ ] Add valuation context from the sandbox: each finalist's P/E and P/B against its AI-layer peers in the universe, and against its own history if the data is available. State the basis and period
+- [ ] Add valuation context: each finalist's P/E and P/B against its AI-layer peers in the universe (from `mcp__stocks__universe`), and against its own history if the data is available (`mcp__stocks__quotes` at earlier dates holds only the days the cache has). State the basis and period
 - [ ] Spend about three minutes per name. A profile that is thin because evidence is missing says so; it is not padded
 
 ## Phase 4: decision
@@ -162,7 +164,7 @@ Before writing the report, run `date -u +%FT%TZ` and check each item. If an item
 
 - [ ] All four phase 1 packets are complete, or failed with a stated reason, and each skill's report, evidence and handoff files exist (written this run or reused under the rules above)
 - [ ] `china_top_company` and one `enterprise_analysis` report per finalist exist
-- [ ] The universe is the `top_x` names built in the sandbox, or a stated, explained shortfall
+- [ ] The universe is the `top_x` names from `mcp__stocks__universe`, or a stated, explained shortfall
 - [ ] Every name in the final ranking passed all three stage 2 checks, and each finalist has at least three filing rows in the verification table with a recomputed difference
 - [ ] Each finalist has a profile and the decision table has every component for every finalist
 - [ ] The report's start, end and duration match the two `date -u` readings

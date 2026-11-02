@@ -19,6 +19,7 @@ from typing import Any
 
 import common
 from common import ToolError
+import screen as screen_module
 from service import Service
 from sources import Fetcher
 from store import Store
@@ -88,6 +89,29 @@ async def financials(codes: list[str], as_of: str | None = None, periods: int = 
     return await asyncio.to_thread(get_service().store.financials, check_codes(codes), check_date(as_of), periods)
 
 
+async def screen(
+    top_x: int = 100, list_size: int = 10, as_of: str | None = None, industries: list[str] | None = None
+) -> dict[str, Any]:
+    """The stage-1 screen of the a-share intent on the cached data, deterministic. Takes the `top_x` largest A-shares
+    (optionally only the given industries) as of a date, uses the latest financial period that at least 70% of them had
+    announced by then, scores quality (ROE, net and gross margin, liability ratio), growth (net profit and revenue growth),
+    valuation (P/E, P/B) and liquidity (traded value, turnover) as percentiles, with the fixed weights 40, 25, 20 and 15
+    (financials ranked among themselves), and returns the top `2 x list_size` names with their component scores and metrics,
+    the names left unscored and why, the vintage, quote_date, and a test of each weight moved by 5 points. Names
+    with too few metrics are not scored."""
+    if isinstance(top_x, bool) or not isinstance(top_x, int) or not 5 <= top_x <= 1000:
+        raise ToolError("top_x must be an integer from 5 to 1000")
+    if isinstance(list_size, bool) or not isinstance(list_size, int) or not 1 <= list_size <= 50:
+        raise ToolError("list_size must be an integer from 1 to 50")
+    if industries is not None and (
+        not isinstance(industries, list) or not all(isinstance(i, str) and i for i in industries)
+    ):
+        raise ToolError("industries must be a list of words")
+    return await asyncio.to_thread(
+        screen_module.run_screen, get_service().store, check_date(as_of), top_x, list_size, industries
+    )
+
+
 async def status() -> dict[str, Any]:
     """What the cache holds and how fresh it is: row counts, the latest quote days (and whether final), names with an
     industry, the latest announcement date, recent refreshes, the running refresh job, and whether fetching is stopped
@@ -109,7 +133,7 @@ async def refresh(top_n: int = 500, financial_names: int = 300, history_days: in
     return await asyncio.to_thread(get_service().start, top_n, min(financial_names, top_n), history_days)
 
 
-TOOLS = (universe, quotes, financials, status, refresh)
+TOOLS = (universe, quotes, financials, screen, status, refresh)
 
 
 def start_daily_refresh(at: str, run=None, clock=common.now_china, sleep=time.sleep) -> threading.Thread:

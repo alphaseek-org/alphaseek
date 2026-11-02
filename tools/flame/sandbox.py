@@ -37,7 +37,7 @@ RUN_CODE_SCHEMA = {
     "description": (
         "Run a Python or shell script in the same remote stateful sandbox as `run`, so it sees the "
         "files and packages earlier calls left under /tmp. Give either `code`, or `script` (a skill's script, "
-        "such as `china-top-company/scripts/a_share_screen.py`) with its `args`. " + RESULT_NOTE
+        "such as `usa-macro/scripts/fred_series.py`) with its `args`. " + RESULT_NOTE
     ),
     "parameters": {
         "type": "object",

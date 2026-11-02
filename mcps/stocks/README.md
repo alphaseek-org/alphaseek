@@ -5,6 +5,7 @@ MCP server that keeps a cache of A-share market data in the cluster, over Stream
 | Tool | Does |
 |---|---|
 | `universe` | The `top_x` largest A-shares by market cap on the latest quoted day on or before `as_of`, with industry, price, PE, PB, market cap and traded value. Optional `industries` keeps names whose CSRC or SW industry contains any given word. Returns `quote_date` and `final` (false when that day's session was still open when read) |
+| `screen` | The a-share stage-1 screen on the cache, deterministic: latest period that at least 70% of the universe announced by `as_of`, percentile scores with the fixed weights 40/25/20/15 (financials ranked among themselves), the top `2 x list_size` with their metrics, unscored names with the reason, and a 5-point sensitivity test |
 | `quotes` | The latest cached quote of each code on or before `as_of` |
 | `financials` | For each code, its latest reporting periods announced on or before `as_of`: revenue, net profit, ROE, margins, growth, liability ratio, with the announcement date |
 | `status` | What the cache holds and how fresh it is, recent refreshes, the running refresh, and whether fetching is stopped after a refusal |
@@ -15,6 +16,10 @@ MCP server that keeps a cache of A-share market data in the cluster, over Stream
 - Sina's market list (all A-shares with price, PE, PB, market cap, traded value), Tencent (the market clock and daily candles) and Eastmoney's company-data API (profile with industry, and the main financial indicators with `NOTICE_DATE`). No account is needed. Eastmoney's quote API (`push2`) refuses the cluster and is not used.
 - SQLite on the volume (`/data/stocks/stocks.db`): `securities`, `quotes`, `financials` and a small refresh log. A refresh merges into stored rows, so a backfilled candle never wipes PE or market cap.
 - With `ALPHASEEK_STOCKS_REFRESH_AT` (chart `mcp.stocks.refreshAt`, default 16:20 Shanghai) the server refreshes once each weekday after that time.
+
+## The screen
+
+Quality is ROE, net margin, gross margin and the liability ratio (lower is better); growth is net profit growth and revenue growth; valuation is P/E and P/B (lower is better; a non-positive one is unavailable, never favourable); liquidity is traded value and turnover. A metric is a percentile of the universe, a component is the mean of its available metrics, a name needs components worth at least 70% of the weight, and ties break by average rank and then by code. The data has no operating-cash-flow ratio and no equity growth, so those are not scored.
 
 ## Limits to know
 
