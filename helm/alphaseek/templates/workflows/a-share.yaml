@@ -25,7 +25,7 @@ spec:
         steps:
           - - name: run
               template: run
-              continueOn: {failed: true} # a failed run is still evaluated
+              continueOn: {failed: true, error: true} # a failed or evicted run is still evaluated
           - - name: eval
               template: eval
           - - name: train # the workflow condition: only when the evaluation wrote `true`
@@ -33,6 +33,7 @@ spec:
               when: "{{ "{{" }}steps.eval.outputs.parameters.train{{ "}}" }} == true"
       - name: run
         activeDeadlineSeconds: 5400
+        retryStrategy: {limit: 1, retryPolicy: OnError} # a pod the node evicted is run once more
         container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main") | nindent 10 }}
         volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run) | nindent 10 }}
       # evaluates the run, measures the search model's calls since the last evaluation, and decides about training
