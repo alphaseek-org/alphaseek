@@ -66,6 +66,7 @@ class InstallPlatform(unittest.TestCase):
         self.assertIn("-n argo-system --create-namespace", install[0])
         self.assertIn("controller.workflowNamespaces={alphaseek-system}", install[0])
         self.assertIn("server.enabled=false", install[0])
+        self.assertIn("executor.resources.requests.ephemeral-storage=128Mi", install[0])
         self.assertIn("--version 2.0.15", install[0])
         self.assertIn(
             "kubectl annotate namespace argo-system alphaseek.org/installed-by=install-platform.sh --overwrite", calls

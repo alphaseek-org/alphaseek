@@ -5,7 +5,9 @@
 #                       [--alphaseek-namespace alphaseek-system] [--dry-run] [--uninstall]
 #
 # It checks for each and installs it when it is missing; idempotent. It prints the kubectl context first. Argo
-# Workflows goes into its own namespace, with a controller that only watches the workflow namespace and no web UI.
+# Workflows goes into its own namespace, with a controller that only watches the workflow namespace, no web UI, and
+# requests for the executor containers (init and wait) that every workflow pod carries: a pod using more of any
+# resource than it requests is evicted first when a node runs low on disk, and those containers requested nothing.
 # Prometheus (kube-prometheus-stack) goes into its own namespace. A cluster that already has either (their CRDs
 # exist) keeps its own, and any release this script did not install is never upgraded or uninstalled. What it installs is marked with the namespace annotation
 # alphaseek.org/installed-by=install-platform.sh, and --uninstall only removes marked releases. The CRDs of both stay
@@ -86,7 +88,9 @@ if [ "${argo_skip:-0}" -eq 0 ]; then
   run helm repo add argo https://argoproj.github.io/argo-helm --force-update
   run helm repo update argo
   run helm upgrade --install argo argo/argo-workflows --version "$ARGO_CHART_VERSION" -n "$argo_ns" --create-namespace \
-    --set "controller.workflowNamespaces={$alphaseek_ns}" --set server.enabled=false --wait --timeout 300s
+    --set "controller.workflowNamespaces={$alphaseek_ns}" --set server.enabled=false \
+    --set executor.resources.requests.cpu=10m --set executor.resources.requests.memory=32Mi \
+    --set executor.resources.requests.ephemeral-storage=128Mi --wait --timeout 300s
   mark "$argo_ns"
 fi
 
