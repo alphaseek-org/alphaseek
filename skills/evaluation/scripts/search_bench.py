@@ -97,8 +97,11 @@ def run_settings(args) -> dict:
 def run(args) -> int:
     tasks = read_jsonl(Path(args.tasks))
     tasks = [t for t in tasks if not (args.gold_only and t["kind"] != "gold")]
-    lines = bench_arms.run_arm(args.arm, tasks, run_settings(args), config_text(args))
-    write_jsonl(Path(args.out), lines)
+    out = Path(args.out)
+    if getattr(args, "force", False):
+        out.unlink(missing_ok=True)
+    lines = bench_arms.run_arm(args.arm, tasks, run_settings(args), config_text(args), out=out)
+    write_jsonl(out, lines)
     errors = sum(1 for x in lines if x["error"])
     print(f"{args.arm}: {len(lines)} results, {errors} with an error -> {args.out}")
     return 0
@@ -221,7 +224,9 @@ def everything(args) -> int:
         out = folder / f"results-{arm}.jsonl"
         try:
             args.tasks, args.arm, args.out_file = str(tasks), arm, str(out)
-            lines = bench_arms.run_arm(arm, read_jsonl(tasks), run_settings(args), config_text(args))
+            if args.force:
+                out.unlink(missing_ok=True)
+            lines = bench_arms.run_arm(arm, read_jsonl(tasks), run_settings(args), config_text(args), out=out)
             write_jsonl(out, lines)
             names.append(str(out))
         except Exception as error:  # a failed arm is recorded; the others still score
@@ -264,6 +269,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--tasks", required=True)
     r.add_argument("--arm", choices=bench_arms.ARMS, required=True)
     r.add_argument("--out", required=True)
+    r.add_argument("--force", action="store_true", help="discard results already written and run every batch again")
     s = sub.add_parser("score")
     s.add_argument("--tasks", required=True)
     s.add_argument("--results", nargs="+", required=True)
