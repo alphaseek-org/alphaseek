@@ -42,6 +42,11 @@ def read_jsonl(path: Path) -> list[dict]:
     return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
+def load_tasks(path: Path) -> list[dict]:
+    """The tasks of a file without the vague ones (an approximate figure or a bound has no single right answer)."""
+    return [t for t in read_jsonl(path) if not bench_score.is_vague(t)]
+
+
 def fetcher() -> bench_net.Fetcher:
     return bench_net.Fetcher(
         os.environ.get("ALPHASEEK_CRAWLER_URL", ""), os.environ.get("ALPHASEEK_MCP_TOKEN", ""),
@@ -109,7 +114,7 @@ def run(args) -> int:
 
 def score(args, fetch=None) -> dict:
     """Judge every result line, then each task by the majority of its repeats. Returns {arm: {task id: result}}."""
-    tasks = {t["id"]: t for t in read_jsonl(Path(args.tasks))}
+    tasks = {t["id"]: t for t in load_tasks(Path(args.tasks))}
     source = fetcher() if fetch is None else None
     fetch = fetch or source.get
     verdicts: dict[str, dict[str, list[str]]] = {}
@@ -122,7 +127,7 @@ def score(args, fetch=None) -> dict:
             if line.get("not_found"):
                 answer = {"not_found": True}
             elif line.get("value") not in (None, ""):
-                answer = {"value": line["value"], "unit": line.get("unit")}
+                answer = {"value": line["value"], "unit": line.get("unit"), "source_url": line.get("source_url")}
             url = line.get("source_url")
             resolved, page = fetch(url) if (answer and url and not answer.get("not_found")) else (False, "")
             verdicts.setdefault(line["arm"], {}).setdefault(task["id"], []).append(
@@ -152,11 +157,12 @@ def versions(args) -> dict:
 
 def summarize(args) -> dict:
     folder = Path(args.dir)
-    tasks = read_jsonl(folder / "tasks.jsonl")
+    tasks = load_tasks(folder / "tasks.jsonl")
     scores = json.loads((folder / "scores.json").read_text(encoding="utf-8"))
     harvest_file = folder / "harvest.json"
     settings = {
         "minGoldTasks": args.min_gold_tasks,
+        "minGoldRows": args.min_gold_rows,
         "margin": {"facts": args.margin_facts, "share": args.margin_share, "precision": args.margin_precision},
     }
     arms = {arm: per for arm, per in scores.items() if not arm.startswith("_")}
@@ -164,6 +170,7 @@ def summarize(args) -> dict:
     summary = {
         "date": folder.name, "arms": {a: bench_score.metrics(tasks, r) for a, r in arms.items()}, "decision": decision,
         "by_skill": bench_score.by_type(tasks, arms, "skill"), "by_found_by": bench_score.by_type(tasks, arms, "found_by"),
+        "excluded_vague": sum(bench_score.is_vague(t) for t in read_jsonl(folder / "tasks.jsonl")),
         "fetch_failures": scores.get("_fetch", {}),
         "harvest": json.loads(harvest_file.read_text())["counts"] if harvest_file.is_file() else {},
         "versions": versions(args) if args.config and Path(args.config).is_file() else {},
@@ -186,21 +193,22 @@ def report(summary: dict) -> str:
         weak = summary["decision"]["attribution"]
         out += [f"Weak part: {weak['weak']}. Action: {weak['action']}.", ""]
     out += [
-        "| arm | requested | answered | correct | wrong | missing | recall | precision | ungrounded | fabricated |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| arm | requested | answered | correct | wrong | unverified | missing | recall | precision | ungrounded | fabricated |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for arm, m in summary["arms"].items():
         out.append(
-            f"| {arm} | {m['requested']} | {m['answered']} | {m['correct']} | {m['wrong']} | {m['missing']} | {m['recall']} | {m['precision']} | {m['ungrounded_correct']} | {m['fabricated']} |"
+            f"| {arm} | {m['requested']} | {m['answered']} | {m['correct']} | {m['wrong']} | {m['unverified']} | {m['missing']} | {m['recall']} | {m['precision']} | {m['ungrounded_correct']} | {m['fabricated']} |"
         )
     if summary.get("fetch_failures"):
         failures = summary["fetch_failures"]
         out += [
             "",
-            f"**Warning:** {failures['failed']} cited pages could not be read by the scorer, and answers citing them are scored ungrounded. First: {failures['examples'][0]}",
+            f"**Warning:** {failures['failed']} cited pages could not be read by the scorer. A correct value that cites one is `unverified`: it counts for neither arm, and is left out of the comparison. First: {failures['examples'][0]}",
         ]
     out += [
         "",
+        f"Left out as vague (an approximate figure or a bound): {summary.get('excluded_vague', 0)} facts",
         f"Harvest: {json.dumps(summary['harvest'], ensure_ascii=False)}",
         f"Versions: {json.dumps(summary['versions'])}",
         "",
@@ -249,6 +257,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--timeout", type=int, default=900)
         p.add_argument("--parallel", type=int, default=4, help="Hermes one-shots running at once within an arm")
         p.add_argument("--min-gold-tasks", type=int, default=30)
+        p.add_argument("--min-gold-rows", type=int, default=15)
         p.add_argument("--margin-facts", type=float, default=3)
         p.add_argument("--margin-share", type=float, default=0.10)
         p.add_argument("--margin-precision", type=float, default=0.02)

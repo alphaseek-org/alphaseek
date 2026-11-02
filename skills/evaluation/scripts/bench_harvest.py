@@ -38,7 +38,8 @@ SCHEMA_PROMPT = (
     'published, YYYY-MM-DD, "facts": [one object per figure in the row, at most 4: {"metric": what is measured, '
     '"period": the period of the figure, "unit": the unit exactly as in the row (e.g. 亿元, %, 百万美元), '
     '"value_text": the number exactly as written in the row (digits only, keep the decimals, no unit), '
-    '"value_kind": "amount" | "ratio" | "text"}]}. Use an empty facts list when the row has no figure.'
+    '"value_kind": "amount" | "ratio" | "text"}]}. Use an empty facts list when the row has no figure, and leave out a figure that is only approximate or '
+    'a bound ("about 4.9", "upper bound", a range): it has no single right answer.'
 )
 
 
@@ -172,6 +173,9 @@ def harvest(run: Path, run_id: str, chat, fetch, as_of: str, sources: Path | Non
                 continue
             for number, fact in enumerate(fields["facts"], 1):
                 text = fact["value_text"]
+                if bench_score.is_vague({"kind": "gold", "metric": fact["metric"], "period": fact["period"]}):
+                    counts["dropped_vague"] += 1
+                    continue
                 if not in_row(text, row["_row"]):
                     counts["dropped_value_not_in_row"] += 1
                     continue

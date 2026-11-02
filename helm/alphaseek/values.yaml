@@ -114,6 +114,7 @@ workflows:
     parallel: 4 # Hermes one-shots running at once within an arm; sr1 and the crawler scale out on Flame behind them
     maxTasks: 60 # at most this many gold tasks per run
     minGoldTasks: 30 # below this the result is "cannot judge"
+    minGoldRows: 15 # facts of one source row count once, so the rows are the sample: below this it is "cannot judge"
     margin: {facts: 3, share: 0.10, precision: 0.02}
     resources: # merged over the eval intent's: Hermes writes sessions and logs to /opt/data, and a pod with little ephemeral-storage is evicted first
       requests: {ephemeral-storage: 3Gi}
