@@ -18,7 +18,7 @@ Evaluate the latest run of the a-share intent: what is wrong with its report and
 
 First measure: run
 
-`python3 /opt/alphaseek/skills/evaluation/scripts/eval_run.py --reports /opt/inputs/a-share/a7k --sr1-metrics-url "$ALPHASEEK_SR1_METRICS_URL" --state /opt/data/eval/state.json --out /opt/data/eval/eval.json`
+`python3 /opt/alphaseek/skills/evaluation/scripts/eval_run.py --reports /opt/inputs/a-share/a7k --sr1-metrics-url "$ALPHASEEK_SR1_METRICS_URL" --state /opt/data/eval/state.json --intent-file /opt/alphaseek/intents/a-share/intent.md --out /opt/data/eval/eval.json`
 
 with the terminal tool. If it fails, write `status: failed` in the handoff with the error, write `false` to the decision file, and stop.
 

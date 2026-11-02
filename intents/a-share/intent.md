@@ -148,7 +148,7 @@ Walk down the shortlist in rank order. A name enters the final ranking only afte
 | Component | Weight | How it is scored |
 |---|---|---|
 | Fundamental quality and growth | 30% | The finalist's quality and growth percentiles from the phase 2 screen, adjusted only for figures corrected in verification |
-| Valuation attractiveness | 25% | Lower-is-better percentile of P/E and P/B among the finalists, plus the finalist's position in its own history, averaged |
+| Valuation attractiveness | 25% | The finalist's `valuation` component from the stage-1 screen (the percentile of its P/E and P/B among the whole universe, lower is better; `mcp__stocks__screen` returns it for every shortlisted name), averaged with its position in its own history when that is available. Do not rank P/E and P/B among the finalists alone: with a few names that can give every one of them the same average |
 | Industry and macro alignment | 20% | 25 points for each yes: its AI layer is favoured in the context verdict; the layer's industry trend is `rising`; the US read-through supports its layer; the macro backdrop is not adverse. A yes needs a complete packet behind it: a failed or missing packet counts as no |
 | Verification and evidence | 10% | The share of its driver, filing and exposure checks that passed, with the strength of its sources |
 | Risk | 15% | 25 points for each no: leverage or liquidity stress; customer or supplier concentration; regulatory, export-control or governance exposure; a material invalidator from phase 2 or 3 |

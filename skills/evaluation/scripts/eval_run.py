@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from datetime import datetime
 import sys
 import urllib.request
 from pathlib import Path
@@ -60,7 +61,34 @@ def table_rows(text: str, heading: str) -> int:
     return max(0, len(rows) - 2)  # the header and the separator
 
 
-def report_checks(run: Path) -> dict:
+RUN_SPAN = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)")
+BUDGET = re.compile(r"^budget_minutes:\s*(\d+)", re.MULTILINE)
+
+
+def budget_minutes(intent_file: Path | None) -> int | None:
+    """`budget_minutes` in the front matter of the intent that was run (not of this evaluation's own intent)."""
+    if intent_file is None or not intent_file.is_file():
+        return None
+    text = intent_file.read_text(encoding="utf-8")
+    front = text.split("---", 2)[1] if text.startswith("---") else ""
+    match = BUDGET.search(front)
+    return int(match.group(1)) if match else None
+
+
+def run_time(report_text: str, budget: int | None) -> dict:
+    """The start and end the report states (UTC), the minutes between them, and the share of the run's budget used."""
+    match = RUN_SPAN.search(report_text)
+    if not match:
+        return {"start": None, "end": None, "minutes": None, "budget_minutes": budget, "budget_used": None}
+    start, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in match.groups())
+    minutes = round((end - start).total_seconds() / 60, 1)
+    return {
+        "start": match.group(1), "end": match.group(2), "minutes": minutes, "budget_minutes": budget,
+        "budget_used": round(minutes / budget, 2) if budget else None,
+    }  # fmt: skip
+
+
+def report_checks(run: Path, intent_file: Path | None = None) -> dict:
     issues = []
     for name in REPORTS:
         if not (run / name).is_file():
@@ -80,7 +108,13 @@ def report_checks(run: Path) -> dict:
     rows = table_rows(text, "### 核验表")
     if text and rows < 9:
         issues.append(f"a_share_pick.md: {rows} verification rows (at least 3 per finalist, 5 finalists = 15 expected)")
-    return {"run": str(run), "verification_rows": rows, "issues": issues, "ok": not issues}
+    return {
+        "run": str(run),
+        "time": run_time(text, budget_minutes(intent_file)),
+        "verification_rows": rows,
+        "issues": issues,
+        "ok": not issues,
+    }
 
 
 def rates(stats: dict) -> dict:
@@ -130,6 +164,9 @@ def main(argv: list[str]) -> int:
         "--sr1-metrics-url", required=True, help="for example http://alphaseek-sr1.alphaseek-system.svc:8080/metrics"
     )
     parser.add_argument("--state", required=True, help="file that keeps the counters of the last evaluation")
+    parser.add_argument(
+        "--intent-file", help="intent.md of the intent that was run: its budget_minutes is the budget of the run's time"
+    )
     parser.add_argument("--out", help="write the result (JSON) here")
     args = parser.parse_args(argv)
     run = newest_run(Path(args.reports))
@@ -152,7 +189,9 @@ def main(argv: list[str]) -> int:
             json.dumps({"counters": current, "run": str(run) if run else None, "window": stats}), encoding="utf-8"
         )
     result = {
-        "report": report_checks(run) if run else {"run": None, "issues": ["no run found"], "ok": False},
+        "report": report_checks(run, Path(args.intent_file) if args.intent_file else None)
+        if run
+        else {"run": None, "issues": ["no run found"], "ok": False},
         "search": stats,
         "rates": rates(stats),
     }

@@ -4,7 +4,7 @@ Judge one finished run of an intent from its own files and from the measured hea
 
 ## Inputs
 
-- [ ] `eval.json`, which you make by running `scripts/eval_run.py` with the arguments the intent gives: `report` (the deterministic checks of the newest run: files, handoff statuses, headings, verification rows, and a list of issues), `search` (search calls since the previous evaluation, by outcome) and `rates` (the shares that never searched or never answered)
+- [ ] `eval.json`, which you make by running `scripts/eval_run.py` with the arguments the intent gives: `report` (the deterministic checks of the newest run: files, handoff statuses, headings, verification rows, `time`, and a list of issues), `search` (search calls since the previous evaluation, by outcome) and `rates` (the shares that never searched or never answered)
 - [ ] The run it names (`report.run`): the final report, every skill's report, evidence and handoff
 - [ ] Anything the intent names for this run, such as its own instructions
 
@@ -15,7 +15,7 @@ State the run's directory and the evaluation time. Use only these files; do not 
 For each, say pass, fail or not checkable, and give the file and heading or figure.
 
 - [ ] **Completeness.** Each handoff's status, and what each says is missing. A report that states its own gaps is honest, and it is still incomplete
-- [ ] **Time.** The run's own start and end against its budget; a run that stopped with budget left and open items is a finding
+- [ ] **Time.** Use `report.time` in `eval.json`: the run's start and end, its minutes, and `budget_minutes`, which is the budget of the run's own intent (not of this evaluation's). A run that used little of its budget and stopped with open items or a shortfall (a shortlist shorter than asked) is a finding; say how much of the budget it used. Never judge the run against this evaluation's own budget
 - [ ] **Sourcing.** For ten facts of the final report chosen across sections, find the evidence row that supports each in the evidence ledger, and whether the source was opened. A number with no row, or a row whose source was a search answer alone, is a finding
 - [ ] **Verification.** For each ranked or recommended name: the checks it passed, whether the filed figures were compared with the screen's for the same period, and whether an unverified name was ranked anyway
 - [ ] **Consistency.** The conclusion against its own tables: the named pick is the highest total; weights are the declared ones; a reused skill report is marked as reused with its path and date
