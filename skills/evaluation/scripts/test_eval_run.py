@@ -54,6 +54,40 @@ class Report(unittest.TestCase):
             self.assertIsNone(eval_run.newest_run(Path(tmp)))
 
 
+class RunTime(unittest.TestCase):
+    HEADER = "**研究起止：** 2026-11-02T06:46:03Z 至 2026-11-02T07:05:20Z（19分17秒） ｜ **持有期：** 12个月"
+
+    def test_the_minutes_and_the_share_of_the_runs_budget(self):
+        got = eval_run.run_time(self.HEADER, 80)
+        self.assertEqual(
+            (got["start"], got["end"], got["minutes"], got["budget_minutes"]),
+            ("2026-11-02T06:46:03Z", "2026-11-02T07:05:20Z", 19.3, 80),
+        )
+        self.assertEqual(got["budget_used"], 0.24)
+
+    def test_a_report_without_a_stated_span_has_no_time(self):
+        got = eval_run.run_time("nothing here", 80)
+        self.assertEqual((got["minutes"], got["budget_used"]), (None, None))
+
+    def test_the_budget_is_the_front_matter_of_the_run_intent_not_the_body(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            intent = Path(tmp) / "intent.md"
+            intent.write_text("---\nskills: [a]\nbudget_minutes: 80\n---\n\nbudget_minutes: 5\n")
+            self.assertEqual(eval_run.budget_minutes(intent), 80)
+            intent.write_text("---\nskills: [a]\n---\n")
+            self.assertIsNone(eval_run.budget_minutes(intent))
+            self.assertIsNone(eval_run.budget_minutes(Path(tmp) / "missing.md"))
+            self.assertIsNone(eval_run.budget_minutes(None))
+
+    def test_the_report_checks_carry_the_time_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp) / "a7k")
+            (run / "a_share_pick.md").write_text(self.HEADER + "\n" + (run / "a_share_pick.md").read_text())
+            intent = Path(tmp) / "intent.md"
+            intent.write_text("---\nbudget_minutes: 80\n---\n")
+            self.assertEqual(eval_run.report_checks(run, intent)["time"]["budget_minutes"], 80)
+
+
 class Rates(unittest.TestCase):
     def test_shares_of_the_calls(self):
         self.assertEqual(
