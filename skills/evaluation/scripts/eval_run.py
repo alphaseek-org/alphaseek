@@ -88,6 +88,18 @@ def run_time(report_text: str, budget: int | None) -> dict:
     }  # fmt: skip
 
 
+DEPTH_KEYS = ("verified", "tried", "searches", "pages_read", "evidence_rows")
+
+
+def depth(handoff_text: str) -> dict:
+    """The counts the final handoff states, one `key: number` per line (`- verified: 4` is read too); None when absent."""
+    found = {}
+    for key in DEPTH_KEYS:
+        match = re.search(rf"^[-* ]*{key}:\s*(\d+)", handoff_text, re.MULTILINE)
+        found[key] = int(match.group(1)) if match else None
+    return found
+
+
 def report_checks(run: Path, intent_file: Path | None = None) -> dict:
     issues = []
     for name in REPORTS:
@@ -111,6 +123,11 @@ def report_checks(run: Path, intent_file: Path | None = None) -> dict:
     return {
         "run": str(run),
         "time": run_time(text, budget_minutes(intent_file)),
+        "depth": depth(
+            (run / "a_share_pick_handoff.md").read_text(encoding="utf-8")
+            if (run / "a_share_pick_handoff.md").is_file()
+            else ""
+        ),
         "verification_rows": rows,
         "issues": issues,
         "ok": not issues,
