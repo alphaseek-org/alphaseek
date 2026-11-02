@@ -94,9 +94,9 @@ intents:
   a-share:
     agent: hermes # the agent that runs the intent; only hermes for now
     models: [default] # keys of `models`: the first is the primary, the others are fallbacks tried in order
-    resources:
-      requests: {cpu: 500m, memory: 1Gi}
-      limits: {cpu: "2", memory: 4Gi}
+    resources: # ephemeral-storage: a pod with no request is the first evicted when the node runs low on disk
+      requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 1Gi}
+      limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 4Gi}
     storage: # the reports volume, /opt/data
       size: 5Gi
       storageClassName: ""
@@ -105,8 +105,8 @@ intents:
     agent: hermes
     models: [default]
     resources:
-      requests: {cpu: 250m, memory: 512Mi}
-      limits: {cpu: "1", memory: 2Gi}
+      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
     storage:
       size: 1Gi
       storageClassName: ""
