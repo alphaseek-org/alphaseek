@@ -38,6 +38,8 @@ Chart values (`helm/alphaseek/values.yaml`), a new entry under `workflows`:
 | `workflows.search-bench.maxTurns` | `12` | Hermes `agent.max_turns` per batch, the same for every arm |
 | `workflows.search-bench.batchSize` | `8` | Tasks per batch |
 | `workflows.search-bench.minGoldTasks` | `30` | Below this the result is "cannot judge" |
+| `workflows.search-bench.train.minGoldTasks` | `200` | Fewer distinct gold facts than this and the training set is not built ("collect more runs") |
+| `workflows.search-bench.train.hotpotShare` | `0.75` | Share of HotpotQA examples in the training mix |
 | `workflows.search-bench.margin` | `{facts: 3, share: 0.10, precision: 0.02}` | The decision margin (section 3, Algorithms) |
 
 Environment of the step: the intent's LLM key, `ALPHASEEK_MCP_TOKEN`, the sr1 and crawler MCP URLs, and `ALPHASEEK_BENCH_DIR` (default `/opt/data/bench`).
@@ -56,7 +58,8 @@ None. The benchmark is a batch job and exposes no endpoint. It calls the existin
 | `run --tasks FILE --arm ours\|hermes\|general --out FILE` | Run one arm over the tasks |
 | `score --tasks FILE --results FILE...` | Score the results into per-arm metrics |
 | `summarize --dir DIR` | Write `summary.json` and `bench.md`, with the decision |
-| `all` | The four steps in order, as the workflow runs it |
+| `dataset --dir DIR --out DIR` | Build the sr1 training set from the benchmark's tasks (see *Training data*) |
+| `all` | harvest, run, score and summarize in order, as the workflow runs it |
 
 Common flags: `--repeats`, `--max-turns`, `--batch-size`, `--min-gold-tasks`, `--dry-run` (harvest and show the tasks, no arm calls). Exit code 0 on a completed benchmark (whatever the decision), 1 on a failure to run, 2 on bad arguments.
 
@@ -82,8 +85,8 @@ Data formats, all JSON Lines or JSON under `$ALPHASEEK_BENCH_DIR/<run-date>/`:
 
 **Scope:**
 
-- **In Scope:** harvesting tasks from the evidence ledgers and the sr1 call log; our stack against Hermes's built-in tools, plus one diagnostic arm; deterministic scoring; a decision rule; a weekly workflow; the training-set format of the tasks.
-- **Out of Scope:** switching tools automatically (the benchmark reports; a person or the evaluation intent decides); an LLM judge of correctness; the sr1 training task itself and its reward code (it consumes the tasks; a separate RFE); judging the investment content of a report; synthetic question generators (FRED, SEC XBRL, arXiv), which remain a later source of extra tasks.
+- **In Scope:** harvesting tasks from the evidence ledgers and the sr1 call log; our stack against Hermes's built-in tools, plus one diagnostic arm; deterministic scoring; a decision rule; a weekly workflow; the training set built from the tasks (its data, split and reward definition).
+- **Out of Scope:** switching tools automatically (the benchmark reports; a person or the evaluation intent decides); an LLM judge of correctness; the sr1 training code (a separate RFE): the retriever over the frozen corpus and the reward function are specified here, but implemented there; judging the investment content of a report; synthetic question generators (FRED, SEC XBRL, arXiv), which remain a later source of extra tasks.
 - **Limitations:** the tasks only cover facts a run needed and found (survivorship): gap tasks are reported as a second view but cannot enter the decision, and the gold is biased toward `ours`: a run found these facts with its own tools, so a fact the crawler can read is more likely to be in the ledger than one only Hermes's search could reach. The report splits results by `found_by`, so a win that holds only on `crawler`-found tasks is visible as such, and a Hermes win is the stronger evidence of the two; so the result says which kinds of facts it covers and not that Hermes's tools or ours are better everywhere; web results vary, mitigated by repeats; an arm's quality on Chinese-language sources may differ from English ones, and the report breaks results down by source type but does not equalize them.
 
 **Feature Interaction:**
@@ -198,6 +201,35 @@ When `ours` does not win, run the `general` arm on the same tasks to attribute i
 The margins are first guesses to be tuned on the first results; with few tasks a gap of one or two facts is noise.
 
 *Edge cases.* A task whose source text cannot be fetched at harvest time is dropped and counted (`unfetchable`), as is one whose gold no longer appears in the live page (`stale`). A row that passes normalization but whose value is not in the row text is dropped and counted. A batch that exhausts `maxTurns` is cut and scored on what was returned.
+
+**Training data:**
+
+Used only when the benchmark says sr1 is the weak part (the `general` arm beats `ours`, or sr1 is behind on a task type) and a person or the eval intent starts a training run. Today sr1 trains on HotpotQA: short Wikipedia questions, a BM25 corpus of their own paragraphs, exact-match reward. The benchmark's tasks add what that lacks: questions about current company and macro figures, answered from official sources.
+
+*Examples.* The `dataset` command writes `train.jsonl` and `heldout.jsonl`, one example per line, in HotpotQA's shape plus the matching fields:
+
+```json
+{"id": "20261102-064603-AE4", "question": "As of 2026-11-02, what is 归母净利润 of 中际旭创 for 2026Q1-Q3? ...",
+ "answers": ["222.38亿元"], "value": 222.38, "unit": "亿元", "value_kind": "amount", "tolerance": {"rel": 0.005},
+ "kind": "gold", "source_sha256": "...", "found_by": "crawler"}
+```
+
+- **gold** examples (value known) are the bulk. One example per distinct fact (entity, metric, period): the same fact from several runs is kept once, so a figure the agent asks for every day does not dominate.
+- **none** examples (a value that does not exist) have `answers: ["not_found"]`, so the model learns to say so after searching and not to invent a figure. They are a small share, at most 10% of the gold count.
+- **gap** tasks are not used: their truth is unknown.
+- **Phrasing.** Besides the generated question, a question the agent really asked sr1 (from `questions.jsonl`) is added as a second phrasing of a gold example when the scorer matched that call's answer to the same fact; no other call-log question is used, because without a gold there is no reward.
+
+*Corpus for training rollouts.* Training searches a **frozen corpus**, not the live web: live pages change, rate-limit and cost, and a rollout whose page disappeared teaches nothing. The corpus is the stored source texts (`sources/<sha256>.txt`) of the training tasks, split into passages, plus distractors: passages from the other tasks' sources and the existing HotpotQA paragraphs. It is indexed with the BM25 index sr1 already builds. Training therefore differs from deployment (static pages against live web); the benchmark closes the loop by always measuring the trained model on the live web, so a model that only learned the frozen corpus shows up as no gain on the `ours` arm.
+
+*Reward.* Per rollout, 1 when the final answer matches the gold under the same matching rule as the scorer (section 3, *Matching*) **and** the value appears in a passage the rollout retrieved; otherwise 0. A `none` example is rewarded when the model searched at least once and answered `not_found`. A rollout with no search is 0 on every example: that is run 9's failure, and it should never pay. The existing exact-match reward stays for the HotpotQA share.
+
+*Mix and size.* `hotpotShare` of each batch is HotpotQA, so the model keeps general multi-hop search while learning the new kind of question; the share is a first guess to tune. Because a run yields tens of gold facts against HotpotQA's tens of thousands, the set is built only at `train.minGoldTasks` distinct gold facts (default 200, several weeks of runs); below that the benchmark reports "collect more runs", and training stays on HotpotQA only.
+
+*Split.* The held-out set is never trained on: every example from the latest run date, and every example from one source domain in five (chosen by a hash of the domain, so it is stable). Splitting by date tests recency, and by domain tests unseen sources. Everything in `heldout.jsonl` is also used to check the new model.
+
+*Acceptance.* The training job publishes under a dated name and does not replace the served model (already the workflow's rule). The new model is run as the `ours` arm on `heldout.jsonl` and on the next benchmark, and is promoted only if it beats the current model by the paired rule in *Decision*; if it does not, nothing changes.
+
+*Files.* `$ALPHASEEK_BENCH_DIR/train/<date>/{train,heldout,corpus}.jsonl` and `manifest.json` (the counts, the split, the hashes, the source runs). The training run records the manifest id, so a model can be traced to its data. The sr1 `train` tool taking a dataset argument is the change in the separate RFE.
 
 **System Considerations:**
 
