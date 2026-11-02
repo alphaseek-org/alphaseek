@@ -28,6 +28,10 @@ Adding or changing a skill, intent, tool, or package means rebuilding the image.
 
 Each run installs the `alphaseek-flame` Hermes plugin from [`tools/flame`](../../tools/flame) and the chart config enables it, giving the model three tools: `run` and `run_code` (stateful sandbox) and `run_codes` (stateless, concurrent). See [`tools/flame.md`](../../tools/flame.md). Point them at your cluster with `--set flame.endpoint=https://HOST:8080 --set flame.cacheEndpoint=grpcs://HOST:9090`. TLS files and tokens must come from the Secret or a mounted volume (`FLAME_CA_FILE`, `FLAME_CERT_FILE`, `FLAME_KEY_FILE`); the chart does not manage them yet.
 
+## SEC contact
+
+The `usa-top-company` skill reads SEC EDGAR from the Flame sandbox, and SEC refuses clients that do not name a contact. Set `sec.contact` to an email address (yours or your team's); the chart gives it to the runs as `ALPHASEEK_SEC_CONTACT` and the Flame tools pass it into the sandbox. Left empty, that skill's filing steps stop with a message and its packet is `failed`.
+
 ## MCP servers
 
 The model also gets `train`, `search`, `status` and `stop` from the [`sr1`](../../mcps/sr1/README.md) server (Hermes names them `mcp_sr1_*`) and `crawl` from the [`crawler`](../../mcps/crawler/README.md) server (`mcp_crawler_crawl`). They are under `mcp:` in `values.yaml`, and the chart deploys every enabled one: a Deployment (one replica), a ClusterIP Service `<release>-<server>`, a NetworkPolicy that admits only pods of the release's namespace, and a PVC for sr1. It also writes them into the Hermes config as `http://<release>-<server>.<namespace>.svc:<port>/mcp` with the bearer token, so enabling or disabling a server is one value. `mcp.<server>.toolTimeout` is how long Hermes waits for a call.

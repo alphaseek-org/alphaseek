@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -42,6 +43,7 @@ FINANCIAL_INDUSTRY = re.compile(
 WEIGHTS = {"quality": 0.40, "growth": 0.25, "valuation": 0.20, "liquidity": 0.15}
 MIN_COVERAGE = 0.70
 BATCH = 25  # items per worker process
+LOGIN_FAILED = 3  # exit status of a worker that could not log in
 STALL = 60  # seconds without a result before a worker process is killed and its items go out again
 A_SHARE = re.compile(r"^(sh\.6\d{5}|sz\.(00|30)\d{4})$")
 
@@ -267,13 +269,24 @@ def _financials(args: tuple[str, str, int, int]) -> dict:
 KINDS = {"industry": "_industry", "market": "_market", "financials": "_financials"}
 
 
+def login(bs, attempts: int = 4) -> bool:
+    """Log in, waiting a little longer after each refusal; baostock refuses logins when too many arrive at once."""
+    for attempt in range(attempts):
+        if bs.login().error_code == "0":
+            return True
+        time.sleep(2 * (attempt + 1) + random.random() * 3)
+    return False
+
+
 def run_chunk(path: str) -> None:
     """Child process: log in on its own, work through the items of one task file, append each result as a JSON line."""
     import baostock as bs
 
     task = json.load(open(path))
     fn = globals()[KINDS[task["kind"]]]
-    bs.login()
+    if not login(bs):
+        print("baostock login failed", file=sys.stderr)
+        sys.exit(LOGIN_FAILED)
     with open(task["out"], "a") as out:
         for item in task["items"]:
             out.write(json.dumps(fn(item), ensure_ascii=False) + "\n")
@@ -290,6 +303,8 @@ def parallel(kind: str, items: list, workers: int, progress=None) -> list:
     """
     os.makedirs(os.path.join(WORK, "tasks"), exist_ok=True)
     todo = [(items[i : i + BATCH], 0) for i in range(0, len(items), BATCH)]  # (batch, stalls without progress)
+    batches_total = list(todo)
+    refused = 0
     running: list[dict] = []
     outs: list[str] = []
     started = 0
@@ -323,7 +338,16 @@ def parallel(kind: str, items: list, workers: int, progress=None) -> list:
                 running.remove(job)
             elif code is not None:
                 running.remove(job)
-                if code != 0:
+                if code == LOGIN_FAILED:  # refused logins: let the others finish, then try this batch again
+                    refused += 1
+                    if refused > 2 * len(batches_total):
+                        raise RuntimeError(
+                            f"{kind}: baostock keeps refusing logins; use fewer workers or try again later"
+                        )
+                    done = sum(1 for _ in open(job["out"]))
+                    todo.append((job["batch"][done:], job["stalls"]))
+                    time.sleep(5)
+                elif code != 0:
                     raise RuntimeError(f"{kind}: a worker exited with {code} on {job['out']}")
         if progress:
             progress(sum(sum(1 for _ in open(o)) for o in outs))
@@ -375,6 +399,8 @@ def build_universe(cutoff: str, top_x: int, workers: int) -> None:
     codes = [c for c, _ in listed]
     names = dict(listed)
     found = dict(parallel("industry", codes, workers, lambda n: write_state(done=n)))
+    if sum(1 for v in found.values() if v) < len(codes) / 2:
+        raise RuntimeError("baostock answered most industry lookups with nothing; try again later with fewer workers")
     # baostock sometimes answers a call with nothing; ask again for the codes that came back without an industry
     for _ in range(2):
         empty = [c for c in codes if not found.get(c)]
@@ -490,7 +516,7 @@ def main(argv: list[str]) -> int:
     for name in ("universe", "screen"):
         p = sub.add_parser(name).add_subparsers(dest="action", required=True).add_parser("start")
         p.add_argument("--cutoff", required=True)
-        p.add_argument("--workers", type=int, default=6)
+        p.add_argument("--workers", type=int, default=3)
         p.add_argument("--top-x", type=int, default=100)
         p.add_argument("--list-size", type=int, default=10)
     sub.add_parser("status")
@@ -499,7 +525,7 @@ def main(argv: list[str]) -> int:
     run = sub.add_parser("run")
     run.add_argument("step", choices=("universe", "screen"))
     run.add_argument("--cutoff", required=True)
-    run.add_argument("--workers", type=int, default=6)
+    run.add_argument("--workers", type=int, default=3)
     run.add_argument("--top-x", type=int, default=100)
     run.add_argument("--list-size", type=int, default=10)
     args = parser.parse_args(argv)

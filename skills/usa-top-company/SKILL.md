@@ -33,13 +33,25 @@ Fetch every external fact through research-and-sourcing.md. Do not collect data 
 1. **Market** — run market-data.md. Record identity, financial vintages, and prices in the ledger.
 2. **Ranking** — run company-ranking.md using that market packet. Fetch any further operating, competitive, or qualitative facts through sourcing. Do not skip stage 1.
 
+## Scripts
+
+`scripts/sec_filings.py` reads SEC EDGAR from the Flame sandbox (the crawler cannot: sec.gov refuses it). Run it with the `run_code` tool: `script` is `usa-top-company/scripts/sec_filings.py` and `args` is one of the lists below. It needs the contact address the chart passes as `ALPHASEEK_SEC_CONTACT` (`sec.contact`); without it the script stops with a message, and the packet is `failed` for that reason.
+
+| `args` | What it prints |
+| --- | --- |
+| `["filings", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD", "--forms", "10-K,10-Q,8-K", "--n", "3"]` | The latest filings of each ticker filed on or before the date: form, filing date, period and the document URL |
+| `["facts", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD"]` | Capital expenditure and revenue as the filings report them in XBRL: period, value, form and filing date, newest first |
+| `["excerpt", "<filing URL>", "--terms", "capital expenditures,backlog,remaining performance obligations,suppliers", "--max", "8"]` | Passages of that filing around the terms, for the capex, demand and dependence statements |
+
+Take each company's capex and demand statement from its latest 10-Q or 10-K (or the 8-K that carries its earnings release), through `facts` and `excerpt`, and record the filing URL, form and filing date in the ledger. A company without a filing on or before the date is a gap.
+
 ## Persist
 
 When the host can write safely and the request has no non-public or sensitive material, write:
 
 - `reports/a7k/<report-date>/run-<UTC-time>/usa_top_company.md`
 - `usa_top_company_evidence.md`
-- `usa_top_company_handoff.md` (vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
+- `usa_top_company_handoff.md` (first line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths)
 
 Do not overwrite an existing run. Do not persist credentials, private source text, or user-supplied non-public evidence. If persistence is unavailable, return the trio in context and say so.
 

@@ -19,6 +19,16 @@ Pick the indicators for each domain before collecting, and keep them for the who
 
 FRED and ALFRED (Federal Reserve Bank of St. Louis) are transparent secondary sources that carry the original publisher's name for each series; use ALFRED to recover the value as first published or as known on a date, and cite the originating agency.
 
+## Where to read it
+
+Read these with `mcp__crawler__crawl`; read the series themselves with the skill's script.
+
+| What | Page |
+| --- | --- |
+| FOMC meeting calendar, statements and minutes | `https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm` |
+| BEA GDP release (advance, second and third estimates) | `https://www.bea.gov/data/gdp/gross-domestic-product` |
+| Daily Treasury yield curve rates for a month | `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value_month=YYYYMM` |
+
 ## Rules
 
 - [ ] Declare before collection: `as_of`, the reference window (default: the latest four quarters and the latest twelve months), and the indicators below that apply

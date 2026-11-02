@@ -68,7 +68,10 @@ jobs:
       - name: Test the Flame plugin
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
       - name: Test the skills' scripts
-        run: python -m unittest discover -s skills/china-top-company/scripts -p 'test_*.py' -v
+        run: |
+          for skill in china-top-company usa-macro usa-top-company industry-trend; do
+            python -m unittest discover -s "skills/$skill/scripts" -p 'test_*.py' -v
+          done
       - name: Test the intent runner and the intents' skills
         run: python -m unittest discover -s scripts -p 'test_*.py' -v
 

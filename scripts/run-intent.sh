@@ -47,6 +47,8 @@ done
 # Optional completion rules in the intent's front matter, so a run cannot stop before its work is done:
 #   reports: [a.md, b.md]   files that must exist under reports/a7k/ when the run ends: the first written by this
 #                           run, the others written by it or reused from an earlier run within 30 days
+#                           A report whose handoff (<name>_handoff.md) has a `status: incomplete` or `status: failed` line
+#                           also counts as missing
 #   sections: [## A, ### B]  headings that must appear in the first of them
 #   budget_minutes: 80       the time the intent allows; a resume is only started while 20 minutes remain
 front() {
@@ -73,7 +75,11 @@ missing() {
     found="$(find "$home/reports/a7k" -name "$f" $fresh 2>/dev/null | head -n 1)"
     [ -n "$seen" ] || first="$found"
     seen=1
-    [ -n "$found" ] || gaps="$gaps [$f]"
+    if [ -z "$found" ]; then
+      gaps="$gaps [$f]"
+    elif grep -qiE '^[-* ]*status:[[:space:]]*(incomplete|failed)' "${found%.md}_handoff.md" 2>/dev/null; then
+      gaps="$gaps [$f is not complete]" # the report's own handoff says it stopped early
+    fi
   done
   if [ -n "$first" ]; then
     IFS=,
