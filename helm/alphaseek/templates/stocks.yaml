@@ -1,0 +1,102 @@
+{{- $s := .Values.mcp.stocks }}
+{{- if $s.enabled }}
+{{- $ctx := dict "root" $ "name" "stocks" }}
+{{- $fullname := printf "%s-stocks" .Release.Name }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $s.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $s.persistence.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "alphaseek.selector" $ctx | nindent 4 }}
+  ports:
+    - {name: mcp, port: {{ $s.port }}, targetPort: mcp}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+spec:
+  replicas: 1 # one server is the only one that fetches from the outside sources; the PVC is ReadWriteOnce
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "alphaseek.componentLabels" $ctx | nindent 8 }}
+      {{- with $.Values.mcp.token }}
+      annotations:
+        checksum/mcp-token: {{ sha256sum . }}
+      {{- end }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: stocks
+          image: "{{ $.Values.image.mcps }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python", "/app/stocks/server.py"]
+          workingDir: /app/stocks
+          ports:
+            - {name: mcp, containerPort: {{ $s.port }}}
+          env:
+            - {name: ALPHASEEK_MCP_PORT, value: {{ $s.port | quote }}}
+            - {name: ALPHASEEK_STOCKS_MIN_INTERVAL, value: {{ $s.minIntervalSeconds | quote }}}
+            {{- with $s.refreshAt }}
+            - {name: ALPHASEEK_STOCKS_REFRESH_AT, value: {{ . | quote }}}
+            {{- end }}
+            - name: ALPHASEEK_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
+          readinessProbe:
+            httpGet: {path: /healthz, port: mcp}
+          livenessProbe:
+            httpGet: {path: /healthz, port: mcp}
+            initialDelaySeconds: 10
+          resources: {{- toYaml $s.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {} # any pod of this namespace
+      ports:
+        - {port: mcp, protocol: TCP}
+{{- end }}

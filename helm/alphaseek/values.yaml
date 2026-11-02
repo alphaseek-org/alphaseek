@@ -54,6 +54,19 @@ mcp:
       requests: {cpu: 500m, memory: 1Gi}
       limits: {cpu: "2", memory: 4Gi}
 
+  stocks: # a cache of A-share market data: the only fetcher of the outside sources, read by the runs
+    enabled: true
+    port: 8080
+    toolTimeout: 60 # seconds; reads are from the cache, so they are quick
+    minIntervalSeconds: 1 # between two requests to the outside sources; one request at a time
+    refreshAt: "16:20" # refresh the cache every weekday after this time (Shanghai); the A-share close is 15:00. Empty: only on request
+    persistence:
+      size: 2Gi
+      storageClassName: ""
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
+
   crawler:
     enabled: true
     port: 8080
