@@ -54,7 +54,9 @@ env:
   {{- range .extraEnv }}
   - {{ toJson . }}
   {{- end }}
-resources: {{- toYaml $intent.resources | nindent 2 }}
+{{- $resources := $intent.resources }}
+{{- with .resources }}{{ $resources = mustMergeOverwrite (deepCopy $intent.resources) . }}{{ end }}
+resources: {{- toYaml $resources | nindent 2 }}
 volumeMounts:
   - {name: data, mountPath: /opt/data}
   - {name: hermes-config, mountPath: /etc/alphaseek/hermes, readOnly: true}

@@ -310,6 +310,39 @@ class Arms(unittest.TestCase):
         self.assertEqual(peak, 3)
         self.assertEqual([x["task_id"] for x in lines], [f"t{i}" for i in range(6)])
 
+    def test_a_retry_resumes_from_the_batches_already_written(self):
+        calls = []
+
+        def runner(arm, batch, timeout):
+            calls.append([t["id"] for t in batch])
+            return {
+                "answers": [{"id": t["id"], "value": "1"} for t in batch],
+                "seconds": 1.0,
+                "tokens": None,
+                "error": "",
+            }
+
+        tasks = [gold(id=f"t{i}", entity=f"E{i}") for i in range(4)]
+        settings = {"maxTurns": 5, "batchSize": 8, "repeats": 1, "parallel": 1}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "results.jsonl"
+            # the first attempt finished two batches and was evicted: its file holds those lines, one with an error
+            first = bench_arms.result_lines(
+                "hermes",
+                tasks[:1],
+                0,
+                {"answers": [{"id": "t0", "value": "1"}], "seconds": 1, "tokens": None, "error": ""},
+            )
+            failed = bench_arms.result_lines(
+                "hermes", tasks[1:2], 0, {"answers": [], "seconds": 1, "tokens": None, "error": "timed out"}
+            )
+            search_bench.write_jsonl(out, first + failed)
+            lines = bench_arms.run_arm("hermes", tasks, settings, BASE, runner, lambda s: None, out=out)
+            self.assertEqual(sorted(calls), [["t1"], ["t2"], ["t3"]])  # t0 was kept, the failed t1 ran again
+            self.assertEqual([x["task_id"] for x in lines], ["t0", "t1", "t2", "t3"])
+            self.assertTrue(all(x["value"] == "1" and not x["error"] for x in lines))
+            self.assertEqual(len(bench_arms.load_done(out)), 4)  # the file holds the new lines too
+
     def test_the_arm_config_is_put_in_the_home_and_restored(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": tmp}):
             target = Path(tmp) / "config.yaml"

@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -192,23 +193,52 @@ def result_lines(arm: str, batch: list[dict], repeat: int, outcome: dict) -> lis
     return lines
 
 
+def load_done(out: Path | None) -> dict[tuple[str, int], dict]:
+    """The result lines already written to `out`, by (task id, repeat); the last line of a key wins."""
+    done: dict[tuple[str, int], dict] = {}
+    if out is not None and out.is_file():
+        for text in out.read_text(encoding="utf-8").splitlines():
+            if text.strip():
+                line = json.loads(text)
+                done[(line["task_id"], line["repeat"])] = line
+    return done
+
+
 def run_arm(
-    arm: str, tasks: list[dict], settings: dict, base_config: str, runner=run_batch, sleep=time.sleep
+    arm: str,
+    tasks: list[dict],
+    settings: dict,
+    base_config: str,
+    runner=run_batch,
+    sleep=time.sleep,
+    out: Path | None = None,
 ) -> list[dict]:
     """Result lines of one arm: one per task per repeat. A failed batch yields lines without a value.
 
     The arm's config is in place for the whole arm, so its batches and repeats are independent and run `parallel` at a time
     (each is a Hermes one-shot; behind them sr1 and the crawler scale out on Flame). The arms themselves run one after the
     other, because they swap the one config. Lines come back in batch and repeat order whatever the finishing order.
+
+    With `out`, every finished batch is appended to that file at once, and a batch whose lines are already there without an
+    error is not run again: a retry after an evicted pod resumes where the arm stopped.
     """
     config = arm_config(base_config, arm, settings["maxTurns"])
     jobs = [(batch, repeat) for batch in batches(tasks, settings["batchSize"]) for repeat in range(settings["repeats"])]
+    done = load_done(out)
+    lock = threading.Lock()
 
     def one(job: tuple[list[dict], int]) -> list[dict]:
         batch, repeat = job
+        kept = [done.get((t["id"], repeat)) for t in batch]
+        if all(line is not None and not line["error"] for line in kept):
+            return kept
         outcome = runner(arm, batch, settings.get("timeout", 900))
         sleep(settings.get("spacing", 2))
-        return result_lines(arm, batch, repeat, outcome)
+        lines = result_lines(arm, batch, repeat, outcome)
+        if out is not None:
+            with lock, out.open("a", encoding="utf-8") as handle:
+                handle.writelines(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
+        return lines
 
     with arm_config_in_place(config) if runner is run_batch else contextlib.nullcontext():
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, settings.get("parallel", 1))) as pool:
