@@ -80,6 +80,26 @@ class Match(unittest.TestCase):
         self.assertEqual(bench_score.judge({"kind": "none"}, {"not_found": True}, "", False), "correct")
         self.assertEqual(bench_score.judge({"kind": "none"}, {"value": "1"}, "", False), "fabricated")
 
+    def test_a_correct_value_on_an_unreadable_page_is_unverified_not_wrong(self):
+        answer = {"value": "222.38", "unit": "亿元", "source_url": "https://m.mof.gov.cn/x"}
+        self.assertEqual(bench_score.judge(gold(), answer, "", False), "unverified")
+        # nothing cited at all is not the scorer's fault
+        self.assertEqual(
+            bench_score.judge(gold(), {"value": "222.38", "unit": "亿元"}, "", False), "ungrounded_correct"
+        )
+        # a wrong value stays wrong, and the page being unreadable does not rescue it
+        self.assertEqual(
+            bench_score.judge(gold(), {"value": "9", "unit": "亿元", "source_url": "u"}, "", False), "fabricated"
+        )
+        self.assertTrue(bench_score.majority(["unverified", "correct", "unverified"])["unverified"])
+        self.assertFalse(bench_score.majority(["unverified", "correct", "unverified"])["correct"])
+
+    def test_vague_figures_are_recognized(self):
+        self.assertTrue(bench_score.is_vague(gold(metric="10Y yield approximate upper bound")))
+        self.assertTrue(bench_score.is_vague(gold(metric="利润区间")))
+        self.assertFalse(bench_score.is_vague(gold(metric="归母净利润")))
+        self.assertFalse(bench_score.is_vague({"kind": "gap", "metric": "upper bound"}))
+
     def test_majority_of_repeats(self):
         self.assertTrue(bench_score.majority(["correct", "wrong", "correct"])["correct"])
         self.assertFalse(bench_score.majority(["correct", "wrong", "missing"])["correct"])
@@ -120,6 +140,33 @@ class Decision(unittest.TestCase):
     def test_a_small_lead_is_a_tie(self):
         arms = {"a7k": results(set(self.ids[:20]), self.ids), "hermes": results(set(self.ids[:18]), self.ids)}
         self.assertEqual(bench_score.decide(self.tasks, arms, self.settings)["decision"], "hermes_wins_or_ties")
+
+    def test_unverified_facts_are_left_out_and_a_source_row_counts_once(self):
+        # 40 facts: 20 rows of two, the first 8 rows (16 facts) are the ones only a7k got; hermes' answers on 4 rows (8 facts)
+        # cite pages the scorer cannot read
+        tasks = [gold(id=f"g{i}", run="r", evidence_id=f"E{i // 2}") for i in range(40)]
+        ids = [t["id"] for t in tasks]
+        a7k = results(set(ids[:16]), ids)
+        hermes = results(set(ids[16:24]), ids)
+        for i in ids[:8]:
+            hermes[i]["unverified"] = True  # four rows hermes got right but the scorer could not check
+        decision = bench_score.decide(
+            tasks, {"a7k": a7k, "hermes": hermes}, self.settings | {"minGoldTasks": 10, "minGoldRows": 5}
+        )
+        paired = decision["paired"]
+        self.assertEqual(paired["excluded_unverified"], 8)  # the unverified facts are not compared
+        self.assertEqual(paired["rows"], 16)
+        self.assertEqual((paired["only_first"], paired["only_second"]), (4.0, 4.0))  # 8 facts of 4 rows count 4, not 8
+        self.assertEqual(decision["decision"], "hermes_wins_or_ties")
+        self.assertEqual(bench_score.metrics(tasks, hermes)["unverified"], 8)
+
+    def test_too_few_source_rows_cannot_be_judged_even_with_many_facts(self):
+        tasks = [gold(id=f"g{i}", run="r", evidence_id="E1") for i in range(40)]  # forty facts from one row
+        ids = [t["id"] for t in tasks]
+        arms = {"a7k": results(set(ids), ids), "hermes": results(set(), ids)}
+        decision = bench_score.decide(tasks, arms, self.settings)
+        self.assertEqual(decision["decision"], "cannot_judge")
+        self.assertIn("1 source rows", decision["reason"])
 
     def test_too_few_tasks_cannot_be_judged(self):
         few = self.tasks[:10]
@@ -416,7 +463,8 @@ class Pipeline(unittest.TestCase):
                 search_bench.write_jsonl(folder / f"results-{arm}.jsonl", lines)
             args = argparse.Namespace(
                 tasks=str(folder / "tasks.jsonl"), results=[str(folder / "results-a7k.jsonl"), str(folder / "results-hermes.jsonl")],
-                out=str(folder / "scores.json"), dir=str(folder), config="", min_gold_tasks=30, margin_facts=3,
+                out=str(folder / "scores.json"), dir=str(folder), config="", min_gold_tasks=30,
+                min_gold_rows=15, margin_facts=3,
                 margin_share=0.1, margin_precision=0.02,
             )  # fmt: skip
             search_bench.score(args, fetch=lambda url: (True, PAGE))

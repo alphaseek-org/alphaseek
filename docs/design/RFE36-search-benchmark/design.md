@@ -38,7 +38,8 @@ Chart values (`helm/alphaseek/values.yaml`), a new entry under `workflows`:
 | `workflows.search-bench.maxTurns` | `12` | Hermes `agent.max_turns` per batch, the same for every arm |
 | `workflows.search-bench.batchSize` | `8` | Tasks per batch |
 | `workflows.search-bench.parallel` | `4` | Hermes one-shots running at once within an arm (the arms themselves run one after the other) |
-| `workflows.search-bench.minGoldTasks` | `30` | Below this the result is "cannot judge" |
+| `workflows.search-bench.minGoldTasks` | `30` | Verifiable gold facts below this: "cannot judge" |
+| `workflows.search-bench.minGoldRows` | `15` | Distinct source rows below this: "cannot judge" (the facts of one row are not independent) |
 | `workflows.search-bench.train.minGoldTasks` | `200` | Fewer distinct gold facts than this and the training set is not built ("collect more runs") |
 | `workflows.search-bench.train.hotpotShare` | `0.75` | Share of HotpotQA examples in the training mix |
 | `workflows.search-bench.nodeSelector`, `tolerations` | none | Where the step runs; a node with more ephemeral-storage than the small CPU nodes, if they evict it (no GPU is requested) |
@@ -151,7 +152,10 @@ The task, result and summary records of section 2 (Other Interfaces). A row is s
 - **A fact** is one task: one entity, metric and period. Every task weighs the same; `correct` counts facts, not words or sources.
 - **Answered** ("more data"): the arm returned a value (not `not_found`) for the task.
 - **Correct** ("more right data"): answered, **matches** the gold, and is **grounded** (both below).
+- **Unverified:** it matches, but the page it cites could not be read by the scorer (a refused or unreachable page), so nothing can be said about the citation and the scorer's reader may be at fault. It counts for neither arm: it is left out of recall, precision and the comparison, and reported. Nothing cited, or a page that was read and does not hold the value, is `ungrounded_correct` and not correct.
 - **A task's result** over `repeats` runs: correct if it is correct in a majority of the repeats (at least ceil(repeats/2)); answered if answered in a majority. One lucky search does not count, and one unlucky one does not either.
+- **A source row counts once.** Several figures read from one page are one observation: in the comparison the facts of one ledger row share its weight, and the sample size is the number of distinct rows.
+- **Vague figures are not tasks.** An approximate figure or a bound ("about", "upper bound", a range) has no single right answer, so harvest drops it and the scorer ignores any already in a task file.
 - **The decision counts gold tasks only.** `gap` and `none` tasks are reported (`gap_found`, `none_correct`, `fabricated`) but never enter `correct`, `precision` or the margin, because their truth is not known.
 
 *Matching.* A returned value matches gold after unit normalization (亿元, 万元, 元, billion, million, percent, basis points) by the task's `kind` of value:
@@ -184,7 +188,7 @@ The kind is set by the normalizer when the task is made, and the tolerance is st
 | gap_found, fabricated, ungrounded_correct | as above |
 | cost | tokens and seconds per task |
 
-*Decision.* The question is whether `a7k` beats `hermes`. Both arms answered the same tasks, so the comparison is **paired**: only the tasks where they differ carry information. Let `a7k_only` be the gold tasks `a7k` got correct and `hermes` did not, and `hermes_only` the reverse (tasks both got right or both missed cancel out). The **lead** is `a7k_only - hermes_only`, which equals `correct(a7k) - correct(hermes)`, but the two counts are also reported, since a lead of 5 from 6 against 1 is firmer than 25 against 20. With results by majority of repeats and at least `minGoldTasks` gold tasks, let `margin` be max(`facts`, `share` of requested) and require, for a win, `a7k_only` to be at least twice `hermes_only`:
+*Decision.* The question is whether `a7k` beats `hermes`. Both arms answered the same tasks, so the comparison is **paired**: only the tasks where they differ carry information. Let `a7k_only` be the gold tasks `a7k` got correct and `hermes` did not, and `hermes_only` the reverse (tasks both got right or both missed cancel out). The **lead** is `a7k_only - hermes_only`, which equals `correct(a7k) - correct(hermes)`, but the two counts are also reported, since a lead of 5 from 6 against 1 is firmer than 25 against 20. The counts are over verifiable facts (unverified ones left out for both arms), each source row weighing one. With results by majority of repeats, at least `minGoldTasks` verifiable gold facts and `minGoldRows` source rows, let `margin` be max(`facts`, `share` of the rows) and require, for a win, `a7k_only` to be at least twice `hermes_only`:
 
 | Outcome | Condition | Action |
 |---|---|---|

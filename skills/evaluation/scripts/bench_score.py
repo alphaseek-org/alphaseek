@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from typing import Any
 
 # Scale of each unit word relative to one yuan or dollar; a percent stays a percent.
 SCALES = {
@@ -137,7 +138,13 @@ def grounded(task: dict, answer: dict, page: str) -> bool:
 
 
 def judge(task: dict, answer: dict | None, page: str | None, resolved: bool) -> str:
-    """One repeat's verdict: correct, ungrounded_correct, wrong, fabricated or missing."""
+    """One repeat's verdict.
+
+    correct: the value matches and is in the page the answer cites. ungrounded_correct: it matches but the page was read and
+    does not hold it, or nothing was cited. unverified: it matches but the cited page could not be read by the scorer, so
+    nothing can be said about the citation (the scorer's reader, not the arm, may be at fault). wrong: it does not match.
+    fabricated: it does not match and the cited page could not be read. missing: no value.
+    """
     if answer is None or (answer.get("not_found") and task.get("kind") != "none"):
         return "missing"
     if task.get("kind") == "none":
@@ -145,7 +152,9 @@ def judge(task: dict, answer: dict | None, page: str | None, resolved: bool) -> 
     if answer.get("value") in (None, ""):
         return "missing"
     if matches(task, answer):
-        return "correct" if resolved and grounded(task, answer, page or "") else "ungrounded_correct"
+        if resolved:
+            return "correct" if grounded(task, answer, page or "") else "ungrounded_correct"
+        return "unverified" if answer.get("source_url") else "ungrounded_correct"
     return "wrong" if resolved else "fabricated"
 
 
@@ -154,21 +163,40 @@ def majority(verdicts: list[str]) -> dict:
     need = math.ceil(len(verdicts) / 2)
     correct = sum(v == "correct" for v in verdicts) >= need
     answered = sum(v != "missing" for v in verdicts) >= need
-    flags = {v: sum(x == v for x in verdicts) >= need for v in ("ungrounded_correct", "fabricated")}
+    flags = {v: sum(x == v for x in verdicts) >= need for v in ("ungrounded_correct", "fabricated", "unverified")}
     return {"answered": answered, "correct": correct, **flags}
 
 
+# A figure that is only approximate or a bound has no single right answer, so it cannot be graded against.
+VAGUE = re.compile(r"approx|roughly|upper|lower|bound|range|约|大致|上限|下限|区间|左右", re.IGNORECASE)
+
+
+def is_vague(task: dict) -> bool:
+    return task.get("kind") == "gold" and bool(VAGUE.search(f"{task.get('metric', '')} {task.get('period', '')}"))
+
+
+def row_key(task: dict) -> Any:
+    """The source row a fact came from: facts of one row are not independent, so each row counts once."""
+    return (task.get("run"), task.get("evidence_id")) if task.get("evidence_id") else task["id"]
+
+
 def metrics(tasks: list[dict], results: dict[str, dict]) -> dict:
-    """The per-arm metrics of the design. `results` maps a task id to `majority(...)`."""
+    """The per-arm metrics of the design. `results` maps a task id to `majority(...)`.
+
+    A fact whose correct value cites a page the scorer could not read is `unverified`: it counts neither for nor against the
+    arm, so recall and precision are taken over the verifiable facts.
+    """
     gold = [t for t in tasks if t["kind"] == "gold" and t["id"] in results]
     answered = sum(results[t["id"]]["answered"] for t in gold)
     correct = sum(results[t["id"]]["correct"] for t in gold)
+    unverified = sum(bool(results[t["id"]].get("unverified")) for t in gold)
+    verifiable, answered_verifiable = len(gold) - unverified, answered - unverified
     other = [t for t in tasks if t["kind"] != "gold" and t["id"] in results]
     return {
-        "requested": len(gold), "answered": answered, "correct": correct, "wrong": answered - correct,
-        "missing": len(gold) - answered,
-        "recall": round(correct / len(gold), 3) if gold else None,
-        "precision": round(correct / answered, 3) if answered else None,
+        "requested": len(gold), "answered": answered, "correct": correct, "unverified": unverified,
+        "wrong": answered_verifiable - correct, "missing": len(gold) - answered,
+        "recall": round(correct / verifiable, 3) if verifiable else None,
+        "precision": round(correct / answered_verifiable, 3) if answered_verifiable else None,
         "ungrounded_correct": sum(results[t["id"]]["ungrounded_correct"] for t in gold),
         "fabricated": sum(results[t["id"]]["fabricated"] for t in gold + other),
         "gap_found": sum(results[t["id"]]["correct"] for t in other if t["kind"] == "gap"),
@@ -178,26 +206,46 @@ def metrics(tasks: list[dict], results: dict[str, dict]) -> dict:
 
 
 def paired(tasks: list[dict], one: dict[str, dict], two: dict[str, dict]) -> dict:
-    """Gold tasks where only `one` was correct, only `two` was, and the lead of `one` over `two`."""
-    ids = [t["id"] for t in tasks if t["kind"] == "gold" and t["id"] in one and t["id"] in two]
-    only_one = sum(one[i]["correct"] and not two[i]["correct"] for i in ids)
-    only_two = sum(two[i]["correct"] and not one[i]["correct"] for i in ids)
-    return {"tasks": len(ids), "only_first": only_one, "only_second": only_two, "lead": only_one - only_two}
+    """Where only `one` was correct, only `two` was, and the lead of `one` over `two`, over gold facts both arms answered.
+
+    Facts where either arm's result is unverified are left out. Each source row counts once: its facts share its weight, so
+    four figures read from one page are one observation, not four.
+    """
+    gold = {t["id"]: t for t in tasks if t["kind"] == "gold"}
+    size = {}
+    for task in gold.values():
+        size[row_key(task)] = size.get(row_key(task), 0) + 1
+    both = [i for i in gold if i in one and i in two]
+    ids = [i for i in both if not one[i].get("unverified") and not two[i].get("unverified")]
+    weight = {i: 1 / size[row_key(gold[i])] for i in ids}
+    only_one = sum(weight[i] for i in ids if one[i]["correct"] and not two[i]["correct"])
+    only_two = sum(weight[i] for i in ids if two[i]["correct"] and not one[i]["correct"])
+    return {
+        "tasks": len(ids), "rows": len({row_key(gold[i]) for i in ids}), "excluded_unverified": len(both) - len(ids),
+        "only_first": round(only_one, 2), "only_second": round(only_two, 2), "lead": round(only_one - only_two, 2),
+    }  # fmt: skip
 
 
 def decide(tasks: list[dict], arms: dict[str, dict[str, dict]], settings: dict) -> dict:
-    """Does `a7k` beat `hermes`? The decision of the design (section 3, Decision)."""
+    """Does `a7k` beat `hermes`? The decision of the design (section 3, Decision).
+
+    The comparison is over verifiable facts and counts each source row once; its sample is the rows, so `minGoldRows` is the
+    bound that matters and `minGoldTasks` is kept as a bound on facts.
+    """
     margin = settings.get("margin", {})
     out = {"decision": "cannot_judge", "reason": "", "attribution": None}
     if "a7k" not in arms or "hermes" not in arms:
         out["reason"] = "both the a7k and the hermes arms are needed"
         return out
     both = paired(tasks, arms["a7k"], arms["hermes"])
-    need = max(margin.get("facts", 3), margin.get("share", 0.10) * both["tasks"])
-    if both["tasks"] < settings.get("minGoldTasks", 30):
+    need = max(margin.get("facts", 3), margin.get("share", 0.10) * both["rows"])
+    least_facts, least_rows = settings.get("minGoldTasks", 30), settings.get("minGoldRows", 15)
+    if both["tasks"] < least_facts or both["rows"] < least_rows:
         out["reason"] = (
-            f"{both['tasks']} gold tasks answered by both arms, at least {settings.get('minGoldTasks', 30)} needed"
+            f"{both['tasks']} verifiable gold facts from {both['rows']} source rows answered by both arms "
+            f"({both['excluded_unverified']} left out as unverified); at least {least_facts} facts and {least_rows} rows needed"
         )
+        out["paired"] = both
         return out
     a7k, theirs = metrics(tasks, arms["a7k"]), metrics(tasks, arms["hermes"])
     precision_ok = (a7k["precision"] or 0) >= (theirs["precision"] or 0) - margin.get("precision", 0.02)
@@ -206,12 +254,13 @@ def decide(tasks: list[dict], arms: dict[str, dict[str, dict]], settings: dict) 
     if wins:
         out.update(
             decision="a7k_wins",
-            reason=f"lead {both['lead']} >= margin {need:g}, {both['only_first']} against {both['only_second']} only-correct",
+            reason=f"lead {both['lead']:g} >= margin {need:g}, {both['only_first']:g} against {both['only_second']:g} only-correct (source rows)",
         )
         return out
     out["decision"] = "hermes_wins_or_ties"
     out["reason"] = (
-        f"lead {both['lead']} (margin {need:g}), {both['only_first']} a7k-only against {both['only_second']} hermes-only, precision ok: {precision_ok}"
+        f"lead {both['lead']:g} (margin {need:g}), {both['only_first']:g} a7k-only against {both['only_second']:g} hermes-only "
+        f"over {both['rows']} source rows, {both['excluded_unverified']} facts unverified and left out, precision ok: {precision_ok}"
     )
     out["attribution"] = attribute(tasks, arms, need, both)
     return out
