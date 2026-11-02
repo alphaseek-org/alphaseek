@@ -1,7 +1,7 @@
 # RFE36: Beat Hermes's built-in web tools: a benchmark of our retrieval stack on the facts our runs need
 
 - **Issue:** [#36](https://github.com/alphaseek-org/alphaseek/issues/36)
-- **Status:** Draft for review. Nothing in this document is implemented.
+- **Status:** Implemented in `skills/evaluation/scripts/search_bench.py` (harvest, arms, scorer, decision, training-set builder) and `helm/alphaseek/templates/workflows/search-bench.yaml`. Checked on the cluster with the current image on two real tasks (both arms answered and grounded correctly; the `general` arm and the CronWorkflow itself were not run); the first full results will tune the margins. Not implemented: the call-log questions (`questions.jsonl`) and their use as second phrasings, since the sr1 call log is on sr1's volume and not mounted in the benchmark pod; Prometheus metrics.
 - **Template:** [`docs/design/templates.md`](../templates.md)
 
 ## 1. Motivation
@@ -78,7 +78,7 @@ Data formats, all JSON Lines or JSON under `$ALPHASEEK_BENCH_DIR/<run-date>/`:
 
   `found_by` is how the run found the value (`crawler`, `sr1`, `web`, `other`), read from the row's source note. A `gap` task has `"kind": "gap"` and `"value": null`. A no-answer task has `"kind": "none"`.
 - `questions.jsonl`: the agent's real sr1 questions from the call log (`question`, `searches`, `answer`, `sources`, `at`).
-- `results-<arm>.jsonl`: one line per task per repeat: `{task_id, arm, repeat, value, unit, source_url, not_found, calls, tokens, seconds}`.
+- `results-<arm>.jsonl`: one line per task per repeat: `{task_id, arm, repeat, value, unit, source_url, not_found, answered, tokens, seconds, error}`.
 - `summary.json`: the metrics per arm and per task type, the decision and its reason, counts of rows parsed and dropped (with reasons: `unfetchable`, `stale`, value not in the row text), and the versions (Hermes, the LLM name, the sr1 model repo).
 - `bench.md`: a short written report.
 - Sources are stored as `sources/<sha256>.txt`, referenced by `source_sha256`.
@@ -123,7 +123,7 @@ One script, run as its own Argo CronWorkflow, so the a-share workflow is not slo
 
 - **Harvester.** Reads `*_evidence.md` of the newest run (a tolerant markdown-table parser; the columns vary by skill), selects rows, normalizes them, and writes tasks.
 - **Normalizer.** The main LLM turns a selected row into `{entity, metric, period, unit, value, as_of}` under a strict JSON schema; a deterministic check then requires the value to appear in the row's own text. The task question is generated from the fields, not from the LLM's phrasing: "As of {as_of}, what is {metric} of {entity} for {period}? Give the value with its unit and the URL of the source you used."
-- **Arm runners.** Every arm is **Hermes, the same agent that runs the intents**, with the same LLM, the same system prompt, the same turn budget and the same `as_of`; the arms differ only in the **tools** their config exposes. One agent loop for all arms is what makes the tools the only variable (a custom loop for one arm and Hermes for another would compare agents, not tools), and it matches production, where `ours` is Hermes plus the sr1 and crawler MCP tools.
+- **Arm runners.** Every arm is **Hermes, the same agent that runs the intents**, with the same LLM, the same system prompt, the same turn budget and the same `as_of`; the arms differ only in the **tools** their config exposes and in one line of the prompt that names them (Hermes defers MCP tools behind `tool_search`, so an arm that is not told its tools may never look for them; production prompts and skills name theirs too). One agent loop for all arms is what makes the tools the only variable (a custom loop for one arm and Hermes for another would compare agents, not tools), and it matches production, where `ours` is Hermes plus the sr1 and crawler MCP tools.
 
   | Arm | Role | Hermes config for the arm |
   |---|---|---|
@@ -131,9 +131,9 @@ One script, run as its own Argo CronWorkflow, so the a-share workflow is not slo
   | **ours** | the challenger: the stack production uses | the `web` toolset off; the sr1 `search` and crawler `crawl` MCP tools on |
   | **general** | a diagnostic, run only to attribute a loss | the `web` toolset off; the crawler `crawl` plus a small DuckDuckGo search MCP server (`ddgs`, the library sr1's web retriever uses), shipped with the benchmark |
 
-  `ours` is the sr1 search tool **and** the crawler together, because that is how a run uses them: sr1 finds the page, `crawl` reads it. Comparing sr1 alone with Hermes's search-and-extract would not match production. Each arm gets its own copy of the config in a scratch `HERMES_HOME`, so it never touches the intents' home or sessions. The call budget is Hermes's `agent.max_turns`; a batch that runs out is cut and scored on what it returned.
+  `ours` is the sr1 search tool **and** the crawler together, because that is how a run uses them: sr1 finds the page, `crawl` reads it. Comparing sr1 alone with Hermes's search-and-extract would not match production. The image's Hermes only accepts its own home (`/opt/data`; a scratch `HERMES_HOME` is refused with `profile_mismatch`), so the arms run in that home and the runner swaps `config.yaml` for each arm and restores it afterwards, as `run-intent` does; Hermes reads the config on every call, so the swap takes effect. The benchmark pod runs nothing else. The call budget is Hermes's `agent.max_turns`; a batch that runs out is cut and scored on what it returned.
 
-  Tasks are grouped into batches on the same entity or source; the arm returns a JSON list `[{id, value, unit, source_url}]`, with `not_found` allowed. The prompt asks for narrow questions, as the skills do. Each arm records its tool-call count, model tokens (`--usage-file`) and wall time. Each batch runs `repeats` times per arm; a task is judged by the majority of its repeats.
+  Tasks are grouped into batches on the same entity or source; the arm returns a JSON list `[{id, value, unit, source_url}]`, with `not_found` allowed. The prompt asks for narrow questions, as the skills do. Each arm records model tokens (from Hermes's `--usage-file`) and wall time; Hermes does not report tool calls, so a call count is not recorded. Each batch runs `repeats` times per arm; a task is judged by the majority of its repeats.
 - **Scorer.** Matches, grounds and counts (below).
 - **Summarizer.** Aggregates repeats by majority, applies the decision rule, writes `summary.json` and `bench.md`.
 - **Workflow.** A CronWorkflow step running `search_bench.py all` in the Hermes image.
@@ -180,7 +180,7 @@ The kind is set by the normalizer when the task is made, and the tolerance is st
 | recall | correct / requested, over gold tasks |
 | precision | correct / answered, over gold tasks |
 | gap_found, fabricated, ungrounded_correct | as above |
-| cost | tool calls, tokens, seconds per task |
+| cost | tokens and seconds per task |
 
 *Decision.* The question is whether `ours` beats `hermes`. Both arms answered the same tasks, so the comparison is **paired**: only the tasks where they differ carry information. Let `ours_only` be the gold tasks `ours` got correct and `hermes` did not, and `hermes_only` the reverse (tasks both got right or both missed cancel out). The **lead** is `ours_only - hermes_only`, which equals `correct(ours) - correct(hermes)`, but the two counts are also reported, since a lead of 5 from 6 against 1 is firmer than 25 against 20. With results by majority of repeats and at least `minGoldTasks` gold tasks, let `margin` be max(`facts`, `share` of requested) and require, for a win, `ours_only` to be at least twice `hermes_only`:
 

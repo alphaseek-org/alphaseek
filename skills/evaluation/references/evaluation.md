@@ -43,6 +43,8 @@ Write `true` only when all of these hold, and `false` otherwise (when unsure, `f
 - [ ] The search model is the likely cause of failures, not something else: more than 10% of the calls never searched, or more than 20% searched and never answered, or the failed calls in the run's own evidence show invented sources or figures
 - [ ] The failures are not explained by infrastructure (a refused login, a timeout, a full volume) or by a data source that was down
 
+The search benchmark is a second reason. If `/opt/data/bench/*/summary.json` has a file written in the last 14 days (take the newest), read its `decision`: when it is `hermes_wins_or_ties` and `attribution.weak` is `sr1`, the search model is behind both Hermes's tools and a general search on facts the runs needed, so write `true` even when the counters above are healthy. Any other benchmark result does not start training: `ours_wins` needs none; `retrieval path` or a weak data source is fixed in the skills, not by training; `cannot_judge` is no evidence. Cite the benchmark's decision, its reason and its `bench.md` path in the report either way. The benchmark is run by its own workflow (`search_bench.py`, docs/design/RFE36-search-benchmark); this evaluation only reads its summary.
+
 Write the decision to the file the intent names, exactly `true` or `false` and nothing else, and give the reason in the report under the training decision. The workflow reads that file; a missing file means `false`. Training starts a run that publishes a new model under a dated name; it does not replace the model in use.
 
 ## Rules
