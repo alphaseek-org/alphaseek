@@ -97,9 +97,9 @@ class Decision(unittest.TestCase):
     tasks = [gold(id=i, skill="s", found_by="crawler") for i in ids]
     settings = {"minGoldTasks": 30, "margin": {"facts": 3, "share": 0.10, "precision": 0.02}}
 
-    def arms(self, ours, hermes, general=None):
+    def arms(self, a7k, hermes, general=None):
         arms = {
-            "ours": results(set(self.ids[:ours]), self.ids),
+            "a7k": results(set(self.ids[:a7k]), self.ids),
             "hermes": results(set(self.ids[-hermes:]) if hermes else set(), self.ids),
         }
         if general is not None:
@@ -107,9 +107,9 @@ class Decision(unittest.TestCase):
         return arms
 
     def test_ours_wins_by_the_margin(self):
-        # ours = first 30, hermes = last 10: only-ours 30, only-hermes 10 -> lead 20, 30 >= 2 * 10
+        # a7k = first 30, hermes = last 10: only-a7k 30, only-hermes 10 -> lead 20, 30 >= 2 * 10
         decision = bench_score.decide(self.tasks, self.arms(30, 10), self.settings)
-        self.assertEqual(decision["decision"], "ours_wins", decision)
+        self.assertEqual(decision["decision"], "a7k_wins", decision)
 
     def test_a_tie_goes_to_hermes_and_the_general_arm_attributes_the_loss(self):
         arms = self.arms(10, 30, general=30)
@@ -118,13 +118,13 @@ class Decision(unittest.TestCase):
         self.assertEqual(decision["attribution"]["weak"], "sr1")
 
     def test_a_small_lead_is_a_tie(self):
-        arms = {"ours": results(set(self.ids[:20]), self.ids), "hermes": results(set(self.ids[:18]), self.ids)}
+        arms = {"a7k": results(set(self.ids[:20]), self.ids), "hermes": results(set(self.ids[:18]), self.ids)}
         self.assertEqual(bench_score.decide(self.tasks, arms, self.settings)["decision"], "hermes_wins_or_ties")
 
     def test_too_few_tasks_cannot_be_judged(self):
         few = self.tasks[:10]
         decision = bench_score.decide(
-            few, {"ours": results(set(), self.ids), "hermes": results(set(), self.ids)}, self.settings
+            few, {"a7k": results(set(), self.ids), "hermes": results(set(), self.ids)}, self.settings
         )
         self.assertEqual(decision["decision"], "cannot_judge")
 
@@ -236,17 +236,17 @@ terminal:
 
 class Arms(unittest.TestCase):
     def test_arms_differ_only_in_tools(self):
-        ours, hermes, general = (bench_arms.arm_config(BASE, a, 12) for a in bench_arms.ARMS)
+        a7k, hermes, general = (bench_arms.arm_config(BASE, a, 12) for a in bench_arms.ARMS)
         self.assertIn("cli: [web, todo]", hermes)
         self.assertNotIn("mcp_servers", hermes)
-        self.assertIn("cli: [todo]", ours)
-        self.assertIn("http://sr1/mcp", ours)
-        self.assertIn("http://crawler/mcp", ours)
-        self.assertNotIn("stocks", ours)
-        self.assertNotIn("alphaseek-flame", ours)
+        self.assertIn("cli: [todo]", a7k)
+        self.assertIn("http://sr1/mcp", a7k)
+        self.assertIn("http://crawler/mcp", a7k)
+        self.assertNotIn("stocks", a7k)
+        self.assertNotIn("alphaseek-flame", a7k)
         self.assertIn("ddg_mcp.py", general)
         self.assertNotIn("sr1", general)
-        for config in (ours, hermes, general):
+        for config in (a7k, hermes, general):
             self.assertIn("max_turns: 12", config)
             self.assertIn('base_url: "https://llm/v1"', config)
 
@@ -259,11 +259,11 @@ class Arms(unittest.TestCase):
         batch = [gold(question="As of 2026-11-02, what is X?")]
         prompts = {arm: bench_arms.prompt(batch, arm) for arm in bench_arms.ARMS}
         self.assertIn("web_search", prompts["hermes"])
-        self.assertIn("mcp__sr1__search", prompts["ours"])
+        self.assertIn("mcp__sr1__search", prompts["a7k"])
         self.assertNotIn("sr1", prompts["hermes"])
         strip = lambda arm: prompts[arm].replace(bench_arms.TOOLS[arm], "")  # noqa: E731
-        self.assertEqual(strip("ours"), strip("hermes"))
-        self.assertIn(batch[0]["id"], prompts["ours"])
+        self.assertEqual(strip("a7k"), strip("hermes"))
+        self.assertIn(batch[0]["id"], prompts["a7k"])
 
     def test_parse_answers(self):
         out = 'text [{"id":"t1","value":"1","unit":"亿元","source_url":"u"}] done'
@@ -283,10 +283,32 @@ class Arms(unittest.TestCase):
             }
 
         settings = {"maxTurns": 5, "batchSize": 8, "repeats": 2}
-        lines = bench_arms.run_arm("ours", [gold(), gold(id="t2")], settings, BASE, runner, lambda s: None)
+        lines = bench_arms.run_arm("a7k", [gold(), gold(id="t2")], settings, BASE, runner, lambda s: None)
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(lines), 4)
         self.assertEqual([x["answered"] for x in lines if x["task_id"] == "t2"], [False, False])
+
+    def test_batches_run_in_parallel_and_come_back_in_order(self):
+        import threading
+        import time
+
+        running, peak, lock = 0, 0, threading.Lock()
+
+        def runner(arm, batch, timeout):
+            nonlocal running, peak
+            with lock:
+                running += 1
+                peak = max(peak, running)
+            time.sleep(0.05)
+            with lock:
+                running -= 1
+            return {"answers": [], "seconds": 1.0, "tokens": None, "error": ""}
+
+        tasks = [gold(id=f"t{i}", entity=f"E{i}") for i in range(6)]
+        settings = {"maxTurns": 5, "batchSize": 8, "repeats": 1, "parallel": 3}
+        lines = bench_arms.run_arm("hermes", tasks, settings, BASE, runner, lambda s: None)
+        self.assertEqual(peak, 3)
+        self.assertEqual([x["task_id"] for x in lines], [f"t{i}" for i in range(6)])
 
     def test_the_arm_config_is_put_in_the_home_and_restored(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": tmp}):
@@ -343,11 +365,11 @@ class Pipeline(unittest.TestCase):
             ids = [f"g{i}" for i in range(40)]
             tasks = [gold(id=i, skill="s") for i in ids]
             search_bench.write_jsonl(folder / "tasks.jsonl", tasks)
-            for arm, right in (("ours", 30), ("hermes", 10)):
+            for arm, right in (("a7k", 30), ("hermes", 10)):
                 lines = []
                 for n, i in enumerate(ids):
                     for repeat in range(3):
-                        value = "222.38" if (n < right if arm == "ours" else n >= 40 - right) else "1"
+                        value = "222.38" if (n < right if arm == "a7k" else n >= 40 - right) else "1"
                         lines.append(
                             {
                                 "task_id": i,
@@ -360,15 +382,15 @@ class Pipeline(unittest.TestCase):
                         )
                 search_bench.write_jsonl(folder / f"results-{arm}.jsonl", lines)
             args = argparse.Namespace(
-                tasks=str(folder / "tasks.jsonl"), results=[str(folder / "results-ours.jsonl"), str(folder / "results-hermes.jsonl")],
+                tasks=str(folder / "tasks.jsonl"), results=[str(folder / "results-a7k.jsonl"), str(folder / "results-hermes.jsonl")],
                 out=str(folder / "scores.json"), dir=str(folder), config="", min_gold_tasks=30, margin_facts=3,
                 margin_share=0.1, margin_precision=0.02,
             )  # fmt: skip
             search_bench.score(args, fetch=lambda url: (True, PAGE))
             summary = search_bench.summarize(args)
-            self.assertEqual(summary["decision"]["decision"], "ours_wins")
-            self.assertEqual(summary["arms"]["ours"]["correct"], 30)
-            self.assertIn("ours_wins", (folder / "bench.md").read_text())
+            self.assertEqual(summary["decision"]["decision"], "a7k_wins")
+            self.assertEqual(summary["arms"]["a7k"]["correct"], 30)
+            self.assertIn("a7k_wins", (folder / "bench.md").read_text())
 
     def test_harvest_is_idempotent_and_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:

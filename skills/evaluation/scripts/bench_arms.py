@@ -6,6 +6,7 @@ turn budget and the prompt stay the same, and only the tools differ.
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import json
 import os
@@ -16,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
-ARMS = ("ours", "hermes", "general")
+ARMS = ("a7k", "hermes", "general")
 HERE = Path(__file__).resolve().parent
 PROMPT = """Answer these questions about facts that may have changed recently, as of {as_of}. Use the tools you have to find each fact in an official or primary source, and read the source before you answer. Do not answer from memory.
 
@@ -31,7 +32,7 @@ Reply with only a JSON array, one object per question: {{"id": the question id, 
 # behind tool_search, so an arm that is not told its tools may never look for them.
 TOOLS = {
     "hermes": "Your tools: web_search to find sources and web_extract to read a page.",
-    "ours": (
+    "a7k": (
         "Your tools: mcp__sr1__search to find sources (ask it one narrow question at a time that names the entity, the "
         "metric, the period and the official source) and mcp__crawler__crawl to read a page. If you cannot see them, find "
         "them with tool_search."
@@ -72,7 +73,7 @@ def mcp_servers(block: str) -> dict[str, str]:
 
 
 def arm_config(base: str, arm: str, max_turns: int, ddg_command: list[str] | None = None) -> str:
-    """The config.yaml of an arm. `hermes`: the built-in web toolset, no MCP servers. `ours`: no web toolset, the sr1 and
+    """The config.yaml of an arm. `hermes`: the built-in web toolset, no MCP servers. `a7k`: no web toolset, the sr1 and
     crawler MCP tools. `general`: no web toolset, the crawler and a DuckDuckGo search server."""
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm}")
@@ -82,7 +83,7 @@ def arm_config(base: str, arm: str, max_turns: int, ddg_command: list[str] | Non
     parts = [keep.get("model", ""), keep.get("fallback_providers", "")]
     parts.append(f"platform_toolsets:\n  cli: {toolsets}")
     parts.append(f"agent:\n  max_turns: {max_turns}\n  reasoning_effort: medium")
-    chosen = {"hermes": [], "ours": ["sr1", "crawler"], "general": ["crawler"]}[arm]
+    chosen = {"hermes": [], "a7k": ["sr1", "crawler"], "general": ["crawler"]}[arm]
     lines = [servers[n] for n in chosen if n in servers]
     if arm == "general":
         command = ddg_command or [sys.executable, str(HERE / "ddg_mcp.py")]
@@ -174,27 +175,41 @@ def run_batch(arm: str, batch: list[dict], timeout: int, hermes: str = "hermes")
     }  # fmt: skip
 
 
+def result_lines(arm: str, batch: list[dict], repeat: int, outcome: dict) -> list[dict]:
+    answered = {str(a.get("id")): a for a in outcome["answers"]}
+    lines = []
+    for task in batch:
+        answer = answered.get(task["id"], {})
+        lines.append(
+            {
+                "task_id": task["id"], "arm": arm, "repeat": repeat, "value": answer.get("value"),
+                "unit": answer.get("unit"), "source_url": answer.get("source_url"),
+                "not_found": bool(answer.get("not_found")), "answered": bool(answer),
+                "seconds": round(outcome["seconds"] / len(batch), 1),
+                "tokens": outcome["tokens"], "error": outcome["error"],
+            }
+        )  # fmt: skip
+    return lines
+
+
 def run_arm(
     arm: str, tasks: list[dict], settings: dict, base_config: str, runner=run_batch, sleep=time.sleep
 ) -> list[dict]:
-    """Result lines of one arm: one per task per repeat. A failed batch yields lines without a value."""
+    """Result lines of one arm: one per task per repeat. A failed batch yields lines without a value.
+
+    The arm's config is in place for the whole arm, so its batches and repeats are independent and run `parallel` at a time
+    (each is a Hermes one-shot; behind them sr1 and the crawler scale out on Flame). The arms themselves run one after the
+    other, because they swap the one config. Lines come back in batch and repeat order whatever the finishing order.
+    """
     config = arm_config(base_config, arm, settings["maxTurns"])
-    lines = []
+    jobs = [(batch, repeat) for batch in batches(tasks, settings["batchSize"]) for repeat in range(settings["repeats"])]
+
+    def one(job: tuple[list[dict], int]) -> list[dict]:
+        batch, repeat = job
+        outcome = runner(arm, batch, settings.get("timeout", 900))
+        sleep(settings.get("spacing", 2))
+        return result_lines(arm, batch, repeat, outcome)
+
     with arm_config_in_place(config) if runner is run_batch else contextlib.nullcontext():
-        for batch in batches(tasks, settings["batchSize"]):
-            for repeat in range(settings["repeats"]):
-                outcome = runner(arm, batch, settings.get("timeout", 900))
-                answered = {str(a.get("id")): a for a in outcome["answers"]}
-                for task in batch:
-                    answer = answered.get(task["id"], {})
-                    lines.append(
-                        {
-                            "task_id": task["id"], "arm": arm, "repeat": repeat, "value": answer.get("value"),
-                            "unit": answer.get("unit"), "source_url": answer.get("source_url"),
-                            "not_found": bool(answer.get("not_found")), "answered": bool(answer),
-                            "seconds": round(outcome["seconds"] / len(batch), 1),
-                            "tokens": outcome["tokens"], "error": outcome["error"],
-                        }
-                    )  # fmt: skip
-                sleep(settings.get("spacing", 2))
-    return lines
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, settings.get("parallel", 1))) as pool:
+            return [line for lines in pool.map(one, jobs) for line in lines]

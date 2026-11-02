@@ -95,9 +95,9 @@ def matches(task: dict, answer: dict) -> bool:
             percent_value(float(task["value"]), task.get("unit")), places
         )
     gold_scale = scale(task.get("unit"))
-    ours = number * (scale(unit) if unit else gold_scale)
+    scaled = number * (scale(unit) if unit else gold_scale)
     return same_amount(
-        float(task["value"]) * gold_scale, ours, task.get("decimals", decimals(str(task["value"]))),
+        float(task["value"]) * gold_scale, scaled, task.get("decimals", decimals(str(task["value"]))),
         tolerance(task).get("rel", 0.005), gold_scale,
     )  # fmt: skip
 
@@ -186,42 +186,42 @@ def paired(tasks: list[dict], one: dict[str, dict], two: dict[str, dict]) -> dic
 
 
 def decide(tasks: list[dict], arms: dict[str, dict[str, dict]], settings: dict) -> dict:
-    """Does `ours` beat `hermes`? The decision of the design (section 3, Decision)."""
+    """Does `a7k` beat `hermes`? The decision of the design (section 3, Decision)."""
     margin = settings.get("margin", {})
     out = {"decision": "cannot_judge", "reason": "", "attribution": None}
-    if "ours" not in arms or "hermes" not in arms:
-        out["reason"] = "both the ours and the hermes arms are needed"
+    if "a7k" not in arms or "hermes" not in arms:
+        out["reason"] = "both the a7k and the hermes arms are needed"
         return out
-    both = paired(tasks, arms["ours"], arms["hermes"])
+    both = paired(tasks, arms["a7k"], arms["hermes"])
     need = max(margin.get("facts", 3), margin.get("share", 0.10) * both["tasks"])
     if both["tasks"] < settings.get("minGoldTasks", 30):
         out["reason"] = (
             f"{both['tasks']} gold tasks answered by both arms, at least {settings.get('minGoldTasks', 30)} needed"
         )
         return out
-    ours, theirs = metrics(tasks, arms["ours"]), metrics(tasks, arms["hermes"])
-    precision_ok = (ours["precision"] or 0) >= (theirs["precision"] or 0) - margin.get("precision", 0.02)
+    a7k, theirs = metrics(tasks, arms["a7k"]), metrics(tasks, arms["hermes"])
+    precision_ok = (a7k["precision"] or 0) >= (theirs["precision"] or 0) - margin.get("precision", 0.02)
     wins = both["lead"] >= need and both["only_first"] >= 2 * both["only_second"] and precision_ok
     out.update(paired=both, margin=need, precision_ok=precision_ok)
     if wins:
         out.update(
-            decision="ours_wins",
+            decision="a7k_wins",
             reason=f"lead {both['lead']} >= margin {need:g}, {both['only_first']} against {both['only_second']} only-correct",
         )
         return out
     out["decision"] = "hermes_wins_or_ties"
     out["reason"] = (
-        f"lead {both['lead']} (margin {need:g}), {both['only_first']} ours-only against {both['only_second']} hermes-only, precision ok: {precision_ok}"
+        f"lead {both['lead']} (margin {need:g}), {both['only_first']} a7k-only against {both['only_second']} hermes-only, precision ok: {precision_ok}"
     )
     out["attribution"] = attribute(tasks, arms, need, both)
     return out
 
 
 def attribute(tasks: list[dict], arms: dict[str, dict[str, dict]], need: float, both: dict) -> dict | None:
-    """When ours does not win, which part is weak, from the `general` arm (design section 3, Decision)."""
+    """When a7k does not win, which part is weak, from the `general` arm (design section 3, Decision)."""
     if "general" not in arms:
         return None
-    general = paired(tasks, arms["general"], arms["ours"])
+    general = paired(tasks, arms["general"], arms["a7k"])
     if general["lead"] >= need:
         return {
             "weak": "sr1",
