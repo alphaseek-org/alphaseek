@@ -69,7 +69,7 @@ jobs:
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
       - name: Test the skills' scripts
         run: |
-          for skill in china-top-company usa-macro usa-top-company industry-trend evaluation; do
+          for skill in usa-macro usa-top-company industry-trend evaluation; do
             python -m unittest discover -s "skills/$skill/scripts" -p 'test_*.py' -v
           done
       - name: Test the intent runner and the intents' skills

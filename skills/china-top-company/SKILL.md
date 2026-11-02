@@ -33,20 +33,18 @@ Fetch every external fact through research-and-sourcing.md. Do not collect data 
 1. **Market** — run market-data.md. Record identity, financial vintages, and prices in the ledger.
 2. **Ranking** — run company-ranking.md using that market packet. Fetch any further operating, competitive, or qualitative facts through sourcing. Do not skip stage 1.
 
-## Scripts
+## Tools
 
-`scripts/a_share_screen.py` builds the A-share universe and runs the stage-1 screen in the Flame sandbox, from `baostock` and the Python standard library. Run it with the `run_code` tool: `script` is `china-top-company/scripts/a_share_screen.py` and `args` is the list below. A `start` returns at once and the work continues in the sandbox, so poll `status` every 30 to 60 seconds; each step takes a few minutes.
+In AlphaSeek the A-share market packet (stage 1) comes from the cluster's stocks server, which is the only thing that fetches from the outside sources and serves a cache read as of a date. Use its tools (`mcp__stocks__*`), not the sources themselves:
 
-| `args` | What it does |
+| Tool | What it gives |
 | --- | --- |
-| `universe start --cutoff YYYY-MM-DD [--top-x 100] [--workers 3]` | Lists the SSE and SZSE A-shares that are not ST, looks up each one's CSRC industry, keeps the industries that can serve AI, takes close, valuation, traded value and total shares on the cutoff session, and keeps the `top-x` largest by market cap (close times total shares) |
-| `screen start --cutoff YYYY-MM-DD [--list-size 10]` | For that universe, picks the latest reporting period at least 70% of it had published, scores quality, growth, valuation and liquidity as percentiles (financials among themselves) with the fixed weights 40, 25, 20 and 15, drops names under 70% coverage, ranks, keeps the top `2 x list-size`, and tests the sensitivity of each weight by 5 points |
-| `status` | Progress or failure of the running or last step |
-| `result universe` or `result screen` | The finished table; the files are under `/tmp/ashare` in the sandbox |
+| `mcp__stocks__universe` | The `top_x` largest A-shares by market cap as of a date, optionally only some industries, with industry, price, P/E, P/B, market cap, traded value and turnover; `quote_date` and `final` say which trading day the quotes are from |
+| `mcp__stocks__screen` | The stage-1 screen, deterministic: the latest financial period that at least 70% of the universe had announced by the date, percentile scores for quality (ROE, net and gross margin, liability ratio), growth (net profit and revenue growth), valuation (P/E, P/B) and liquidity (traded value, turnover) with the fixed weights 40, 25, 20 and 15, financials ranked among themselves, the top `2 x list_size` names with their component scores and metrics, the names left unscored and why, and a test of each weight moved by 5 points |
+| `mcp__stocks__financials`, `mcp__stocks__quotes` | One company's reporting periods (with the date each was announced) and its latest quote, as of a date |
+| `mcp__stocks__status` | How fresh the cache is, and whether fetching is stopped after a source refused it |
 
-If `status` shows `failed`, read its error, wait two minutes and start the step again once with `--workers 2`. If it fails again, write the gap into the handoff (`status: incomplete`) and collect the market packet for the largest candidates as market-data.md says.
-
-Treat its output as the stage-1 market packet: record it in the ledger with `baostock` as the source and the retrieval time. Its industries are the AI ones; for another theme collect the market packet as market-data.md says. A name's AI exposure is not decided by the script: stage 2 confirms it from filings.
+Check `quote_date` against the date you asked for: the cache holds one snapshot per refreshed day, so for a past date it can return the nearest earlier one, and the report must say which day the quotes are from. Treat the tool results as the stage-1 market packet and record them in the ledger with the stocks server as the source (its data comes from Sina, Tencent and Eastmoney's company-data API) and the retrieval time. The screen's industries are whatever the caller passes; a name's AI exposure is not decided by the screen: stage 2 confirms it from filings. If a tool is unavailable or the cache is empty or stale, write the gap into the handoff (`status: incomplete`) and say what was used instead.
 
 ## Persist
 
@@ -61,5 +59,5 @@ Do not overwrite an existing run. Do not persist credentials, private source tex
 ## Capabilities
 
 - Use the host's public web-reading tools: in AlphaSeek, deep search (`mcp__sr1__search`) to find sources and `mcp__crawler__crawl` to read them; Hermes's `web` toolset when it is enabled
-- Do not create an executable collector or install a runtime in the host; run this skill's own script (above) and other computations where the host provides code execution (in AlphaSeek, the Flame sandbox)
+- Do not create an executable collector or install a runtime in the host; read market data with the stocks tools (above) and run other computations where the host provides code execution (in AlphaSeek, the Flame sandbox)
 - Hermes: `delegate_task` may delegate; children inherit parent capabilities

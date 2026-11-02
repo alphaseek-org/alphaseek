@@ -6,7 +6,7 @@ Tools from the AlphaSeek MCP servers, which the Helm chart deploys and points He
 |---|---|---|
 | `mcp__sr1__search` | [sr1](../mcps/sr1/README.md) | Deep search: a model reasons, issues web searches, reads the results and answers a hard factual question. Arguments: `question`, optional `max_turns`. Returns `answer`, `sources` (the URLs read), `searches` and `reasoning` |
 | `mcp__crawler__crawl` | [crawler](../mcps/crawler/README.md) | Read pages: fetches up to 20 URLs in parallel and returns each one's content as markdown, with title, headings and the final URL |
-| `mcp__stocks__universe`, `mcp__stocks__quotes`, `mcp__stocks__financials` | [stocks](../mcps/stocks/README.md) | A-share market data from the cluster's cache, as of a date: the largest names with industry, price, PE, PB and market cap; quotes; financial periods with their announcement dates. Check `quote_date` against the date you asked for. `mcp__stocks__status` shows how fresh the cache is and whether fetching is stopped |
+| `mcp__stocks__universe`, `mcp__stocks__screen`, `mcp__stocks__quotes`, `mcp__stocks__financials` | [stocks](../mcps/stocks/README.md) | A-share market data from the cluster's cache, as of a date: the largest names with industry, price, PE, PB and market cap; the deterministic stage-1 screen; quotes; financial periods with their announcement dates. Check `quote_date` against the date you asked for. `mcp__stocks__status` shows how fresh the cache is and whether fetching is stopped |
 | `mcp__sr1__train`, `mcp__sr1__status`, `mcp__sr1__stop` | sr1 | Training of the search model; not for research runs |
 
 ## Rules
