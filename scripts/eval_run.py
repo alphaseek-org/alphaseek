@@ -7,10 +7,12 @@ Two kinds of finding, kept apart:
 * `report`: deterministic checks of the newest run (files, headings, handoff statuses, verification rows). They tell a
   person what is wrong with the report; they never start training, because a weak report can come from the data, the
   skills or the main model as well as from sr1.
-* `search` and `gate`: how the sr1 `search` tool did over the last `--hours` hours (from its call log, through the
-  `search_stats` tool). Only this can say the search model needs training, and only with enough calls to judge.
+* `search` and `gate`: how the sr1 `search` tool did since the previous evaluation. sr1 serves cumulative counters at
+  /metrics (the cluster's Prometheus runs in agent mode and has no query API), so the script keeps the counters of its
+  last evaluation in `--state` and takes the difference; a counter that went down means sr1 restarted, and the
+  current value is then the whole window. The first evaluation covers everything since sr1 started. Only this can say
+  the search model needs training, and only with enough calls to judge.
 
-The bearer token is read from the environment variable named by `--token-env` (default ALPHASEEK_MCP_TOKEN).
 Standard library only.
 """
 
@@ -18,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import urllib.request
@@ -97,44 +98,58 @@ def gate(stats: dict, min_calls: int, max_no_search: float, max_no_answer: float
     return {"needs_training": bool(reasons), "reasons": reasons, "judged": True}
 
 
-def call_tool(url: str, token: str, name: str, arguments: dict) -> dict:
-    """One tool call to a stateless MCP server over Streamable HTTP (JSON response)."""
-    body = json.dumps(
-        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
-    ).encode()
-    request = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        reply = json.loads(response.read())
-    if "error" in reply:
-        raise RuntimeError(f"{name}: {reply['error']}")
-    result = reply["result"]
-    if result.get("isError"):
-        raise RuntimeError(f"{name}: {result['content'][0]['text'][:200]}")
-    return json.loads(result["content"][0]["text"])
+CALL_LINE = re.compile(r"^sr1_search_calls_total\{([^}]*)\}\s+([0-9.eE+-]+)", re.MULTILINE)
+LABEL = re.compile(r'(\w+)="([^"]*)"')
+KEYS = ("calls", "complete", "no_search", "no_answer", "error")
+
+
+def parse_calls(text: str) -> dict[str, int]:
+    """The cumulative call counts in a Prometheus exposition, over all models."""
+    counts = dict.fromkeys(KEYS, 0)
+    for labels, value in CALL_LINE.findall(text):
+        label = dict(LABEL.findall(labels))
+        n = int(float(value))
+        counts["calls"] += n
+        if label.get("complete") == "true":
+            counts["complete"] += n
+        elif label.get("reason") in counts:
+            counts[label["reason"]] += n
+    return counts
+
+
+def window(current: dict[str, int], previous: dict[str, int] | None) -> dict[str, int]:
+    """Calls since the previous evaluation; after a restart of sr1 (a counter went down) the current counts."""
+    if not previous or any(current[k] < previous.get(k, 0) for k in KEYS):
+        return dict(current)
+    return {k: current[k] - previous.get(k, 0) for k in KEYS}
+
+
+def fetch(url: str) -> str:
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return response.read().decode("utf-8", "replace")
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="eval_run")
     parser.add_argument("--reports", required=True, help="reports/a7k directory")
-    parser.add_argument("--sr1-url", required=True)
-    parser.add_argument("--token-env", default="ALPHASEEK_MCP_TOKEN")
-    parser.add_argument("--hours", type=float, default=24)
+    parser.add_argument(
+        "--sr1-metrics-url", required=True, help="for example http://alphaseek-sr1.alphaseek-system.svc:8080/metrics"
+    )
+    parser.add_argument("--state", required=True, help="file that keeps the counters of the last evaluation")
     parser.add_argument("--min-calls", type=int, default=10)
     parser.add_argument("--max-no-search", type=float, default=0.10)
     parser.add_argument("--max-no-answer", type=float, default=0.20)
     parser.add_argument("--out")
     args = parser.parse_args(argv)
     run = newest_run(Path(args.reports))
-    stats = call_tool(args.sr1_url, os.environ.get(args.token_env, ""), "search_stats", {"hours": args.hours})
+    current = parse_calls(fetch(args.sr1_metrics_url))
+    state = Path(args.state)
+    try:
+        previous = json.loads(state.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = None
+    stats = window(current, previous)
+    state.write_text(json.dumps(current), encoding="utf-8")
     result = {
         "report": report_checks(run) if run else {"run": None, "issues": ["no run found"], "ok": False},
         "search": stats,

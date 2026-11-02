@@ -87,7 +87,7 @@ jobs:
       - name: Install test dependencies
         run: >-
           python -m pip install --disable-pip-version-check
-          "mcp>=1.9,<2" httpx starlette uvicorn
+          "mcp>=1.9,<2" httpx starlette uvicorn prometheus_client
           requests beautifulsoup4 "markitdown[pdf]" trafilatura
       - name: Test mcps/sr1
         working-directory: mcps/sr1

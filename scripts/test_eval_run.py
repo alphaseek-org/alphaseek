@@ -69,30 +69,79 @@ class Gate(unittest.TestCase):
         self.assertFalse(eval_run.gate({"calls": 20, "no_search": 1, "no_answer": 2}, 10, 0.1, 0.2)["needs_training"])
 
 
-class Handler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.seen.append((self.headers["Authorization"], body["params"]))
-        reply = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": json.dumps({"calls": 3})}]}}
-        data = json.dumps(reply).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, *args):
-        pass
+EXPOSITION = """# HELP sr1_search_calls_total x
+# TYPE sr1_search_calls_total counter
+sr1_search_calls_total{complete="true",model="a/m",reason="none"} 7.0
+sr1_search_calls_total{complete="false",model="a/m",reason="no_search"} 3.0
+sr1_search_calls_total{complete="false",model="b/m",reason="no_search"} 2.0
+sr1_search_calls_total{complete="false",model="a/m",reason="no_answer"} 1.0
+sr1_search_calls_created{complete="true",model="a/m",reason="none"} 1.7e9
+"""
 
 
-class CallTool(unittest.TestCase):
-    def test_it_posts_a_jsonrpc_tool_call_with_the_bearer_token(self):
+class Metrics(unittest.TestCase):
+    def test_counts_are_summed_over_models_and_created_series_are_ignored(self):
+        self.assertEqual(
+            eval_run.parse_calls(EXPOSITION), {"calls": 13, "complete": 7, "no_search": 5, "no_answer": 1, "error": 0}
+        )
+
+    def test_an_empty_exposition_is_zero(self):
+        self.assertEqual(eval_run.parse_calls("# nothing\n")["calls"], 0)
+
+    def test_the_window_is_the_difference_from_the_last_evaluation(self):
+        before = {"calls": 10, "complete": 6, "no_search": 3, "no_answer": 1, "error": 0}
+        now = {"calls": 25, "complete": 14, "no_search": 8, "no_answer": 3, "error": 0}
+        self.assertEqual(
+            eval_run.window(now, before), {"calls": 15, "complete": 8, "no_search": 5, "no_answer": 2, "error": 0}
+        )
+
+    def test_a_restart_or_a_first_evaluation_uses_the_current_counts(self):
+        now = {"calls": 4, "complete": 2, "no_search": 2, "no_answer": 0, "error": 0}
+        self.assertEqual(
+            eval_run.window(now, {"calls": 10, "complete": 6, "no_search": 3, "no_answer": 1, "error": 0}), now
+        )
+        self.assertEqual(eval_run.window(now, None), now)
+
+
+class Main(unittest.TestCase):
+    def test_it_reads_metrics_keeps_the_state_and_writes_the_result(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = EXPOSITION.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
         server = HTTPServer(("127.0.0.1", 0), Handler)
-        server.seen = []
-        threading.Thread(target=server.handle_request, daemon=True).start()
-        out = eval_run.call_tool(f"http://127.0.0.1:{server.server_port}/mcp", "tok", "search_stats", {"hours": 2})
-        server.server_close()
-        self.assertEqual(out, {"calls": 3})
-        self.assertEqual(server.seen, [("Bearer tok", {"name": "search_stats", "arguments": {"hours": 2}})])
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp) / "a7k")
+            args = [
+                "--reports",
+                str(Path(tmp) / "a7k"),
+                "--sr1-metrics-url",
+                f"http://127.0.0.1:{server.server_port}/metrics",
+                "--state",
+                str(Path(tmp) / "state.json"),
+                "--out",
+                str(Path(tmp) / "eval.json"),
+            ]
+            self.assertEqual(eval_run.main(args), 0)
+            first = json.loads((Path(tmp) / "eval.json").read_text())
+            self.assertEqual(first["search"]["calls"], 13)
+            self.assertTrue(first["gate"]["needs_training"])  # 5 of 13 calls never searched
+            self.assertEqual(first["report"]["run"], str(run))
+            eval_run.main(args)  # nothing new since the first evaluation
+            second = json.loads((Path(tmp) / "eval.json").read_text())
+        self.assertEqual(second["search"]["calls"], 0)
+        self.assertFalse(second["gate"]["needs_training"])
+        self.assertFalse(second["gate"]["judged"])
 
 
 if __name__ == "__main__":

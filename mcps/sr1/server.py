@@ -19,18 +19,25 @@ from typing import Any
 import calls
 import common
 import flame
+import metrics
 from common import REPO_ID, ToolError
 from deep import DeepSearch
 from jobs import Jobs
 
 jobs = Jobs(flame.cluster)
 deep = DeepSearch(flame.cluster)
+metrics.track_loaded(lambda: len(deep.status()))
 
 
 def published_model() -> str | None:
     """The model `train` publishes by default, <namespace>/<name>, when both are configured."""
     namespace, name = os.environ.get("ALPHASEEK_HF_NAMESPACE"), os.environ.get("ALPHASEEK_HF_MODEL")
     return f"{namespace}/{name}" if namespace and name else None
+
+
+def record_call(item: dict[str, Any]) -> None:
+    calls.record(item)
+    metrics.observe(item)
 
 
 async def search(
@@ -66,17 +73,11 @@ async def search(
     try:
         result = await deep.ask(model, None, question, turns, checkpoint, web)
     except ToolError as error:
-        calls.record(calls.entry(question, model, started, None, str(error)))
+        record_call(calls.entry(question, model, started, None, str(error)))
         raise
     complete, reason = calls.assess(result)
-    calls.record(calls.entry(question, model, started, result))
+    record_call(calls.entry(question, model, started, result))
     return {**result, "complete": complete, "reason": reason}
-
-
-def search_stats(hours: float = 24) -> dict[str, Any]:
-    """How the search model has been doing: of the `search` calls in the last `hours` hours, how many were complete
-    (searched at least once and answered), and how many stopped with no_search, no_answer or an error."""
-    return calls.summarize(calls.read(max(0.01, min(float(hours), 24 * 90))))
 
 
 def train(
@@ -117,7 +118,7 @@ def stop(job_id: str) -> dict[str, Any]:
     return jobs.stop(job_id)
 
 
-TOOLS = (train, search, search_stats, status, stop)
+TOOLS = (train, search, status, stop)
 
 
 def shutdown() -> None:
@@ -128,7 +129,7 @@ def shutdown() -> None:
 
 
 class BearerAuth:
-    """ASGI middleware: Bearer token on everything except /healthz."""
+    """ASGI middleware: Bearer token on everything except /healthz and /metrics."""
 
     def __init__(self, app: Any, token: str):
         self.app, self.token = app, token.strip().encode()
@@ -138,6 +139,9 @@ class BearerAuth:
             return await self.app(scope, receive, send)
         if scope["path"] == "/healthz":
             return await self._reply(send, 200, b"ok")
+        if scope["path"] == "/metrics":  # counters only, no questions or answers; the NetworkPolicy limits who can ask
+            body, content_type = metrics.exposition()
+            return await self._reply(send, 200, body, content_type.encode())
         headers = dict(scope["headers"])
         supplied = headers.get(b"authorization", b"")
         if not (supplied.startswith(b"Bearer ") and hmac.compare_digest(supplied[7:], self.token)):
@@ -145,8 +149,8 @@ class BearerAuth:
         await self.app(scope, receive, send)
 
     @staticmethod
-    async def _reply(send: Any, status: int, body: bytes) -> None:
-        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"text/plain")]})
+    async def _reply(send: Any, status: int, body: bytes, content_type: bytes = b"text/plain") -> None:
+        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", content_type)]})
         await send({"type": "http.response.body", "body": body})
 
 

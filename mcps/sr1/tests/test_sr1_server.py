@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import calls  # noqa: E402
 import common  # noqa: E402
+import metrics  # noqa: E402
 
 common.use_src()
 
@@ -400,6 +401,16 @@ class WebSearchTests(unittest.TestCase):
         self.assertEqual((models[0]["retriever"], models[0]["corpus"]), ("web:ddg", None))
 
 
+class MetricsTests(unittest.TestCase):
+    def test_a_call_is_counted_with_its_outcome_and_the_exposition_names_the_metrics(self):
+        item = calls.entry("q", "m/x", 0.0, {"searches": 2, "answer": None})
+        metrics.observe(item)
+        text = metrics.exposition()[0].decode()
+        self.assertIn('sr1_search_calls_total{complete="false",model="m/x",reason="no_answer"}', text)
+        for name in ("sr1_search_queries_bucket", "sr1_search_duration_seconds_bucket", "sr1_loaded_models"):
+            self.assertIn(name, text)
+
+
 class CallLogTests(StateDirCase):
     def test_assess(self):
         self.assertEqual(calls.assess({"searches": 2, "answer": "x"}), (True, None))
@@ -416,25 +427,13 @@ class CallLogTests(StateDirCase):
         self.assertEqual((failed["complete"], failed["reason"]), (False, "error"))
         self.assertNotIn("hf_secretsecret", failed["error"])
 
-    def test_the_log_is_read_back_for_a_window_and_summarized(self):
-        from datetime import datetime, timedelta, timezone
-
-        old = {**calls.entry("old", "m", 0.0, {"searches": 1, "answer": "x"}), "at": "2020-01-01T00:00:00Z"}
-        calls.record(old)
+    def test_calls_are_appended_one_json_line_each(self):
         calls.record(calls.entry("ok", "m", 0.0, {"searches": 1, "answer": "x"}))
         calls.record(calls.entry("lazy", "m", 0.0, {"searches": 0, "answer": None}))
-        calls.record(calls.entry("cut", "m", 0.0, {"searches": 2, "answer": None}))
-        calls.log_path().open("a").write("not json\n")
-        recent = calls.read(24)
-        self.assertEqual([i["question"] for i in recent], ["ok", "lazy", "cut"])
+        lines = [json.loads(line) for line in calls.log_path().read_text().splitlines()]
         self.assertEqual(
-            calls.summarize(recent),
-            {"calls": 3, "complete": 1, "no_search": 1, "no_answer": 1, "error": 0, "complete_rate": 0.333},
-        )
-        self.assertEqual(len(calls.read(24, now=datetime.now(timezone.utc) + timedelta(days=3))), 0)
-        self.assertEqual(
-            calls.summarize([]),
-            {"calls": 0, "complete": 0, "no_search": 0, "no_answer": 0, "error": 0, "complete_rate": None},
+            [(i["question"], i["complete"], i["reason"]) for i in lines],
+            [("ok", True, None), ("lazy", False, "no_search")],
         )
 
     def test_a_log_that_cannot_be_written_does_not_fail_the_search(self):
@@ -451,9 +450,10 @@ class CallLogTests(StateDirCase):
             mock.patch.dict(os.environ, {"ALPHASEEK_HF_NAMESPACE": "acme", "ALPHASEEK_HF_MODEL": "a7k-sr1"}),
         ):
             out = asyncio.run(server.search("what?"))
-            stats = server.search_stats(1)
         self.assertEqual((out["complete"], out["reason"]), (False, "no_search"))
-        self.assertEqual((stats["calls"], stats["no_search"]), (1, 1))
+        self.assertEqual(len(calls.log_path().read_text().splitlines()), 1)
+        text = metrics.exposition()[0].decode()
+        self.assertIn('sr1_search_calls_total{complete="false",model="acme/a7k-sr1",reason="no_search"} 1.0', text)
 
 
 class PublishedModelTests(unittest.TestCase):
@@ -573,8 +573,9 @@ class AuthTests(unittest.TestCase):
         asyncio.run(server.BearerAuth(inner, token)({"type": "http", "path": path, "headers": headers}, None, send))
         return sent[0]["status"]
 
-    def test_bearer_token_required_except_healthz(self):
+    def test_bearer_token_required_except_healthz_and_metrics(self):
         self.assertEqual(self.call("/healthz"), 200)
+        self.assertEqual(self.call("/metrics"), 200)
         self.assertEqual(self.call("/mcp"), 401)
         self.assertEqual(self.call("/mcp", "Bearer wrong"), 401)
         self.assertEqual(self.call("/mcp", "Basic s3cret"), 401)
@@ -623,7 +624,7 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(client.post("/mcp", json=body, headers=headers).status_code, 401)
             response = client.post("/mcp", json=body, headers={**headers, "Authorization": "Bearer tok"})
             names = sorted(tool["name"] for tool in response.json()["result"]["tools"])
-        self.assertEqual(names, ["search", "search_stats", "status", "stop", "train"])
+        self.assertEqual(names, ["search", "status", "stop", "train"])
 
 
 if __name__ == "__main__":

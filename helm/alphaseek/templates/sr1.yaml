@@ -123,6 +123,26 @@ spec:
   ingress:
     - from:
         - podSelector: {} # any pod of this namespace
+        {{- with $s.metrics.scrapeNamespace }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . | quote }}}}
+        {{- end }}
       ports:
         - {port: mcp, protocol: TCP}
+{{- if $s.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+    {{- with $s.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
+  endpoints:
+    - {port: mcp, path: /metrics, interval: {{ $s.metrics.serviceMonitor.interval | quote }}}
+{{- end }}
 {{- end }}

@@ -43,6 +43,12 @@ mcp:
     persistence:
       size: 5Gi
       storageClassName: ""
+    metrics: # /metrics: search calls by model and outcome, queries and duration per call
+      scrapeNamespace: "" # namespace of the Prometheus that scrapes it; empty: only pods of this release's namespace may connect
+      serviceMonitor:
+        enabled: false # needs the Prometheus Operator CRDs, and a Prometheus that selects this ServiceMonitor
+        labels: {} # labels that Prometheus's serviceMonitorSelector requires
+        interval: 30s
     resources:
       requests: {cpu: 500m, memory: 1Gi}
       limits: {cpu: "2", memory: 4Gi}
