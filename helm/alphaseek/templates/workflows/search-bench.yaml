@@ -1,0 +1,34 @@
+{{- /* The search benchmark, an Argo CronWorkflow (docs/design/RFE36-search-benchmark): one step that harvests tasks from the
+latest reports of the source workflow's intent, runs the arms, scores them and writes the decision. It uses the eval intent's
+image, model config and volume, and mounts the a-share reports read-only. Needs Argo Workflows, mcp.sr1 and mcp.crawler. */ -}}
+{{- $w := index .Values.workflows "search-bench" }}
+{{- if $w }}
+{{- if not (and .Values.mcp.sr1.enabled .Values.mcp.crawler.enabled) }}{{ fail "workflows.search-bench needs mcp.sr1 and mcp.crawler enabled" }}{{ end }}
+{{- $source := $w.source | default "a-share" }}
+{{- $eval := "eval" }}
+{{- $args := list "python3" "/opt/alphaseek/skills/evaluation/scripts/search_bench.py" "all" (printf "--reports=/opt/inputs/%s/a7k" $source) "--out=/opt/data/bench" (printf "--repeats=%v" $w.repeats) (printf "--max-turns=%v" $w.maxTurns) (printf "--batch-size=%v" $w.batchSize) (printf "--max-tasks=%v" $w.maxTasks) (printf "--min-gold-tasks=%v" $w.minGoldTasks) (printf "--margin-facts=%v" $w.margin.facts) (printf "--margin-share=%v" $w.margin.share) (printf "--margin-precision=%v" $w.margin.precision) "--arms" }}
+{{- range $w.arms }}{{ $args = append $args . }}{{ end }}
+{{- $extra := list (dict "name" "ALPHASEEK_CRAWLER_URL" "value" (printf "http://%s-crawler.%s.svc:%v/mcp" .Release.Name .Release.Namespace .Values.mcp.crawler.port)) (dict "name" "ALPHASEEK_SR1_MODEL" "value" (.Values.mcp.sr1.huggingface.model | default "")) }}
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: {{ .Release.Name }}-search-bench
+  labels: {{- include "alphaseek.labels" $ | nindent 4 }}
+spec:
+  schedules: [{{ $w.schedule | quote }}]
+  timezone: {{ $w.timeZone | default "UTC" | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  workflowSpec:
+    serviceAccountName: argo-workflow
+    entrypoint: main
+    ttlStrategy: {secondsAfterCompletion: 604800}
+    templates:
+      - name: main
+        activeDeadlineSeconds: 21600
+        retryStrategy: {limit: 1, retryPolicy: OnError}
+        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $eval "containerName" "main" "inputFrom" $source "args" $args "extraEnv" $extra) | nindent 10 }}
+        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $eval "inputFrom" $source) | nindent 10 }}
+{{- end }}

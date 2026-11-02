@@ -51,6 +51,9 @@ env:
   {{- end }}
   - name: ALPHASEEK_MCP_TOKEN
     valueFrom: {secretKeyRef: {name: {{ $root.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
+  {{- range .extraEnv }}
+  - {{ toJson . }}
+  {{- end }}
 resources: {{- toYaml $intent.resources | nindent 2 }}
 volumeMounts:
   - {name: data, mountPath: /opt/data}

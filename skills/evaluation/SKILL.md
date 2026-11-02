@@ -35,6 +35,8 @@ Open the file with the host skill-reference tool:
 
 `scripts/eval_run.py` makes the deterministic checks and measures the search model. It reads the run's files and the search model's counters, so it runs where those are, on the host (`python3 <skills>/evaluation/scripts/eval_run.py ...`), not in the sandbox. Run it first, with the arguments the intent gives, and read its `eval.json`. It keeps a window between runs; running it again for the same run returns the same window, so it is safe to run twice.
 
+`scripts/search_bench.py` benchmarks our retrieval stack (sr1 `search` plus the crawler) against Hermes's built-in web tools on facts harvested from the evidence ledgers of real runs. It is run by its own workflow, not by this skill; read its `summary.json` under `/opt/data/bench/` as evaluation.md says.
+
 ## Persist
 
 When the host can write safely, write:
