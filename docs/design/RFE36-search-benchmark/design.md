@@ -173,7 +173,7 @@ When `ours` does not win, run the `general` arm on the same tasks to attribute i
 
 | `general` vs `ours` | Reading | Action |
 |---|---|---|
-| `general` beats `ours` by the margin | sr1 is the weak part | train sr1 on these tasks (section 10), or drop sr1 and keep the crawler |
+| `general` beats `ours` by the margin | sr1 is the weak part | train sr1 on these tasks (section 4), or drop sr1 and keep the crawler |
 | `general` is level with `ours` and below `hermes` | the search and read path, not sr1 | fix the retrieval path (sources, extraction, query rules) |
 | all three are poor on a task type | the data source | change the skill or the source, not the model |
 
@@ -183,7 +183,7 @@ The margins are first guesses to be tuned on the first results; with few tasks a
 
 **System Considerations:**
 
-- **Performance:** about 3 arms by 3 repeats by tens of tasks per run; the Hermes arm is the slowest (one process per batch). Measured in the first run before it is scheduled; the workflow step has an `activeDeadlineSeconds`.
+- **Performance:** about 2 arms (3 with the diagnostic) by 3 repeats by tens of tasks per run; the Hermes arm is the slowest (one process per batch). Measured in the first run before it is scheduled; the workflow step has an `activeDeadlineSeconds`.
 - **Scalability:** the task set grows with each run, but the benchmark samples at most `maxTasks` (default 60) per run, favouring a spread over task types; arms run sequentially so the search rate limit is respected.
 - **Reliability:** a failed arm is recorded and the others still score; the summary says which arms ran. Repeats and the median absorb web variance. The job is idempotent per run date (it reuses `tasks.jsonl` if present).
 - **Resource Usage:** CPU and memory modest (no model inference locally; the LLM is remote). Disk: tasks, stored source text and results, a few MB per run.
