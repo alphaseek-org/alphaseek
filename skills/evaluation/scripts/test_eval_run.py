@@ -88,6 +88,17 @@ class RunTime(unittest.TestCase):
             self.assertEqual(eval_run.report_checks(run, intent)["time"]["budget_minutes"], 80)
 
 
+class Depth(unittest.TestCase):
+    def test_the_counts_the_handoff_states(self):
+        text = "status: incomplete\n- verified: 4\ntried: 9\nsearches: 31\npages_read: 12\n"
+        self.assertEqual(
+            eval_run.depth(text), {"verified": 4, "tried": 9, "searches": 31, "pages_read": 12, "evidence_rows": None}
+        )
+
+    def test_a_handoff_without_them_has_none(self):
+        self.assertEqual(set(eval_run.depth("status: complete\n").values()), {None})
+
+
 class Rates(unittest.TestCase):
     def test_shares_of_the_calls(self):
         self.assertEqual(
