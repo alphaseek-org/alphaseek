@@ -32,7 +32,7 @@ Each run installs the `alphaseek-flame` Hermes plugin from [`tools/flame`](../..
 
 The model also gets `train`, `search`, `status` and `stop` from the [`sr1`](../../mcps/sr1/README.md) server (Hermes names them `mcp_sr1_*`) and `crawl` from the [`crawler`](../../mcps/crawler/README.md) server (`mcp_crawler_crawl`). They are under `mcp:` in `values.yaml`, and the chart deploys every enabled one: a Deployment (one replica), a ClusterIP Service `<release>-<server>`, a NetworkPolicy that admits only pods of the release's namespace, and a PVC for sr1. It also writes them into the Hermes config as `http://<release>-<server>.<namespace>.svc:<port>/mcp` with the bearer token, so enabling or disabling a server is one value. `mcp.<server>.toolTimeout` is how long Hermes waits for a call.
 
-Training and warm models live in the long-lived server, so a one-shot CronJob pod can start a job and exit.
+Training and loaded search models live in the long-lived server, so a one-shot CronJob pod can start a job and exit.
 
 ### sr1 settings
 
@@ -66,9 +66,9 @@ flame:
 
 ### Operations
 
-- One server owns the Flame application, the training runs and the warm search models, so there is one replica and the strategy is `Recreate`. A pod restart ends running jobs and unloads warm models; `terminationGracePeriodSeconds` lets the server close its Flame sessions first
+- One server owns the Flame application, the training runs and the search models, so there is one replica and the strategy is `Recreate`. A pod restart ends running jobs and unloads the search models; `terminationGracePeriodSeconds` lets the server close its Flame sessions first
 - The crawler has no state: no PVC, and it fetches pages on Flame executors, so put the egress restriction on the executors' network (block private ranges), since the fetcher's checks cannot close a DNS-rebinding race
-- Warm search models hold a GPU: a model is released after 15 minutes idle and at most two are warm
+- A search model's session stays open, and holds a GPU, until the server exits; at most two are loaded, and a third is refused, not swapped in
 - One training job runs at a time. `mcp.sr1.rl.trainers` (default 4) is the number of GPU trainers of that job, a gang; rollout executors are not configured: the job starts one and Flame autoscales them. Both are server-wide because the services are declared with the `@service` decorator, which fixes them at import
 
 ## Secret

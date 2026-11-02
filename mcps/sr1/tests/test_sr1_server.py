@@ -276,9 +276,9 @@ class DeepSearchTests(unittest.TestCase):
         self.cluster = FakeCluster()
         return deep.DeepSearch(lambda: self.cluster, load=lambda corpus: ["p1", "p2"], **kwargs)
 
-    def test_warm_model_is_reused_and_follows_checkpoints(self):
+    def test_a_loaded_model_is_reused_and_follows_checkpoints(self):
         async def scenario():
-            pool = self.pool(idle_seconds=60, limit=2)
+            pool = self.pool(limit=2)
             first = await pool.ask("a/model", CORPUS, "who", 4)
             second = await pool.ask("a/model", CORPUS, "why", 4, {"ref": {"shards": []}, "version": 7})
             return first, second, pool.status()
@@ -289,28 +289,30 @@ class DeepSearchTests(unittest.TestCase):
         self.assertEqual(self.cluster.rollouts[0].calls[1][:2], ({"shards": []}, 7))
         self.assertEqual((status[0]["model"], status[0]["passages"]), ("a/model", 2))
 
-    def test_eviction_at_the_limit_closes_the_oldest_session(self):
+    def test_at_the_limit_a_new_model_is_refused_and_no_session_is_closed(self):
         async def scenario():
             pool = self.pool(limit=1)
             await pool.ask("a/model", CORPUS, "q", 4)
-            await pool.ask("b/model", CORPUS, "q", 4)
+            with self.assertRaises(common.ToolError):
+                await pool.ask("b/model", CORPUS, "q", 4)
+            await pool.ask("a/model", CORPUS, "again", 4)
             return pool.status()
 
         status = asyncio.run(scenario())
-        self.assertEqual([w["model"] for w in status], ["b/model"])
-        self.assertTrue(self.cluster.rollouts[0].closed and not self.cluster.rollouts[1].closed)
+        self.assertEqual([w["model"] for w in status], ["a/model"])
+        self.assertEqual(len(self.cluster.rollouts), 1)
+        self.assertFalse(self.cluster.rollouts[0].closed)
 
-    def test_idle_models_are_released_and_shutdown_closes_the_rest(self):
+    def test_a_session_stays_open_until_shutdown(self):
         async def scenario():
-            pool = self.pool(idle_seconds=0.1)
+            pool = self.pool()
             await pool.ask("a/model", CORPUS, "q", 4)
-            await asyncio.sleep(0.6)
-            released = pool.status()
-            await pool.ask("a/model", CORPUS, "q", 4)
+            await asyncio.sleep(0.3)
+            before = pool.status()
             pool.close_all_sync()
-            return released
+            return before
 
-        self.assertEqual(asyncio.run(scenario()), [])
+        self.assertEqual(len(asyncio.run(scenario())), 1)
         self.assertTrue(all(r.closed for r in self.cluster.rollouts))
 
     def test_errors_become_tool_errors(self):
@@ -389,12 +391,12 @@ class WebSearchTests(unittest.TestCase):
             mock.patch.dict(os.environ, {"ALPHASEEK_HF_NAMESPACE": "acme", "ALPHASEEK_HF_MODEL": "a7k-sr1"}),
         ):
             out = asyncio.run(server.search("who?"))
-            warm = pool.status()
+            models = pool.status()
         self.assertEqual(
             (out["retriever"], out["sources"]), ("web:ddg", ["https://a.test/Paris_(city)", "https://b.test"])
         )
         self.assertEqual((out["model"], cluster.rollouts[0].web), ("acme/a7k-sr1", "ddg"))
-        self.assertEqual((warm[0]["retriever"], warm[0]["corpus"]), ("web:ddg", None))
+        self.assertEqual((models[0]["retriever"], models[0]["corpus"]), ("web:ddg", None))
 
 
 class PublishedModelTests(unittest.TestCase):
@@ -545,9 +547,9 @@ class ToolTests(unittest.TestCase):
         ):
             asyncio.run(server.search("q"))  # no model configured
 
-    def test_status_lists_jobs_and_warm_models(self):
+    def test_status_lists_jobs_and_search_models(self):
         with tempfile.TemporaryDirectory() as state, mock.patch.dict(os.environ, {"ALPHASEEK_STATE_DIR": state}):
-            self.assertEqual(server.status(), {"jobs": [], "warm_models": []})
+            self.assertEqual(server.status(), {"jobs": [], "search_models": []})
 
 
 class HttpTests(unittest.TestCase):

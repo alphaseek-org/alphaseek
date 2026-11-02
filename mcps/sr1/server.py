@@ -1,9 +1,9 @@
 """AlphaSeek sr1 MCP server: train, search, status (and stop) over Streamable HTTP.
 
-The server embeds flamepy.app and stays up, so it holds the Flame application itself: warm
-deep-search models and training runs are service instances (sessions) of that one application, closed
-individually when done. Clients call the tools asynchronously: `train` returns a job id at once,
-`status` reports progress, and `search` answers when its warm model is ready. Every request needs
+The server embeds flamepy.app and stays up, so it holds the Flame application itself: deep-search
+models and training runs are service instances (sessions) of that one application. A search model's session
+stays open until the server exits; a training run's closes when it is done. Clients call the tools asynchronously: `train` returns a job id at once,
+`status` reports progress, and `search` answers when its model is ready. Every request needs
 `Authorization: Bearer $ALPHASEEK_MCP_TOKEN`; /healthz is open.
 """
 
@@ -40,7 +40,7 @@ async def search(
     """Answer a hard factual question by deep search of the web.
 
     A Hugging Face model reasons, issues web searches (DuckDuckGo by default), reads the results, and
-    answers. It runs on a Flame GPU executor; the model stays warm between calls, so the first call for
+    answers. It runs on a Flame GPU executor; its session stays open between calls, so the first call for
     a model takes minutes and later ones seconds. The model is the one `train` publishes by default;
     pass `model` (a Hugging Face repo id) for another, or job_id (from train) to use that training
     run's latest weights. Returns answer (null when the model gave none), searches, turns, reasoning,
@@ -88,10 +88,10 @@ def train(
 
 def status(job_id: str | None = None) -> dict[str, Any]:
     """Report a training job: state (running, published, failed, stopped), latest metrics, and the
-    published repo. Without job_id, list the known jobs and the warm search models."""
+    published repo. Without job_id, list the known jobs and the loaded search models."""
     if job_id:
         return jobs.status(job_id)
-    return {**jobs.status(), "warm_models": deep.status()}
+    return {**jobs.status(), "search_models": deep.status()}
 
 
 def stop(job_id: str) -> dict[str, Any]:

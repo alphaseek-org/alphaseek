@@ -1,10 +1,10 @@
 # MCP servers
 
-The MCP servers of AlphaSeek, an investment research platform built on [Flame](https://xflops.io). They give the research agent (Hermes) access to Flame compute over [MCP](https://modelcontextprotocol.io) and Streamable HTTP. A server stays up, so it can hold what its tools need alive across calls and across Hermes pods: Flame applications, warm models, and background jobs. Each server is its own Deployment, installed by the [`helm/alphaseek`](../helm/alphaseek) chart together with the Hermes CronJobs that call them; the chart also points Hermes at them and generates their bearer token.
+The MCP servers of AlphaSeek, an investment research platform built on [Flame](https://xflops.io). They give the research agent (Hermes) access to Flame compute over [MCP](https://modelcontextprotocol.io) and Streamable HTTP. A server stays up, so it can hold what its tools need alive across calls and across Hermes pods: Flame applications, loaded models, and background jobs. Each server is its own Deployment, installed by the [`helm/alphaseek`](../helm/alphaseek) chart together with the Hermes CronJobs that call them; the chart also points Hermes at them and generates their bearer token.
 
 | Server | Tools | Purpose |
 |---|---|---|
-| [sr1](sr1/README.md) | `train`, `search`, `status`, `stop` | Search-R1 on Flame: train a model and publish it to Hugging Face, and answer questions with a warm Hugging Face model that searches the web (DuckDuckGo), both embedded with `flamepy.app` |
+| [sr1](sr1/README.md) | `train`, `search`, `status`, `stop` | Search-R1 on Flame: train a model and publish it to Hugging Face, and answer questions with a Hugging Face model it keeps loaded that searches the web (DuckDuckGo), both embedded with `flamepy.app` |
 | [crawler](crawler/README.md) | `crawl` | Fetches web pages in parallel on Flame executors and returns their content as markdown with an overview (title, description, headings), embedded with `flamepy.app` |
 
 Every server requires `Authorization: Bearer $ALPHASEEK_MCP_TOKEN` and serves `/healthz` without it. Hermes sees the tools prefixed with the server name, e.g. `mcp_sr1_search` or `mcp_crawler_crawl`. A server embeds what it needs (here `flamepy.app`) rather than launching subprocesses, so it holds its Flame application and sessions for as long as it runs.
