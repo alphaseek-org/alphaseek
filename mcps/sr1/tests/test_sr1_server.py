@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import calls  # noqa: E402
 import common  # noqa: E402
 
 common.use_src()
@@ -399,6 +400,62 @@ class WebSearchTests(unittest.TestCase):
         self.assertEqual((models[0]["retriever"], models[0]["corpus"]), ("web:ddg", None))
 
 
+class CallLogTests(StateDirCase):
+    def test_assess(self):
+        self.assertEqual(calls.assess({"searches": 2, "answer": "x"}), (True, None))
+        self.assertEqual(calls.assess({"searches": 0, "answer": None}), (False, "no_search"))
+        self.assertEqual(calls.assess({"searches": 0, "answer": "from memory"}), (False, "no_search"))
+        self.assertEqual(calls.assess({"searches": 1, "answer": None}), (False, "no_answer"))
+
+    def test_entries_are_bounded_and_secrets_are_redacted(self):
+        item = calls.entry(
+            "q" * 900, "a/m", 0.0, {"searches": 1, "answer": "a" * 900, "sources": [f"u{i}" for i in range(30)]}
+        )
+        self.assertEqual((len(item["question"]), len(item["answer"]), len(item["sources"])), (500, 400, 10))
+        failed = calls.entry("q", "a/m", 0.0, None, "boom hf_secretsecret")
+        self.assertEqual((failed["complete"], failed["reason"]), (False, "error"))
+        self.assertNotIn("hf_secretsecret", failed["error"])
+
+    def test_the_log_is_read_back_for_a_window_and_summarized(self):
+        from datetime import datetime, timedelta, timezone
+
+        old = {**calls.entry("old", "m", 0.0, {"searches": 1, "answer": "x"}), "at": "2020-01-01T00:00:00Z"}
+        calls.record(old)
+        calls.record(calls.entry("ok", "m", 0.0, {"searches": 1, "answer": "x"}))
+        calls.record(calls.entry("lazy", "m", 0.0, {"searches": 0, "answer": None}))
+        calls.record(calls.entry("cut", "m", 0.0, {"searches": 2, "answer": None}))
+        calls.log_path().open("a").write("not json\n")
+        recent = calls.read(24)
+        self.assertEqual([i["question"] for i in recent], ["ok", "lazy", "cut"])
+        self.assertEqual(
+            calls.summarize(recent),
+            {"calls": 3, "complete": 1, "no_search": 1, "no_answer": 1, "error": 0, "complete_rate": 0.333},
+        )
+        self.assertEqual(len(calls.read(24, now=datetime.now(timezone.utc) + timedelta(days=3))), 0)
+        self.assertEqual(
+            calls.summarize([]),
+            {"calls": 0, "complete": 0, "no_search": 0, "no_answer": 0, "error": 0, "complete_rate": None},
+        )
+
+    def test_a_log_that_cannot_be_written_does_not_fail_the_search(self):
+        with mock.patch.dict(os.environ, {"ALPHASEEK_STATE_DIR": "/proc/nope/x"}):
+            calls.record(calls.entry("q", "m", 0.0, None, "e"))  # no exception
+
+    def test_search_records_each_call_and_marks_it_complete_or_not(self):
+        class Lazy:
+            async def ask(self, *args):
+                return {"answer": None, "searches": 0, "turns": 1, "reasoning": "from memory", "sources": []}
+
+        with (
+            mock.patch.object(server, "deep", Lazy()),
+            mock.patch.dict(os.environ, {"ALPHASEEK_HF_NAMESPACE": "acme", "ALPHASEEK_HF_MODEL": "a7k-sr1"}),
+        ):
+            out = asyncio.run(server.search("what?"))
+            stats = server.search_stats(1)
+        self.assertEqual((out["complete"], out["reason"]), (False, "no_search"))
+        self.assertEqual((stats["calls"], stats["no_search"]), (1, 1))
+
+
 class PublishedModelTests(unittest.TestCase):
     def test_it_needs_both_the_namespace_and_the_name(self):
         for env, expected in (
@@ -566,7 +623,7 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(client.post("/mcp", json=body, headers=headers).status_code, 401)
             response = client.post("/mcp", json=body, headers={**headers, "Authorization": "Bearer tok"})
             names = sorted(tool["name"] for tool in response.json()["result"]["tools"])
-        self.assertEqual(names, ["search", "status", "stop", "train"])
+        self.assertEqual(names, ["search", "search_stats", "status", "stop", "train"])
 
 
 if __name__ == "__main__":

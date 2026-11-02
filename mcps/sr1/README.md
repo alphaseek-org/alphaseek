@@ -9,9 +9,14 @@ Based on [xflops/flame `examples/rl/search-r1`](https://github.com/xflops/flame/
 | `train` | Trains a new model by GRPO on Flame GPUs and publishes it to Hugging Face as a private repo `<namespace>/<name>`; returns a `job_id` at once |
 | `search` | Answers a question with a Hugging Face model that searches the web (DuckDuckGo). It uses the model `train` publishes by default (`<namespace>/<model>`); `model` picks another. Its session stays open between calls, so only the first call pays the load. With a `job_id` it uses that run's latest weights over the base model, so it follows the training |
 | `status` | One job's state (`running`, `published`, `failed`, `stopped`), latest metrics and repo; without `job_id`, the jobs and the loaded search models |
+| `search_stats` | How the search model has done over the last `hours` hours (default 24), from the call log: calls, complete, `no_search`, `no_answer`, `error`, and the complete rate |
 | `stop` | Cancels a running job at its next step |
 
 In `web` mode `search` also returns `sources`, the URLs the model read. Hermes sees the tools prefixed with the server name, e.g. `mcp_sr1_search`.
+
+## Search call log
+
+Every `search` call is appended to `<state dir>/sr1/search_calls.jsonl` (time, model, question, searches, turns, answer, sources, `complete`, `reason`, seconds). A call is `complete` when the model searched at least once and gave an answer; otherwise `reason` is `no_search` (it answered or gave up from memory), `no_answer` (it searched but never closed an `<answer>`) or `error`. The `search` result carries `complete` and `reason` too: an answer of a call that is not complete is not evidence. `scripts/eval_run.py` reads the statistics to decide whether the model needs training.
 
 ## Layout
 

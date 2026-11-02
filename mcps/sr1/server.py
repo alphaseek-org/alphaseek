@@ -13,8 +13,10 @@ import asyncio
 import atexit
 import hmac
 import os
+import time
 from typing import Any
 
+import calls
 import common
 import flame
 from common import REPO_ID, ToolError
@@ -44,7 +46,9 @@ async def search(
     a model takes minutes and later ones seconds. The model is the one `train` publishes by default;
     pass `model` (a Hugging Face repo id) for another, or job_id (from train) to use that training
     run's latest weights. Returns answer (null when the model gave none), searches, turns, reasoning,
-    model, retriever, and sources (the URLs read).
+    model, retriever, and sources (the URLs read), and complete (it searched and answered) with
+    reason when it did not (no_search, no_answer). An answer of a call that is not complete is not
+    evidence.
     """
     if not isinstance(question, str) or not question.strip():
         raise ToolError("question must be a non-empty string")
@@ -58,7 +62,21 @@ async def search(
         model = model or published_model()
     if not model or not REPO_ID.fullmatch(model):
         raise ToolError("model must be a Hugging Face repo id like owner/name (none configured)")
-    return await deep.ask(model, None, question, turns, checkpoint, web)
+    started = time.monotonic()
+    try:
+        result = await deep.ask(model, None, question, turns, checkpoint, web)
+    except ToolError as error:
+        calls.record(calls.entry(question, model, started, None, str(error)))
+        raise
+    complete, reason = calls.assess(result)
+    calls.record(calls.entry(question, model, started, result))
+    return {**result, "complete": complete, "reason": reason}
+
+
+def search_stats(hours: float = 24) -> dict[str, Any]:
+    """How the search model has been doing: of the `search` calls in the last `hours` hours, how many were complete
+    (searched at least once and answered), and how many stopped with no_search, no_answer or an error."""
+    return calls.summarize(calls.read(max(0.01, min(float(hours), 24 * 90))))
 
 
 def train(
@@ -99,7 +117,7 @@ def stop(job_id: str) -> dict[str, Any]:
     return jobs.stop(job_id)
 
 
-TOOLS = (train, search, status, stop)
+TOOLS = (train, search, search_stats, status, stop)
 
 
 def shutdown() -> None:
