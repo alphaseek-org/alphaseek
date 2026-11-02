@@ -95,6 +95,9 @@ jobs:
       - name: Test mcps/crawler
         working-directory: mcps/crawler
         run: python -m unittest discover -s tests -v
+      - name: Test mcps/stocks
+        working-directory: mcps/stocks
+        run: python -m unittest discover -s tests -v
 
   images:
     name: image ${{ matrix.image }}

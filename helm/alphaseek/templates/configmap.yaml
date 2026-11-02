@@ -48,7 +48,7 @@ data:
       max_turns: 90
       reasoning_effort: medium
     {{- $servers := list }}
-    {{- range $name := list "sr1" "crawler" }}{{ if (index $.Values.mcp $name).enabled }}{{ $servers = append $servers $name }}{{ end }}{{ end }}
+    {{- range $name := list "sr1" "crawler" "stocks" }}{{ if (index $.Values.mcp $name).enabled }}{{ $servers = append $servers $name }}{{ end }}{{ end }}
     {{- if $servers }}
     mcp_servers:
       {{- range $name := $servers }}
