@@ -1,8 +1,8 @@
 """The server's Flame application, embedded with flamepy.app.
 
 flamepy.app keeps one application per process. The server initializes it once and holds it until it
-exits, so every warm deep-search model and every training run is a service instance (a Flame session)
-of the same application, closed individually when it is done. Nothing is launched as a subprocess.
+exits, so every deep-search model and every training run is a service instance (a Flame session)
+of the same application. A search model's session is closed when the server exits, a training run's when it is done. Nothing is launched as a subprocess.
 
 The services are declared with the `@service` decorator in src/runtime.py, which the server initializes
 before importing the service modules; the executor counts are the server's ALPHASEEK_ROLLOUTS and
