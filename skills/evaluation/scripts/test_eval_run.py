@@ -15,10 +15,21 @@ import eval_run  # noqa: E402
 TABLE = "| 公司 | 输入 | 值 |\n|---|---|---|\n" + "".join(f"| c{i} | revenue | {i} |\n" for i in range(15))
 
 
-def make_run(root: Path, status="complete", table=TABLE, sections=eval_run.SECTIONS, day="2026-11-02") -> Path:
+LEDGER = (
+    "| ID | Value and unit | Source | Excerpt | Says |\n|---|---|---|---|---|\n"
+    "| A1 | 4.5% | https://stats.gov.cn/x | GDP grew 4.5% year on year in Q3 | Q3 growth |\n"
+    "| A2 | 1,200 | https://sec.gov/y | capex was 1,200 million | capex |\n"
+)
+
+
+def make_run(
+    root: Path, status="complete", table=TABLE, sections=eval_run.SECTIONS, day="2026-11-02", ledger=LEDGER
+) -> Path:
     run = root / day / "run-010000"
     run.mkdir(parents=True)
     body = "\n".join(f"{h}\n" + (table if h == "### 核验表" else "x\n") for h in sections)
+    if ledger is not None:
+        (run / "a_share_pick_evidence.md").write_text(ledger)
     for name in eval_run.REPORTS:
         (run / name).write_text(body if name == "a_share_pick.md" else "x")
         (run / name.replace(".md", "_handoff.md")).write_text(f"- status: {status}\n")
@@ -52,6 +63,43 @@ class Report(unittest.TestCase):
     def test_no_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIsNone(eval_run.newest_run(Path(tmp)))
+
+
+class Content(unittest.TestCase):
+    def test_a_ledger_with_excerpts_that_hold_the_values_passes(self):
+        content = eval_run.ledger_content(LEDGER)
+        self.assertEqual((content["public_rows"], content["with_excerpt"], content["with_says"]), (2, 2, 2))
+        self.assertEqual((content["numeric_rows"], content["value_in_excerpt"]), (2, 2))
+        self.assertEqual(eval_run.content_issues(content), [])
+
+    def test_a_row_without_an_excerpt_is_listed(self):
+        ledger = LEDGER + "| A3 | 7 | https://z.example/p | | a page |\n| A4 | 8 | https://z.example/q | - | a page |\n"
+        content = eval_run.ledger_content(ledger)
+        self.assertEqual(content["no_excerpt_ids"], ["A3", "A4"])
+        issues = eval_run.content_issues(content)
+        self.assertTrue(any("2 of 4 public rows have no excerpt (for example A3, A4)" in i for i in issues), issues)
+
+    def test_an_excerpt_that_lacks_the_value_is_listed(self):
+        ledger = LEDGER.replace("GDP grew 4.5% year on year in Q3", "GDP rose in the third quarter")
+        content = eval_run.ledger_content(ledger)
+        self.assertEqual(content["value_not_in_excerpt_ids"], ["A1"])
+        self.assertTrue(any("value is not in the excerpt" in i for i in eval_run.content_issues(content)))
+
+    def test_a_ledger_without_the_columns_cannot_be_checked(self):
+        ledger = "| ID | Value and unit | Source |\n|---|---|---|\n| A1 | 4.5% | https://stats.gov.cn/x |\n"
+        issues = eval_run.content_issues(eval_run.ledger_content(ledger))
+        self.assertTrue(any("no Excerpt and Says columns" in i for i in issues), issues)
+
+    def test_cache_rows_are_not_public_rows(self):
+        ledger = LEDGER + "| A3 | 500 | mcp__stocks__status | | cache |\n"
+        self.assertEqual(eval_run.ledger_content(ledger)["public_rows"], 2)
+
+    def test_the_run_checks_carry_the_content_and_flag_a_missing_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp), ledger=None)
+            result = eval_run.report_checks(run)
+        self.assertIn("missing a_share_pick_evidence.md", result["issues"])
+        self.assertIsNone(result["content"])
 
 
 class RunTime(unittest.TestCase):
@@ -90,9 +138,10 @@ class RunTime(unittest.TestCase):
 
 class Depth(unittest.TestCase):
     def test_the_counts_the_handoff_states(self):
-        text = "status: incomplete\n- verified: 4\ntried: 9\nsearches: 31\npages_read: 12\n"
+        text = "status: incomplete\n- verified: 4\ntried: 9\nsearches: 31\npages_read: 12\nchecked_rows: 7\n"
         self.assertEqual(
-            eval_run.depth(text), {"verified": 4, "tried": 9, "searches": 31, "pages_read": 12, "evidence_rows": None}
+            eval_run.depth(text),
+            {"verified": 4, "tried": 9, "searches": 31, "pages_read": 12, "evidence_rows": None, "checked_rows": 7},
         )
 
     def test_a_handoff_without_them_has_none(self):

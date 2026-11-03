@@ -38,7 +38,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 | Output | Where | Form and limit |
 |---|---|---|
 | Report | `reports/a7k/<report-date>/run-<UTC-time>/enterprise_analysis.md` | Simplified Chinese; template in `enterprise-analysis.md`; at most 8,000 code points excluding citations and evidence |
-| Evidence ledger | `enterprise_analysis_evidence.md` (same directory) | One row per fact, with source, tier and verification |
+| Evidence ledger | `enterprise_analysis_evidence.md` (same directory) | One row per fact, with source, tier, verification, and for a public page the excerpt and what it says |
 | Handoff | `enterprise_analysis_handoff.md` (same directory) | First line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths |
 
 ## Expectations

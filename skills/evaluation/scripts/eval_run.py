@@ -88,7 +88,7 @@ def run_time(report_text: str, budget: int | None) -> dict:
     }  # fmt: skip
 
 
-DEPTH_KEYS = ("verified", "tried", "searches", "pages_read", "evidence_rows")
+DEPTH_KEYS = ("verified", "tried", "searches", "pages_read", "evidence_rows", "checked_rows")
 
 
 def depth(handoff_text: str) -> dict:
@@ -98,6 +98,93 @@ def depth(handoff_text: str) -> dict:
         match = re.search(rf"^[-* ]*{key}:\s*(\d+)", handoff_text, re.MULTILINE)
         found[key] = int(match.group(1)) if match else None
     return found
+
+
+NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+EMPTY = {"", "-", "n/a", "na", "none", "无"}
+MIN_SHARE = 0.8  # of the public rows that must have an excerpt (and of the numeric ones that must contain their value)
+
+
+def ledger_rows(text: str) -> tuple[list[str], list[list[str]]]:
+    """The header cells and the data rows of the first markdown table of the ledger."""
+    lines = [line for line in text.splitlines() if line.startswith("|")]
+    if len(lines) < 3:
+        return [], []
+    cells = [[c.strip() for c in line.strip().strip("|").split("|")] for line in lines]
+    return [c.lower() for c in cells[0]], cells[2:]
+
+
+def column(header: list[str], *names: str) -> int | None:
+    for i, cell in enumerate(header):
+        if any(name in cell for name in names):
+            return i
+    return None
+
+
+def ledger_content(text: str) -> dict:
+    """Whether the public rows of the ledger carry the content of their page: an excerpt, what it says, and (for a numeric
+    value) the figure inside the excerpt. A row is public when a cell holds a URL. The figure test is textual: the
+    digits of the value, without commas, appear in the excerpt, so it can fail on a figure written another way."""
+    header, rows = ledger_rows(text)
+    excerpt_at, says_at = column(header, "excerpt"), column(header, "says")
+    value_at, id_at = column(header, "value"), column(header, "id")
+    public = [row for row in rows if any("http" in cell for cell in row)]
+
+    def cell(row: list[str], at: int | None) -> str:
+        return row[at] if at is not None and at < len(row) else ""
+
+    def has(row: list[str], at: int | None) -> bool:
+        return cell(row, at).lower() not in EMPTY
+
+    numeric = [row for row in public if NUMBER.search(cell(row, value_at))]
+    in_excerpt = [
+        row
+        for row in numeric
+        if any(
+            n.replace(",", "") in cell(row, excerpt_at).replace(",", "") for n in NUMBER.findall(cell(row, value_at))
+        )
+    ]
+    missing = [row for row in public if not has(row, excerpt_at)]
+    off = [row for row in numeric if row not in in_excerpt and has(row, excerpt_at)]
+    return {
+        "rows": len(rows),
+        "public_rows": len(public),
+        "with_excerpt": len(public) - len(missing),
+        "with_says": sum(has(row, says_at) for row in public),
+        "numeric_rows": len(numeric),
+        "value_in_excerpt": len(in_excerpt),
+        "no_excerpt_ids": [cell(row, id_at) or "?" for row in missing[:5]],
+        "value_not_in_excerpt_ids": [cell(row, id_at) or "?" for row in off[:5]],
+        "has_columns": excerpt_at is not None and says_at is not None,
+    }
+
+
+def content_issues(content: dict) -> list[str]:
+    """Findings of the content check of the ledger (the a-share intent's Content check)."""
+    if not content["rows"]:
+        return ["a_share_pick_evidence.md: no ledger rows"]
+    if not content["public_rows"]:
+        return ["a_share_pick_evidence.md: no row cites a public page (a URL)"]
+    issues = []
+    if not content["has_columns"]:
+        issues.append(
+            "a_share_pick_evidence.md: no Excerpt and Says columns, so no source can be checked for its content"
+        )
+    elif content["with_excerpt"] < MIN_SHARE * content["public_rows"]:
+        issues.append(
+            f"a_share_pick_evidence.md: {content['public_rows'] - content['with_excerpt']} of {content['public_rows']} "
+            f"public rows have no excerpt (for example {', '.join(content['no_excerpt_ids'])})"
+        )
+    if (
+        content["numeric_rows"]
+        and content["value_in_excerpt"] < MIN_SHARE * content["numeric_rows"]
+        and content["has_columns"]
+    ):
+        issues.append(
+            f"a_share_pick_evidence.md: the value is not in the excerpt for {content['numeric_rows'] - content['value_in_excerpt']} "
+            f"of {content['numeric_rows']} numeric rows (for example {', '.join(content['value_not_in_excerpt_ids'])})"
+        )
+    return issues
 
 
 def report_checks(run: Path, intent_file: Path | None = None) -> dict:
@@ -120,8 +207,16 @@ def report_checks(run: Path, intent_file: Path | None = None) -> dict:
     rows = table_rows(text, "### 核验表")
     if text and rows < 9:
         issues.append(f"a_share_pick.md: {rows} verification rows (at least 3 per finalist, 5 finalists = 15 expected)")
+    ledger = run / "a_share_pick_evidence.md"
+    if ledger.is_file():
+        content = ledger_content(ledger.read_text(encoding="utf-8"))
+        issues += content_issues(content)
+    else:
+        content = None
+        issues.append("missing a_share_pick_evidence.md")
     return {
         "run": str(run),
+        "content": content,
         "time": run_time(text, budget_minutes(intent_file)),
         "depth": depth(
             (run / "a_share_pick_handoff.md").read_text(encoding="utf-8")

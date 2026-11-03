@@ -42,7 +42,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 | Output | Where | Form and limit |
 |---|---|---|
 | Report | `reports/a7k/<report-date>/run-<UTC-time>/china_top_company.md` | Simplified Chinese unless asked otherwise; the template and the 12,000 code-point limit are in `company-ranking.md` |
-| Evidence ledger | `china_top_company_evidence.md` (same directory) | One row per fact, with source, tier and verification |
+| Evidence ledger | `china_top_company_evidence.md` (same directory) | One row per fact, with source, tier, verification, and for a public page the excerpt and what it says |
 | Handoff | `china_top_company_handoff.md` (same directory) | First line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths |
 
 ## Expectations

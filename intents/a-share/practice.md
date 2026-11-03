@@ -25,6 +25,10 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 
 - Sourcing and analysis come from the skills. If a tool is missing, continue without it and report the gap.
 
+## Ledger habit
+
+Read each page before you count it. When you open a page, write its ledger row at once: copy the passage that holds the figure, date or statement into `Excerpt` (at most 200 characters, verbatim) and put what the page says in `Says`, in your own words. If you cannot find the passage, the page is not evidence for that row: look again, open another source, or list a gap. Do not fill the counts of the intent from headlines, search snippets or pages you only skimmed. Write the rows into `a_share_pick_evidence.md` as you go, and keep the sub-reports' ledgers there too (cite their IDs), so the final ledger is the one place the content can be checked.
+
 ## Time plan
 
 About 80 minutes in all, as the intent's budget allows: 2 for step 0, 20 for step 1, 30 for step 2 (15 for the screen, 15 or more for verification), 15 for step 3, 10 for step 4 and 5 for step 5. A step ends when its output exists or its share is spent.
@@ -62,7 +66,7 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
   - 1.2 `usa-macro`: policy rate and its guidance, Treasury yields, the dollar, and growth, in the same form, and one sentence on what they mean for global AI spending and for A-shares.
   - 1.3 `industry-trend`: for the last 12 months, in the US and China, from papers, company news, deals and policy, one direction (`rising`, `flat`, `falling`, `unclear`) per AI layer (energy and power, hardware, software and platforms, models, applications), with the size of the change, the strongest evidence against, and the largest policy headwind (for example export controls).
   - 1.4 `usa-top-company`: for about five leading US AI companies spread across the layers, capex guidance, demand and backlog statements, and named supplier or customer dependence, from their latest filings. This is a read-through to Chinese suppliers, not a US ranking and not a US pick.
-  - 1.5 Packet gate. A packet is complete only when it meets its minimum in the intent's Research depth, with every fact opened from its source (`crawl`, or a sandbox call to the named API) and dated; for `usa-top-company` the latest filing is on SEC EDGAR. A packet that falls short after three attempts is `failed`: list it with the reason and what was tried. Do not start step 2 until each packet is complete or failed. If less than 12 minutes of the step have passed and a packet is short, keep working on it.
+  - 1.5 Packet gate. A packet is complete only when it meets its minimum in the intent's Research depth, with every fact opened from its source (`crawl`, or a sandbox call to the named API), dated, and passing the content check (the Ledger habit); for `usa-top-company` the latest filing is on SEC EDGAR. A packet that falls short after three attempts is `failed`: list it with the reason and what was tried. Do not start step 2 until each packet is complete or failed. If less than 12 minutes of the step have passed and a packet is short, keep working on it.
   - 1.6 Context verdict, as the intent's Decision rule defines it.
 - **Output:** the four skill reports with their evidence and handoffs, and the context verdict.
 - **Done when:** each packet is complete or `failed` with a reason, and the verdict is stated (or `could not be established`, with the reason).
@@ -117,10 +121,10 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
      - The universe is the `top_x` names from `mcp__stocks__universe`, or a stated, explained shortfall.
      - Every name in the final ranking passed all three stage-2 checks, and each finalist has at least three filing rows in the verification table with a recomputed difference.
      - Each finalist has a profile and the decision table has every component for every finalist.
-     - Every minimum under Research depth is met, or the shortfall is listed under `### 方法与数据缺口` with the reason.
+     - Every minimum under Research depth is met by items that pass the content check, or the shortfall is listed under `### 方法与数据缺口` with the reason.
      - The report's start, end and duration match the two `date -u` readings.
   2. Write `a_share_pick.md`, `a_share_pick_evidence.md` and `a_share_pick_handoff.md` to `/opt/data/reports/a7k/<date>/run-<time>/`, the report in the template of the intent.
-  3. Write the handoff as the intent's Outputs define it.
+  3. Write the handoff as the intent's Outputs define it, with `checked_rows` counted from the ledger: the rows that have an excerpt containing their figure or statement and a `Says`.
 - **Output:** the three files.
 - **Done when:** all three exist, the required headings are in the report, and the handoff's first line is the status.
 - **If it fails:** a file cannot be written: put its content in the reply and say so.

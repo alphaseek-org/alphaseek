@@ -40,7 +40,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 | Output | Where | Form and limit |
 |---|---|---|
 | Report | `reports/a7k/<report-date>/run-<UTC-time>/usa_top_company.md` | Simplified Chinese; template in `company-ranking.md`; at most 12,000 code points excluding citations and evidence |
-| Evidence ledger | `usa_top_company_evidence.md` (same directory) | One row per fact, with source, tier and verification |
+| Evidence ledger | `usa_top_company_evidence.md` (same directory) | One row per fact, with source, tier, verification, and for a public page the excerpt and what it says |
 | Handoff | `usa_top_company_handoff.md` (same directory) | First line `status: complete`, `status: incomplete` or `status: failed`; then vintage limits, up to five findings, conclusion and confidence, scenarios, implications, invalidators, gaps, evidence IDs, paths |
 
 ## Expectations

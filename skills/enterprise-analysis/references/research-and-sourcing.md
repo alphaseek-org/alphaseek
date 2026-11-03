@@ -82,8 +82,8 @@ Citations:
 
 ## Ledger
 
-| ID | Claim type | Claim/metric | Value and unit | Observation/effective period | Creation/publication time | Release time and timezone | Historical availability time and timezone | Retrieved at UTC | Provided at UTC | Public source URL or user document label | Historical-availability basis | Release/version locator or formula | Tier | Value status | As-of eligible | Supporting evidence IDs | Independent check | Verification |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ID | Claim type | Claim/metric | Value and unit | Observation/effective period | Creation/publication time | Release time and timezone | Historical availability time and timezone | Retrieved at UTC | Provided at UTC | Public source URL or user document label | Historical-availability basis | Release/version locator or formula | Tier | Value status | As-of eligible | Supporting evidence IDs | Independent check | Verification | Excerpt | Says |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 - Claim type: `fact`, `calculation`, or `judgment` (independent of source verification)
 - `Provided at UTC`: `N/A` for public evidence; never proves historical availability
@@ -93,6 +93,9 @@ Citations:
 - Historical-availability basis: timestamped release, archive, or contemporaneous metadata showing availability by `as_of` (effective/observation dates alone are invalid)
 - Release/version locator: official release ID, table/page, archived URL, document section, formula, or short excerpt; add a content hash when the host exposes one
 - Verification: `candidate`, `verified`, `conflict`, `unavailable`, `user-provided`, or `not-applicable`
+- Excerpt: for a public row, a verbatim passage of at most 200 characters from the page you opened that contains the value, date or statement the row records (PDF: from the page or section named). Write it when you open the page, not afterwards
+- Says: one sentence, in your own words, of what the page says, tied to the claim the row supports
+- A public row with no excerpt, or whose excerpt does not contain its value or statement, is not `verified`: it is a `candidate` or a gap. Only rows that pass count toward a minimum
 
 - [ ] Delegated analysts submit candidate public evidence only
 - [ ] Coordinator opens every public URL that supports a material claim or ranking, confirms the page supports the claim and date, and sets verification
