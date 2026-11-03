@@ -5,7 +5,7 @@ One chart for AlphaSeek, an investment research platform built on [Flame](https:
 | Path | Purpose |
 |---|---|
 | `values.yaml` | Images, Flame, the `mcp:` servers, and the `intents:` list with each intent's agent, model, resources and storage |
-| `templates/` | Per intent a Hermes config ConfigMap and a reports PVC; the a-share Argo CronWorkflow and the workflows' service account; per enabled MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
+| `templates/` | Per intent a Hermes config ConfigMap and a reports PVC; the a-share Argo CronWorkflow (and, when `workflows.a-share-cpu` is set, the same intent without GPU: no sr1, Hermes's own web tools, no eval or training) and the workflows' service account; per MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
 | [`images/Dockerfile.hermes`](../../images/Dockerfile.hermes), [`images/Dockerfile.mcps`](../../images/Dockerfile.mcps) | Image builds: Hermes plus skills, intents, tools, Python packages; and every MCP server |
 
 ## Images

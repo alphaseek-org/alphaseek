@@ -1,5 +1,4 @@
 {{- $s := .Values.mcp.crawler }}
-{{- if $s.enabled }}
 {{- $ctx := dict "root" $ "name" "crawler" }}
 {{- $fullname := printf "%s-crawler" .Release.Name }}
 apiVersion: v1
@@ -103,4 +102,3 @@ spec:
         - podSelector: {} # any pod of this namespace
       ports:
         - {port: mcp, protocol: TCP}
-{{- end }}

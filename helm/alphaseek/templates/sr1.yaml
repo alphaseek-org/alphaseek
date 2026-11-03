@@ -1,5 +1,4 @@
 {{- $s := .Values.mcp.sr1 }}
-{{- if $s.enabled }}
 {{- $ctx := dict "root" $ "name" "sr1" }}
 {{- $fullname := printf "%s-sr1" .Release.Name }}
 apiVersion: v1
@@ -144,5 +143,4 @@ spec:
     matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
   endpoints:
     - {port: mcp, path: /metrics, interval: {{ $s.metrics.serviceMonitor.interval | quote }}}
-{{- end }}
 {{- end }}

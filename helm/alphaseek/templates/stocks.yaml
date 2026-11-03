@@ -1,5 +1,4 @@
 {{- $s := .Values.mcp.stocks }}
-{{- if $s.enabled }}
 {{- $ctx := dict "root" $ "name" "stocks" }}
 {{- $fullname := printf "%s-stocks" .Release.Name }}
 apiVersion: v1
@@ -99,4 +98,3 @@ spec:
         - podSelector: {} # any pod of this namespace
       ports:
         - {port: mcp, protocol: TCP}
-{{- end }}
