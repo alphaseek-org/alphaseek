@@ -53,7 +53,7 @@ The run's `/opt/data/reports` is the local `./data`; Hermes runs as uid 10000, s
 
 What the Flame cluster needs for this (the workers, not the machine that runs Compose):
 - **Python and flamepy for the app's Python version.** The crawler runs on the workers as `uv run --python python3.12 … flamepy.app.runpy`, so each worker needs `flamepy` for Python 3.12 (`setup.sh --join` installs it for 3.11 to 3.14; pass `--python-version` only to narrow that). Without it an executor times out waiting for the service and the crawler's calls stay pending.
-- **A sandbox runtime.** The sandbox (`run_code`) is `flmbox`, which runs the sandbox image under gVisor: each worker needs `runsc` on its `PATH`, and the executor fails with `failed to run 'runsc'` without it.
+- **A sandbox runtime.** The sandbox (`run_code`) is `flmbox`, which runs the sandbox image under gVisor: each worker needs `runsc` on its `PATH` (Debian 13: `sudo apt install runsc`, then restart `flame-executor-manager`), and the executor fails with `failed to run 'runsc'` without it.
 - **A way to pull the sandbox image.** The worker pulls `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`). Where Docker Hub is blocked, point it at a mirror pinned by digest, so the mirror cannot change the content: `ALPHASEEK_SANDBOX_IMAGE=MIRROR/library/python@sha256:<digest of the official index>`.
 - **Reachable endpoints.** The Compose machine must reach the session manager and the object cache; set `NO_PROXY_EXTRA` in `.env` for hosts a proxy of the container engine would otherwise take.
 
