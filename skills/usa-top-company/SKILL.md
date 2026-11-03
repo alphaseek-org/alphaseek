@@ -28,7 +28,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tool: the Flame sandbox `run_code` tool with `script` `usa-top-company/scripts/sec_filings.py`, which reads SEC EDGAR (the crawler cannot: sec.gov refuses it). It needs the support email the chart passes as `ALPHASEEK_SUPPORT_EMAIL` (`support.email`); without it the script stops with a message.
+- Tool: the script `usa-top-company/scripts/sec_filings.py`, run in the Flame sandbox, which reads SEC EDGAR (the crawler cannot: sec.gov refuses it). It needs the support email the chart passes as `ALPHASEEK_SUPPORT_EMAIL` (`support.email`); without it the script stops with a message.
 - Tool: the page-reading tool for company pages.
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
@@ -64,7 +64,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 - **Input:** the companies, `as_of`, `market-data.md`.
 - **Do:**
-  1. List each company's latest filings: `run_code` with `script` `usa-top-company/scripts/sec_filings.py` and `args` `["filings", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD", "--forms", "10-K,10-Q,8-K", "--n", "3"]`.
+  1. List each company's latest filings: run the script `usa-top-company/scripts/sec_filings.py` in the sandbox with the arguments `["filings", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD", "--forms", "10-K,10-Q,8-K", "--n", "3"]`.
   2. Read capital expenditure and revenue as XBRL reports them: `args` `["facts", "NVDA", "MSFT", "--as-of", "YYYY-MM-DD"]`.
   3. Read the passages for capex, demand and dependence: `args` `["excerpt", "<filing URL>", "--terms", "capital expenditures,backlog,remaining performance obligations,suppliers", "--max", "8"]`.
   4. Record each result in the ledger with the filing URL, form and filing date.

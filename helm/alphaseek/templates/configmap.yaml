@@ -31,6 +31,7 @@ data:
     {{- else }}
     | Read a page | `web_extract` (Hermes's own) |
     {{- end }}
+    | Run a skill's script or code in the sandbox | `run_code` (one at a time, shared files); `run_codes` for independent runs in parallel |
     {{- if has "stocks" $use }}
     | A-share market data | the `mcp__stocks__*` tools |
     {{- else }}

@@ -224,6 +224,43 @@ class Tests(unittest.TestCase):
         self.assertEqual(out[0]["stdout"], "a")
         self.assertIn("no executor", out[2]["stderr"])
 
+    def test_run_codes_fans_a_skill_script_out_over_its_args(self):
+        with tempfile.TemporaryDirectory() as skills:
+            Path(skills, "pkg", "scripts").mkdir(parents=True)
+            Path(skills, "pkg", "scripts", "tool.py").write_text("print('hi')\n")
+            with mock.patch.dict(os.environ, {"ALPHASEEK_SKILLS_DIR": skills}):
+                out = json.loads(
+                    session.run_codes(
+                        {
+                            "scripts": [
+                                {"script": "pkg/scripts/tool.py", "args": ["A"]},
+                                {"script": "pkg/scripts/tool.py"},
+                            ]
+                        },
+                        open_session=FakeSession,
+                        state_of=no_such_session,
+                    )
+                )
+        self.assertEqual([r["exit_code"] for r in out], [0, 0])
+        self.assertIn("['A']", out[0]["stdout"])
+        self.assertIn("print('hi')", out[1]["stdout"])
+
+    def test_run_codes_takes_codes_or_scripts_not_both_and_not_neither(self):
+        with tempfile.TemporaryDirectory() as skills:
+            Path(skills, "pkg", "scripts").mkdir(parents=True)
+            Path(skills, "pkg", "scripts", "tool.py").write_text("x\n")
+            with mock.patch.dict(os.environ, {"ALPHASEEK_SKILLS_DIR": skills}):
+                for bad in (
+                    {},
+                    {"codes": ["a"], "scripts": [{"script": "pkg/scripts/tool.py"}]},
+                    {"scripts": []},
+                    {"scripts": [{"script": "../x.py"}]},
+                    {"scripts": [{"args": ["a"]}]},
+                    {"scripts": [{"script": "pkg/scripts/tool.py"}], "language": "shell"},
+                ):
+                    with self.assertRaises(common.ToolError, msg=bad):
+                        session.run_codes(bad, open_session=FakeSession, state_of=no_such_session)
+
     def test_run_code_runs_a_shipped_script_with_its_args(self):
         with tempfile.TemporaryDirectory() as skills:
             Path(skills, "pkg", "scripts").mkdir(parents=True)

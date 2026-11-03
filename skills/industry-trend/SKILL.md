@@ -28,7 +28,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tools: the Flame sandbox `run_code` tool with `script` `industry-trend/scripts/arxiv_hf.py`, and the page-reading tool for the company, deal and policy pages listed in `industry-trend.md` ("Where to read it").
+- Tools: the script `industry-trend/scripts/arxiv_hf.py`, run in the Flame sandbox, and the page-reading tool for the company, deal and policy pages listed in `industry-trend.md` ("Where to read it").
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
   - `references/industry-trend.md`: scope, where to read it, the four streams, concepts and practices, diagrams, synthesis, the report template
@@ -65,7 +65,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 - **Input:** `industry-trend.md`, Stream 1.
 - **Do:**
-  1. Run `run_code` with `script` `industry-trend/scripts/arxiv_hf.py` and `args` `["counts", "--cat", "cs.AI", "--as-of", "YYYY-MM-DD", "--months", "12"]`, one category per call (about a minute), for `cs.AI`, `cs.CL`, `cs.LG`, `cs.CV` and `cs.RO`.
+  1. Run the script `industry-trend/scripts/arxiv_hf.py` in the sandbox with the arguments `["counts", "--cat", "cs.AI", "--as-of", "YYYY-MM-DD", "--months", "12"]`, one category per run (about a minute), one after another because arXiv limits its request rate, for `cs.AI`, `cs.CL`, `cs.LG`, `cs.CV` and `cs.RO`.
   2. Run it with `args` `["papers", "--month", "YYYY-MM", "--n", "15"]` for the most upvoted papers of each month.
   3. Group sampled titles and abstracts into themes and count them per quarter, as Stream 1 says.
 - **Output:** monthly counts per category, the top papers per month, and the theme counts per quarter, in the ledger.

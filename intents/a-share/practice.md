@@ -11,7 +11,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 - Tools, each checked in step 0:
   - [mcp](../../tools/mcp.md): a search tool (one narrow factual question per call) and a page-reading tool. The deployment's tool list (`tools.md`, named in the prompt) says which tool each is, and the notes of `mcp.md` apply to the MCP ones.
   - [stocks](../../mcps/stocks/README.md): A-share market data and the stage-1 screen from the cluster's cache (`mcp__stocks__universe`, `screen`, `financials`, `quotes`, `status`). Never call the outside market-data sources directly, from the sandbox or anywhere else: one server is their only client, so that no run can get the cluster blocked.
-  - [flame](../../tools/flame.md): other data pulls and calculations in the Flame sandbox (`run_code`, `run_codes`), not the local terminal, which has no Python packages. Each call has a hard 420 s ceiling and the work continues after it, so keep each call short.
+  - [flame](../../tools/flame.md): other data pulls and calculations in the Flame sandbox, not the local terminal, which has no Python packages. Each call has a hard 420 s ceiling and the work continues after it, so keep each call short.
 - Skills (preloaded), each supplying one input and writing its own report, evidence and handoff under `/opt/data/reports/a7k/<date>/run-<time>/`:
 
   | Step | Skill | Report | Input it supplies |
@@ -58,7 +58,7 @@ About 80 minutes in all, as the intent's budget allows: 2 for step 0, 20 for ste
 
 ### Step 1: Gather context (20 minutes)
 
-Step 1 is not optional, and a quote from a company report is not a substitute for a skill: the packets feed the decision. Run the four skills in this order, each on its scope, and stop each when its packet is complete. Each skill's SKILL.md names its pages and its script (`usa-macro/scripts/fred_series.py`, `usa-top-company/scripts/sec_filings.py`, `industry-trend/scripts/arxiv_hf.py`, run with `run_code` as its `script`) and the official pages to open with `crawl`; use those. Deep search answers one narrow factual question; a broad question to it returns invented figures and links, and an answer without sources is not evidence.
+Step 1 is not optional, and a quote from a company report is not a substitute for a skill: the packets feed the decision. Run the four skills in this order, each on its scope, and stop each when its packet is complete. Each skill's SKILL.md names its pages and its script (`usa-macro/scripts/fred_series.py`, `usa-top-company/scripts/sec_filings.py`, `industry-trend/scripts/arxiv_hf.py`, run in the Flame sandbox) and the official pages to open with `crawl`; use those. Deep search answers one narrow factual question; a broad question to it returns invented figures and links, and an answer without sources is not evidence.
 
 - **Input:** the cutoff, the skills.
 - **Do:**
