@@ -1,8 +1,8 @@
 """AlphaSeek stocks MCP server: a cache of A-share market data in the cluster, over Streamable HTTP.
 
-One server fetches from the outside sources, one request at a time and spaced, and stores what it reads in SQLite on its
-volume. The research runs read from this cache and never call the sources themselves, so they cannot get the cluster
-blocked, and every read is `as_of` a date: only what was known then. Every request needs
+One server downloads the market with AKShare, once a day, and stores it in SQLite on its volume (with the raw downloads as
+CSV next to it). The research runs read from this cache and never call the source themselves, so they cannot get the
+cluster blocked, and every read is `as_of` a date: only what was known then. Every request needs
 `Authorization: Bearer $ALPHASEEK_MCP_TOKEN`; /healthz is open.
 """
 
@@ -21,7 +21,7 @@ import common
 from common import ToolError
 import screen as screen_module
 from service import Service
-from sources import Fetcher
+from akshare_source import AkSource
 from store import Store
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -35,7 +35,10 @@ def get_service() -> Service:
     global service
     if service is None:
         store = Store(common.state_dir() / "stocks" / "stocks.db")
-        service = Service(store, Fetcher(min_interval=common.env_float("ALPHASEEK_STOCKS_MIN_INTERVAL", 1.0)))
+        source = AkSource(
+            common.state_dir() / "stocks" / "raw", min_interval=common.env_float("ALPHASEEK_STOCKS_MIN_INTERVAL", 1.0)
+        )
+        service = Service(store, source)
     return service
 
 
@@ -62,8 +65,8 @@ async def universe(top_x: int = 100, as_of: str | None = None, industries: list[
 
     Returns quote_date (the latest trading day with quotes on or before as_of), final (false when that day's session was
     still open when the quotes were read), and rows: code, name, market, industry, industry_sw, listed, close, pe, pb,
-    mktcap (CNY), amount (CNY traded), turnover (percent). `industries` keeps names whose CSRC or SW industry contains
-    any of the given words (for example "计算机、通信和其他电子设备制造业"). Reads only the cache; use `refresh` to update it.
+    mktcap (CNY), amount (CNY traded), turnover (percent). `industries` keeps names whose industry (Shenwan level 2, for
+    example 半导体 or 通信设备) contains any of the given words. Reads only the cache; use `refresh` to update it.
     """
     if isinstance(top_x, bool) or not isinstance(top_x, int) or not 1 <= top_x <= 1000:
         raise ToolError("top_x must be an integer from 1 to 1000")
@@ -119,18 +122,23 @@ async def status() -> dict[str, Any]:
     return await asyncio.to_thread(get_service().status)
 
 
-async def refresh(top_n: int = 500, financial_names: int = 300, history_days: int = 0) -> dict[str, Any]:
-    """Start a refresh of the cache in the background and return at once; follow it with `status`. It lists the `top_n`
-    largest A-shares, fetches the industry and the latest financial periods of the top `financial_names`, and with
-    `history_days` also backfills that many daily closes. Only one refresh runs at a time."""
-    for name, value, high in (
-        ("top_n", top_n, 1500),
-        ("financial_names", financial_names, 600),
-        ("history_days", history_days, 400),
+async def refresh(top_n: int = 500, months: int = 12, history_names: int = 300, force: bool = False) -> dict[str, Any]:
+    """Start a refresh of the cache in the background and return at once; follow it with `status`. It downloads every
+    A-share's price, PE, PB and market cap for the latest trading day, the reporting periods of the last `months` months
+    for every company (with industry and announcement date), and, for the `history_names` largest of the `top_n` names
+    that lack them, `months` months of daily close, PE, PB and market cap; older rows are removed. Once the day's final
+    quotes are stored a refresh is skipped (the market is fetched once a day) unless `force` is true. Only one refresh
+    runs at a time."""
+    for name, value, low, high in (
+        ("top_n", top_n, 0, 1500),
+        ("months", months, 1, 24),
+        ("history_names", history_names, 0, 600),
     ):
-        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= high:
-            raise ToolError(f"{name} must be an integer from 0 to {high}")
-    return await asyncio.to_thread(get_service().start, top_n, min(financial_names, top_n), history_days)
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ToolError(f"{name} must be an integer from {low} to {high}")
+    if not isinstance(force, bool):
+        raise ToolError("force must be true or false")
+    return await asyncio.to_thread(get_service().start, top_n, months, history_names, force)
 
 
 TOOLS = (universe, quotes, financials, screen, status, refresh)
@@ -146,7 +154,7 @@ def start_daily_refresh(at: str, run=None, clock=common.now_china, sleep=time.sl
         today = now.strftime("%Y-%m-%d")
         if now.weekday() < 5 and (now.hour, now.minute) >= (hour, minute) and last[0] != today:
             last[0] = today
-            (run or (lambda: get_service().start(history_days=5)))()
+            (run or (lambda: get_service().start()))()
 
     def loop() -> None:
         while True:

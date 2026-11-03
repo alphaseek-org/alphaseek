@@ -28,7 +28,7 @@ x-flame: &flame
   FLAME_CACHE_ENDPOINT: "${FLAME_CACHE_ENDPOINT:?set it in .env (the Flame object cache)}"
 
 services:
-  stocks: # a cache of A-share market data; the only fetcher of the outside sources
+  stocks: # a cache of A-share market data, downloaded once a day with AKShare; the only fetcher of the outside sources
     <<: *mcp
     command: ["python", "/app/stocks/server.py"]
     environment:
@@ -36,7 +36,7 @@ services:
       ALPHASEEK_STOCKS_MIN_INTERVAL: "1"
       ALPHASEEK_STOCKS_REFRESH_AT: "16:20" # every weekday after this time (Asia/Shanghai); empty: only on request
     volumes:
-      - stocks:/data
+      - ./work:/data # the cache: ./work/stocks/stocks.db, and the day's downloads as CSV in ./work/stocks/raw/<date>/
 
   crawler: # reads pages on the Flame cluster's executors
     <<: *mcp
@@ -78,5 +78,4 @@ services:
         ALPHASEEK_CONFIG=/tmp/hermes/config.yaml exec /opt/alphaseek/bin/run-intent a-share
 
 volumes:
-  stocks:
   data:

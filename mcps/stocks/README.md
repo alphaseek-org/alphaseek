@@ -1,6 +1,6 @@
 # stocks
 
-MCP server that keeps a cache of A-share market data in the cluster, over Streamable HTTP. It is the only thing that fetches from the outside sources: one request at a time, spaced, and stopped at once if a source refuses it. The research runs read from the cache with `universe`, `quotes` and `financials`, so they never call the sources and cannot get the cluster blocked (`baostock` blocked our address after thousands of calls per run). Every read is as of a date: only what was known then.
+MCP server that keeps a cache of A-share market data in the cluster, over Streamable HTTP. It is the only thing that downloads from the outside source, [AKShare](https://akshare.akfamily.xyz): the whole market once a day, spaced, and stopped at once if the source refuses it. The research runs read from the cache with `universe`, `quotes` and `financials`, so they never call the sources and cannot get the cluster blocked (`baostock` blocked our address after thousands of calls per run). Every read is as of a date: only what was known then.
 
 | Tool | Does |
 |---|---|
@@ -9,13 +9,13 @@ MCP server that keeps a cache of A-share market data in the cluster, over Stream
 | `quotes` | The latest cached quote of each code on or before `as_of` |
 | `financials` | For each code, its latest reporting periods announced on or before `as_of`: revenue, net profit, ROE, margins, growth, liability ratio, with the announcement date |
 | `status` | What the cache holds and how fresh it is, recent refreshes, the running refresh, and whether fetching is stopped after a refusal |
-| `refresh` | Start a refresh in the background: list the top names, fetch industry and financials of the largest, optionally backfill daily closes |
+| `refresh` | Start a refresh in the background: every A-share's price, PE, PB and market cap for the latest trading day, the reporting periods of the last `months` months (12 by default) of every company (with industry and announcement date), and `months` months of valuation history for the largest names that lack it; older rows are removed. Skipped once the day's final quotes are stored, unless `force` |
 
 ## Sources and storage
 
-- Sina's market list (all A-shares with price, PE, PB, market cap, traded value), Tencent (the market clock and daily candles) and Eastmoney's company-data API (profile with industry, and the main financial indicators with `NOTICE_DATE`). No account is needed. Eastmoney's quote API (`push2`) refuses the cluster and is not used.
-- SQLite on the volume (`/data/stocks/stocks.db`): `securities`, `quotes`, `financials` and a small refresh log. A refresh merges into stored rows, so a backfilled candle never wipes PE or market cap.
-- With `ALPHASEEK_STOCKS_REFRESH_AT` (chart `mcp.stocks.refreshAt`, default 16:20 Shanghai) the server refreshes once each weekday after that time.
+- AKShare, which reads Eastmoney and Sina pages. A refresh makes few, large calls: the spot table of every A-share (`stock_zh_a_spot_em`: price, dynamic PE, PB, market cap, traded value, turnover), the results table and the balance sheet of each reporting period of the last 12 months for every company at once (`stock_yjbb_em`, `stock_zcfz_em`: revenue, net profit, ROE, gross margin, liability ratio, industry, announcement date), the trading calendar, and one valuation history per name that lacks the recent days (`stock_value_em`: close, PE (TTM), PB, market cap). Industry is Shenwan level 2 (半导体, 通信设备, 银行Ⅱ).
+- SQLite on the volume (`/data/stocks/stocks.db`): `securities`, `quotes`, `financials`, the history marks and a small refresh log. Each download is also written as CSV under `/data/stocks/raw/<date>/` (`spot.csv`, `results.csv`, `balance.csv` per period, `value/<code>.csv`), so the cache can be rebuilt without the network and a person can read what came in. A refresh merges into stored rows, and keeps only the last 12 months: older quotes, financial periods and dated downloads are removed at the end of each refresh. In Compose the volume is the local `./work`.
+- With `ALPHASEEK_STOCKS_REFRESH_AT` (chart `mcp.stocks.refreshAt`, default 16:20 Shanghai) the server refreshes once each weekday after that time. A refresh is skipped when a successful one already stored the final quotes of the latest trading day, so the market is downloaded once a day (`refresh` with `force` overrides). The first refresh also downloads the valuation history of the largest names (about four seconds each); later days need no per-name download, since each daily snapshot adds its own row.
 
 ## The screen
 
@@ -23,10 +23,10 @@ Quality is ROE, net margin, gross margin and the liability ratio (lower is bette
 
 ## Limits to know
 
-- Sina and Tencent give current quotes. The cache builds up one snapshot per day (the daily refresh), so `universe` for a past `as_of` works for days that were refreshed; for an earlier day it returns the nearest earlier snapshot and says so in `quote_date`. Check `quote_date` against the date you asked for.
-- A source error on one item (a code Tencent cannot answer for, a batch Eastmoney fails) does not end the refresh: the item is recorded under `failed` in that step, the job finishes `done` with `partial` naming the steps, and the log marks it not ok. Only a refusal ends a refresh.
-- A refresh stopped by a refusal keeps what it stored; `status` shows `blocked_for_seconds`. A refusal is a 403, 418, 429 or 456 status, or a body that says blacklisted or too frequent, and it stops all fetching for 30 minutes.
-- Scraped data is for internal use. The server is reachable only from pods of its namespace.
+- The spot table is the day's own snapshot (final after the close); a past day comes from the valuation history, which has close, PE (TTM), PB and market cap but no traded value or turnover. PE is the dynamic PE on a snapshot day and the TTM PE on a past day, so compare names within a day, not a name across the two kinds.
+- A source error on one item (a name the history call cannot answer for, a period whose table fails) does not end the refresh: the item is recorded under `failed` in that step, the job finishes `done` with `partial` naming the steps, and the log marks it not ok.
+- A refresh stopped by a refusal keeps what it stored; `status` shows `blocked_for_seconds`. A refusal is an error that names a 403, 418, 429 or 456 status or says blacklisted, forbidden, too frequent or rate limited, and it stops all fetching for 30 minutes.
+- AKShare's data is scraped from public pages and is for internal use. The server is reachable only from pods of its namespace.
 
 ## Settings
 
@@ -34,7 +34,7 @@ Quality is ROE, net margin, gross margin and the liability ratio (lower is bette
 |---|---|
 | `ALPHASEEK_MCP_TOKEN` | Bearer token (required); `/healthz` is open |
 | `ALPHASEEK_STATE_DIR` | Volume root (default `/data`) |
-| `ALPHASEEK_STOCKS_MIN_INTERVAL` | Seconds between two requests to the outside sources (default 1) |
+| `ALPHASEEK_STOCKS_MIN_INTERVAL` | Seconds between two AKShare calls (default 1) |
 | `ALPHASEEK_STOCKS_REFRESH_AT` | `HH:MM` Shanghai time of the weekday refresh; empty for none |
 
 ## Tests

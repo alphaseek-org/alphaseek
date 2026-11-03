@@ -49,7 +49,7 @@ docker compose up -d        # the crawler and the stocks server
 docker compose run --rm run # one a-share run; the reports are in ./data/a7k/<date>/run-<time>/
 ```
 
-The run's `/opt/data/reports` is the local `./data`; Hermes runs as uid 10000, so where the engine does not map file owners (Podman on a Mac may not), run `chmod 777 data` once. With Podman: `podman compose --profile run run --rm run`.
+The stocks cache is the local `./work` (`./work/stocks/stocks.db` and the raw downloads as CSV), filled once a day by AKShare; the run's `/opt/data/reports` is the local `./data`; Hermes runs as uid 10000, so where the engine does not map file owners (Podman on a Mac may not), run `chmod 777 data` once. With Podman: `podman compose --profile run run --rm run`.
 
 What the Flame cluster needs for this (the workers, not the machine that runs Compose):
 - **Python and flamepy for the app's Python version.** The crawler runs on the workers as `uv run --python python3.12 … flamepy.app.runpy`, so each worker needs `flamepy` for Python 3.12 (`setup.sh --join` installs it for 3.11 to 3.14; pass `--python-version` only to narrow that). Without it an executor times out waiting for the service and the crawler's calls stay pending.
