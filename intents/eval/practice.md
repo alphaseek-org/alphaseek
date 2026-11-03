@@ -4,7 +4,7 @@ skills: [evaluation]
 
 # Practice: eval
 
-A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when it meets every expectation of the intent, and say what you did differently in the evaluation. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when it meets every expectation of the intent; the evaluation states the method a reader needs to judge it, not how the run was carried out. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ## Preconditions
 

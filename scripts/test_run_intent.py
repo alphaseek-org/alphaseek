@@ -70,6 +70,14 @@ class RunIntentTests(Harness):
         self.assertIn("the skills (a7k)", prompt)
         self.assertIn("intents/demo/intent.md", prompt)
         self.assertIn("intents/demo/practice.md", prompt)
+        for rule in (
+            "published research report",
+            "do not recommend buying, selling or holding",
+            "never as a bare URL",
+            "Asia/Shanghai",
+        ):
+            self.assertIn(rule, prompt)
+        self.assertNotIn("say in the report what you did differently", prompt)
         reports = list((self.tmp / "home" / "reports" / "demo").glob("*/report-*.md"))
         self.assertEqual([r.read_text() for r in reports], ["report\n"])
 
