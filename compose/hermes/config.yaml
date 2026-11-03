@@ -25,11 +25,11 @@ platform_toolsets:
     - flame
     - web
     - delegation
-# Sub-agents (delegate_task). A one-shot run, which is how the runner calls Hermes, may start only
-# delegation.oneshot_max_children of them in all (default 2), so it is set with the number at once.
+# Sub-agents (delegate_task): how many run at once is the limit. A one-shot run, which is how the runner calls
+# Hermes, is also charged for every sub-agent it ever starts (default 2 in all), so that total is lifted (0).
 delegation:
-  max_concurrent_children: 6
-  oneshot_max_children: 6
+  max_concurrent_children: 4
+  oneshot_max_children: 0
 agent:
   max_turns: 90
   reasoning_effort: medium

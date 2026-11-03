@@ -32,7 +32,7 @@ data:
     | Read a page | `web_extract` (Hermes's own) |
     {{- end }}
     {{- if $intent.subAgents }}
-    | Hand independent work to sub-agents | `delegate_task`: one task per piece, each self-contained; up to {{ $intent.subAgents }} in a run |
+    | Hand independent work to sub-agents | `delegate_task`: one task per piece, each self-contained; up to {{ $intent.subAgents }} at a time |
     {{- end }}
     | Run a skill's script or code in the sandbox | `run_code` (one at a time, shared files); `run_codes` for independent runs in parallel |
     {{- if has "stocks" $use }}
@@ -82,11 +82,11 @@ data:
         - delegation
         {{- end }}
     {{- if $intent.subAgents }}
-    # Sub-agents (delegate_task). A one-shot run, which is how the runner calls Hermes, may start only
-    # delegation.oneshot_max_children of them in all (default 2), so it is set with the number at once.
+    # Sub-agents (delegate_task): how many run at once is the limit. A one-shot run, which is how the runner calls
+    # Hermes, is also charged for every sub-agent it ever starts (default 2 in all), so that total is lifted (0).
     delegation:
       max_concurrent_children: {{ $intent.subAgents }}
-      oneshot_max_children: {{ $intent.subAgents }}
+      oneshot_max_children: 0
     {{- end }}
     agent:
       max_turns: 90
