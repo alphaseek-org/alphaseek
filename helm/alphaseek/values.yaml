@@ -145,7 +145,7 @@ intents:
     agent: hermes # the agent that runs the intent; only hermes for now
     models: [default] # keys of `models`: the first is the primary, the others are fallbacks tried in order
     mcp: [sr1, crawler, stocks] # the servers Hermes uses; without sr1 it gets its own web tools (web_search, web_extract) instead
-    subAgents: 6 # sub-agents the agent may start in one run (Hermes `delegate_task`; three skills and a few retries); 0 or unset: none
+    subAgents: 4 # sub-agents that may run at once (Hermes `delegate_task`; no limit on how many a run starts in all); 0 or unset: none
     resources: # ephemeral-storage: a pod with no request is the first evicted when the node runs low on disk
       requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 1Gi}
       limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 4Gi}
