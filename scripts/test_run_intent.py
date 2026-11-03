@@ -145,7 +145,9 @@ class RepositoryTests(unittest.TestCase):
         return []
 
     def test_every_intent_has_a_practice_and_names_no_tool_or_skill(self):
-        names = re.compile(r"mcp__|\bcrawl\b|web_search|web_extract|run_codes?\b|`(?:china|usa)-[a-z-]+`|industry-trend|enterprise-analysis|eval_run\.py")
+        names = re.compile(
+            r"mcp__|\bcrawl\b|web_search|web_extract|run_codes?\b|`(?:china|usa)-[a-z-]+`|industry-trend|enterprise-analysis|eval_run\.py"
+        )
         for folder in sorted(p for p in (REPO / "intents").iterdir() if p.is_dir() and not p.name.startswith("_")):
             self.assertTrue((folder / "practice.md").is_file(), f"{folder} has no practice.md")
             intent = (folder / "intent.md").read_text()
