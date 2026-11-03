@@ -64,16 +64,15 @@ def harvest(args, chat=None, fetch=None) -> Path:
     if run is None:
         raise SystemExit("no run with an a_share_pick.md under " + args.reports)
     date = run.parent.name
-    folder = Path(args.out) / date
+    run_id = f"{date}-{run.name.removeprefix('run-')}"
+    folder = Path(args.out) / run_id  # one folder per run: a second run on the same day is a new benchmark
     if (folder / "tasks.jsonl").is_file() and not args.force:
-        print(f"tasks of {date} exist, reused: {folder / 'tasks.jsonl'}")
+        print(f"tasks of {run_id} exist, reused: {folder / 'tasks.jsonl'}")
         return folder
     settings = bench_net.llm_settings(config_text(args))
     chat = chat or (lambda system, user: bench_net.chat(settings, system, user))
     fetch = fetch or fetcher().get
-    tasks, counts = bench_harvest.harvest(
-        run, f"{date}-{run.name.removeprefix('run-')}", chat, fetch, date, folder / "sources"
-    )
+    tasks, counts = bench_harvest.harvest(run, run_id, chat, fetch, date, folder / "sources")
     tasks = bench_harvest.distinct(tasks)
     gold = [t for t in tasks if t["kind"] == "gold"]
     gap = [t for t in tasks if t["kind"] == "gap"]
