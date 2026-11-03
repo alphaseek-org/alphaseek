@@ -1,0 +1,46 @@
+model:
+  default: "${ALPHASEEK_LLM_MODEL}"
+  provider: custom
+  base_url: "${ALPHASEEK_LLM_BASE_URL}"
+  key_env: ALPHASEEK_LLM_API_KEY
+  api_mode: chat_completions
+# the first model is the primary; the others are tried in order when it fails (rate limit, overload, connection)
+fallback_providers: []
+skills:
+  external_dirs:
+    - /opt/alphaseek/skills
+plugins:
+  enabled:
+    - alphaseek-flame
+# Hermes reads the toolsets of a run from platform_toolsets (a top-level `toolsets` key is ignored).
+# No browser or code_execution: the agent searches with deep search (mcp__sr1__search), reads pages
+# with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on. Without sr1 among
+# the servers there is no deep search, so Hermes's own web tools (web_search, web_extract) come back.
+platform_toolsets:
+  cli:
+    - terminal
+    - file
+    - skills
+    - todo
+    - flame
+    - web
+agent:
+  max_turns: 90
+  reasoning_effort: medium
+mcp_servers:
+  crawler:
+    url: "http://crawler:8080/mcp"
+    headers:
+      Authorization: "Bearer ${ALPHASEEK_MCP_TOKEN}"
+    connect_timeout: 60
+    tool_timeout: 300
+  stocks:
+    url: "http://stocks:8080/mcp"
+    headers:
+      Authorization: "Bearer ${ALPHASEEK_MCP_TOKEN}"
+    connect_timeout: 60
+    tool_timeout: 60
+terminal:
+  backend: local
+  cwd: /opt/data
+  timeout: 180

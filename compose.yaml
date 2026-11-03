@@ -1,0 +1,76 @@
+# AlphaSeek on one machine: the crawler and the stocks server, and the a-share-cpu run (the Hermes agent without sr1, on
+# its own web tools), connected to an existing Flame cluster. There is no sr1 and no GPU: search is Hermes's `web_search`.
+#
+#   cp .env.example .env     # the Flame cluster, the LLM and the token
+#   docker compose up -d     # the crawler and the stocks server
+#   docker compose run --rm run                  # one a-share run; the reports go to the `data` volume
+#
+# `compose/hermes/` holds the chart's a-share-cpu Hermes config; `compose/render.sh` regenerates it from the chart.
+# The images are the chart's: docker.io/xflops/a7k-mcps and a7k-hermes (IMAGE_TAG, default latest).
+name: a7k
+
+x-mcp: &mcp
+  image: docker.io/xflops/a7k-mcps:${IMAGE_TAG:-latest}
+  platform: linux/amd64 # the images are amd64 only; an arm64 host (a Mac) emulates
+  restart: unless-stopped
+  environment: &mcp-env
+    ALPHASEEK_MCP_TOKEN: ${ALPHASEEK_MCP_TOKEN:?set it in .env}
+    ALPHASEEK_MCP_PORT: "8080"
+
+x-flame: &flame
+  FLAME_ENDPOINT: "${FLAME_ENDPOINT:?set it in .env (the Flame session manager)}"
+  FLAME_CACHE_ENDPOINT: "${FLAME_CACHE_ENDPOINT:?set it in .env (the Flame object cache)}"
+
+services:
+  stocks: # a cache of A-share market data; the only fetcher of the outside sources
+    <<: *mcp
+    command: ["python", "/app/stocks/server.py"]
+    environment:
+      <<: *mcp-env
+      ALPHASEEK_STOCKS_MIN_INTERVAL: "1"
+      ALPHASEEK_STOCKS_REFRESH_AT: "16:20" # every weekday after this time (Asia/Shanghai); empty: only on request
+    volumes:
+      - stocks:/data
+
+  crawler: # reads pages on the Flame cluster's executors
+    <<: *mcp
+    command: ["python", "/app/crawler/server.py"]
+    environment:
+      <<: [*mcp-env, *flame]
+      ALPHASEEK_CRAWL_MAX_URLS: "20"
+      ALPHASEEK_CRAWL_MAX_INFLIGHT: "32"
+      ALPHASEEK_CRAWL_TIMEOUT: "120"
+      ALPHASEEK_CRAWLER_WARMUP: "1"
+      ALPHASEEK_CRAWLER_RESREQ: "cpu=1,mem=1g"
+
+  run: # one run of the a-share intent, on the a-share-cpu config; `docker compose run --rm run`
+    image: docker.io/xflops/a7k-hermes:${IMAGE_TAG:-latest}
+    platform: linux/amd64
+    profiles: ["run"]
+    depends_on: [crawler, stocks]
+    environment:
+      <<: *flame
+      ALPHASEEK_LLM_API_KEY: ${ALPHASEEK_LLM_API_KEY:?set it in .env}
+      ALPHASEEK_LLM_MODEL: ${ALPHASEEK_LLM_MODEL:?set it in .env}
+      ALPHASEEK_LLM_BASE_URL: ${ALPHASEEK_LLM_BASE_URL:?set it in .env}
+      ALPHASEEK_MCP_TOKEN: ${ALPHASEEK_MCP_TOKEN:?set it in .env}
+      ALPHASEEK_FLAME_ID: a7k-compose
+      ALPHASEEK_SANDBOX_IMAGE: python:3.12-slim
+      ALPHASEEK_SUPPORT_EMAIL: ${ALPHASEEK_SUPPORT_EMAIL:-support@xflops.io}
+    volumes:
+      - data:/opt/data
+      - ./compose/hermes:/etc/alphaseek/hermes-src:ro
+    # The config names the model and its endpoint as ${...}: fill them in a copy, next to the tool list the runner reads.
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p /tmp/hermes && cp /etc/alphaseek/hermes-src/tools.md /tmp/hermes/
+        sed -e "s|\$$\{ALPHASEEK_LLM_MODEL}|$$ALPHASEEK_LLM_MODEL|" -e "s|\$$\{ALPHASEEK_LLM_BASE_URL}|$$ALPHASEEK_LLM_BASE_URL|" \
+          /etc/alphaseek/hermes-src/config.yaml > /tmp/hermes/config.yaml
+        ALPHASEEK_CONFIG=/tmp/hermes/config.yaml exec /opt/alphaseek/bin/run-intent a-share
+
+volumes:
+  stocks:
+  data:
