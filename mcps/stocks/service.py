@@ -2,8 +2,8 @@
 
 A refresh runs one at a time, in the background, and reports its progress. It downloads the whole market (the spot table:
 price, PE, PB, market cap, traded value), the results and balance sheet of the last reporting periods (every company at
-once, with industry and announcement date), and, for the largest names that lack them, the valuation history of the last
-trading days, so a past `as_of` can be answered. Once the day's session is over and the cache holds that final day, a
+once, with industry and announcement date), and, for the largest names that lack them, the valuation history of the last months,
+so a past `as_of` can be answered. The cache keeps the last 12 months: older rows and downloads are removed. Once the day's session is over and the cache holds that final day, a
 refresh is skipped unless it is forced: the market is fetched once a day, and a research run only ever reads the cache.
 Every step stops at once if the source refuses us (AkSource raises Blocked), keeps what it already stored, and says so in
 `status`.
@@ -12,7 +12,7 @@ Every step stops at once if the source refuses us (AkSource raises Blocked), kee
 from __future__ import annotations
 
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Callable
 
 import akshare_source as ak
@@ -33,10 +33,10 @@ def brief(steps: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def window_of(calendar: list[str], day: str, days: int) -> list[str]:
-    """The last `days` trading days up to and including `day`, oldest first."""
-    upto = sorted(d for d in calendar if d <= day)
-    return upto[-days:] if days else []
+def window_of(calendar: list[str], day: str, months: int) -> list[str]:
+    """The trading days in the last `months` months up to and including `day`, oldest first."""
+    since = ak.months_ago(date.fromisoformat(day), months).isoformat()
+    return sorted(d for d in calendar if since < d <= day)
 
 
 class Service:
@@ -69,10 +69,11 @@ class Service:
         self.store.upsert_quotes(quotes)
         return {"quote_date": day, "final": final, "names": len(quotes)}
 
-    def refresh_financials(self, periods: int) -> dict[str, Any]:
-        """The last reporting periods of every company, each with its announcement date, and the industry of each name."""
+    def refresh_financials(self, months: int) -> dict[str, Any]:
+        """The reporting periods of the last `months` months for every company, each with its announcement date, and the
+        industry of each name."""
         at, today = common.utc_stamp(), self._clock().date()
-        ends = ak.quarter_ends(today, periods)
+        ends = ak.quarter_ends(today, months)
         stored, industries, failed = 0, [], []
         for i, end in enumerate(ends):
             stamp = f"{end[:4]}-{end[4:6]}-{end[6:8]}"
@@ -101,10 +102,10 @@ class Service:
             **({"failed": failed} if failed else {}),
         }
 
-    def refresh_history(self, names: int, days: int) -> dict[str, Any]:
-        """Valuation history (close, PE, PB, market cap) of the largest names that lack the last `days` trading days."""
+    def refresh_history(self, names: int, months: int) -> dict[str, Any]:
+        """Valuation history (close, PE, PB, market cap) of the largest names that lack the last `months` months."""
         day, _ = self.market_day()
-        window = window_of(self.calendar(), day, days)
+        window = window_of(self.calendar(), day, months)
         if not window:
             return {"codes": 0, "rows": 0}
         top = [r["code"] for r in self.store.universe(None, names, None)["rows"]]
@@ -131,6 +132,15 @@ class Service:
             **({"failed": failed} if failed else {}),
         }
 
+    def prune(self, months: int) -> dict[str, Any]:
+        """Keep a window of `months` months: older quotes, financial periods and dated downloads are removed."""
+        day, _ = self.market_day()
+        since = ak.months_ago(date.fromisoformat(day), months)
+        ends = ak.quarter_ends(self._clock().date(), months)
+        oldest = min(ends) if ends else since.strftime("%Y%m%d")
+        removed = self.store.prune(since.isoformat(), f"{oldest[:4]}-{oldest[4:6]}-{oldest[6:8]}")
+        return {**removed, "raw_folders": self.source.prune_raw(since)}
+
     # ---- the whole refresh, as a background job ----
 
     def _progress(self, text: str) -> None:
@@ -149,7 +159,7 @@ class Service:
         return None
 
     def start(
-        self, top_n: int = 500, periods: int = 6, history_days: int = 250, history_names: int = 300, force: bool = False
+        self, top_n: int = 500, months: int = 12, history_names: int = 300, force: bool = False
     ) -> dict[str, Any]:
         """Start a refresh in the background unless one is running or today's is already stored; returns the job state."""
         if not self._job_lock.acquire(blocking=False):
@@ -158,22 +168,23 @@ class Service:
             self._job_lock.release()
             return {**self.job, "started": False, "skipped": f"the cache already holds the final quotes of {day}"}
         self.job = {"state": "running", "started_at": common.utc_stamp(), "top_n": top_n, "steps": {}}
-        threading.Thread(target=self._run, args=(top_n, periods, history_days, history_names), daemon=True).start()
+        threading.Thread(target=self._run, args=(top_n, months, history_names), daemon=True).start()
         return {**self.job, "started": True}
 
-    def _run(self, top_n: int, periods: int, history_days: int, history_names: int) -> None:
+    def _run(self, top_n: int, months: int, history_names: int) -> None:
         try:
-            self.run_steps(top_n, periods, history_days, history_names)
+            self.run_steps(top_n, months, history_names)
         finally:
             self._job_lock.release()
 
-    def run_steps(self, top_n: int, periods: int, history_days: int, history_names: int) -> dict[str, Any]:
+    def run_steps(self, top_n: int, months: int, history_names: int) -> dict[str, Any]:
         steps = self.job.setdefault("steps", {})
         try:
             steps["universe"] = self.refresh_universe()
-            steps["financials"] = self.refresh_financials(periods)
-            if history_days:
-                steps["history"] = self.refresh_history(min(history_names, top_n), history_days)
+            steps["financials"] = self.refresh_financials(months)
+            if months and history_names:
+                steps["history"] = self.refresh_history(min(history_names, top_n), months)
+            steps["prune"] = self.prune(months)
             partial = [name for name, step in steps.items() if step.get("failed")]
             self.job.update(state="done", finished_at=common.utc_stamp(), **({"partial": partial} if partial else {}))
             self.store.log(common.utc_stamp(), "refresh", not partial, brief(steps))

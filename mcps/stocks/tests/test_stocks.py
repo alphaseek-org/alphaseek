@@ -120,8 +120,10 @@ class Parsers(unittest.TestCase):
         )
 
     def test_quarter_ends_are_the_last_ones_before_today(self):
-        self.assertEqual(ak.quarter_ends(date(2026, 11, 3), 3), ["20260930", "20260630", "20260331"])
-        self.assertEqual(ak.quarter_ends(date(2026, 2, 1), 2), ["20251231", "20250930"])
+        self.assertEqual(ak.quarter_ends(date(2026, 11, 3), 12), ["20260930", "20260630", "20260331", "20251231"])
+        self.assertEqual(ak.quarter_ends(date(2026, 2, 1), 8), ["20251231", "20250930", "20250630"])
+        self.assertEqual(ak.months_ago(date(2026, 3, 31), 1), date(2026, 2, 28))
+        self.assertEqual(ak.months_ago(date(2026, 1, 15), 12), date(2025, 1, 15))
 
     def test_the_market_day_is_the_latest_trading_day_and_final_after_the_close(self):
         day = lambda h, m, d=30: datetime(2026, 10, d, h, m, tzinfo=common.CHINA)  # noqa: E731
@@ -300,7 +302,7 @@ class HistoryTests(unittest.TestCase):
 class ServiceTests(unittest.TestCase):
     def run_all(self, service, **kw):
         service.job = {"state": "running", "steps": {}}
-        return service.run_steps(**{"top_n": 3, "periods": 2, "history_days": 3, "history_names": 3, **kw})
+        return service.run_steps(**{"top_n": 3, "months": 12, "history_names": 3, **kw})
 
     def test_a_refresh_fills_the_cache_and_reads_come_back_as_of(self):
         service, fake = make_service()
@@ -310,7 +312,7 @@ class ServiceTests(unittest.TestCase):
         u = service.store.universe(None, 5, ["通信设备"])
         self.assertEqual([r["code"] for r in u["rows"]], ["300308.SZ"])
         fin = service.store.financials(["300308.SZ"], "2026-10-29", 4)["300308.SZ"]
-        self.assertEqual([r["period"] for r in fin], ["2026-09-30", "2026-06-30"])
+        self.assertEqual([r["period"] for r in fin], ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31"])
         past = service.store.universe("2026-10-29", 5, None)  # a past day has close, PE, PB and market cap
         row = next(r for r in past["rows"] if r["code"] == "300308.SZ")
         self.assertEqual((past["quote_date"], row["pe"], row["pb"], row["close"]), ("2026-10-29", 27.0, 9.8, 582.05))
@@ -329,7 +331,8 @@ class ServiceTests(unittest.TestCase):
         service, fake = make_service({"balance": ValueError("no table")})
         job = self.run_all(service)
         self.assertEqual((job["state"], job["partial"]), ("done", ["financials"]))
-        self.assertEqual(len(job["steps"]["financials"]["failed"]), 2)
+        self.assertEqual(job["steps"]["financials"]["failed"][0]["item"], "20260930")
+        self.assertEqual(len(job["steps"]["financials"]["failed"]), 4)
         self.assertEqual(job["steps"]["universe"]["names"], 3)
         self.assertFalse(service.store.status()["recent_refreshes"][0]["ok"])
 
@@ -353,29 +356,58 @@ class ServiceTests(unittest.TestCase):
 
     def test_financial_periods_stored_before_are_not_fetched_again_beyond_the_newest(self):
         service, fake = make_service()
-        self.run_all(service, periods=4)
+        self.run_all(service)
         self.assertEqual(fake.count("report"), 4)
-        self.run_all(service, periods=4)
+        self.run_all(service)
         self.assertEqual(fake.count("report"), 4 + 2)  # the two newest only
+
+    def test_the_cache_keeps_twelve_months_and_removes_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp)
+            (raw / "20250630").mkdir()
+            (raw / "20250630" / "results.csv").write_text("x")
+            (raw / "20251231").mkdir()
+            (raw / "value").mkdir()
+            service, _ = make_service(raw=raw)
+            service.store.upsert_quotes(
+                [quote("A.SH", "2025-09-01"), quote("A.SH", "2025-11-03"), quote("A.SH", "2026-10-01")]
+            )
+            service.store.upsert_financials(
+                [{"code": "A.SH", "period": p, "notice_date": "2026-01-01"} for p in ("2025-06-30", "2025-12-31")]
+            )
+            job = self.run_all(service)
+            self.assertEqual(job["steps"]["prune"]["raw_folders"], 1)
+            names = {p.name for p in raw.iterdir()}
+            self.assertNotIn("20250630", names)
+            self.assertIn("20251231", names)  # the oldest period inside the window is kept
+            self.assertIn("value", names)
+        days = [
+            r["date"] for r in service.store._rows("SELECT DISTINCT date FROM quotes WHERE code = 'A.SH' ORDER BY date")
+        ]
+        self.assertNotIn("2025-09-01", days)
+        self.assertIn("2025-11-03", days)
+        periods = [r["period"] for r in service.store._rows("SELECT DISTINCT period FROM financials ORDER BY period")]
+        self.assertNotIn("2025-06-30", periods)
+        self.assertIn("2025-12-31", periods)
 
     def test_a_refresh_is_skipped_once_the_final_day_is_stored_unless_forced(self):
         service, fake = make_service()
-        self.assertEqual(service.start(top_n=3, periods=1, history_days=0, history_names=0)["started"], True)
+        self.assertEqual(service.start(top_n=3, months=12, history_names=0)["started"], True)
         for _ in range(100):
             if service.job["state"] != "running":
                 break
             threading.Event().wait(0.05)
         self.assertEqual(service.job["state"], "done")
         spots = fake.count("spot")
-        again = service.start(top_n=3, periods=1, history_days=0, history_names=0)
+        again = service.start(top_n=3, months=12, history_names=0)
         self.assertEqual(again["started"], False)
         self.assertIn("2026-10-30", again["skipped"])
         self.assertEqual(fake.count("spot"), spots)
-        self.assertTrue(service.start(top_n=3, periods=1, history_days=0, history_names=0, force=True)["started"])
+        self.assertTrue(service.start(top_n=3, months=12, history_names=0, force=True)["started"])
 
     def test_a_session_still_open_is_not_final_and_is_refreshed_again(self):
         service, fake = make_service(clock=datetime(2026, 10, 30, 11, 0, tzinfo=common.CHINA))
-        self.run_all(service, history_days=0)
+        self.run_all(service, history_names=0)
         self.assertFalse(service.store.status()["latest_quote_days"][0]["final"])
         self.assertIsNone(service.done_for_today())
 
@@ -384,8 +416,8 @@ class ServiceTests(unittest.TestCase):
         service, fake = make_service()
         original = fake.stock_zh_a_spot_em
         fake.stock_zh_a_spot_em = lambda: (gate.wait(5), original())[1]
-        first = service.start(top_n=3, periods=1, history_days=0, history_names=0)
-        second = service.start(top_n=3, periods=1, history_days=0, history_names=0)
+        first = service.start(top_n=3, months=12, history_names=0)
+        second = service.start(top_n=3, months=12, history_names=0)
         self.assertEqual((first["started"], second["started"]), (True, False))
         gate.set()
         for _ in range(100):
@@ -416,14 +448,15 @@ class ToolTests(unittest.TestCase):
             lambda: server.quotes([]),
             lambda: server.financials(["300308.SZ"], periods=99),
             lambda: server.refresh(top_n=-1),
-            lambda: server.refresh(periods=99),
+            lambda: server.refresh(months=99),
+            lambda: server.refresh(months=0),
             lambda: server.refresh(force="yes"),
         ):
             with self.assertRaises(common.ToolError):
                 asyncio.run(call())
 
     def test_the_tools_read_the_cache_after_a_refresh(self):
-        asyncio.run(server.refresh(top_n=3, periods=2, history_days=3, history_names=3))
+        asyncio.run(server.refresh(top_n=3, months=12, history_names=3))
         for _ in range(100):
             if server.service.job["state"] != "running":
                 break

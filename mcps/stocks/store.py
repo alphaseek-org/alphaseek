@@ -168,6 +168,15 @@ class Store:
             for code in codes
         }
 
+    def prune(self, since_day: str, since_period: str) -> dict[str, int]:
+        """Drop quotes older than `since_day`, financial periods older than `since_period` and history marks that start
+        before `since_day`: the cache keeps a window, not everything that was ever downloaded."""
+        with self._lock:
+            quotes = self._db.execute("DELETE FROM quotes WHERE date < ?", (since_day,)).rowcount
+            financials = self._db.execute("DELETE FROM financials WHERE period < ?", (since_period,)).rowcount
+            self._db.commit()
+        return {"quotes": quotes, "financials": financials}
+
     def period_rows(self, period: str) -> int:
         return self._rows("SELECT COUNT(*) AS n FROM financials WHERE period = ?", [period])[0]["n"]
 

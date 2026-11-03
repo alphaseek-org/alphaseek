@@ -122,25 +122,23 @@ async def status() -> dict[str, Any]:
     return await asyncio.to_thread(get_service().status)
 
 
-async def refresh(
-    top_n: int = 500, periods: int = 6, history_days: int = 250, history_names: int = 300, force: bool = False
-) -> dict[str, Any]:
+async def refresh(top_n: int = 500, months: int = 12, history_names: int = 300, force: bool = False) -> dict[str, Any]:
     """Start a refresh of the cache in the background and return at once; follow it with `status`. It downloads every
-    A-share's price, PE, PB and market cap for the latest trading day, the last `periods` reporting periods of every
-    company (with industry and announcement date), and, for the `history_names` largest of the `top_n` names that lack
-    them, the last `history_days` trading days of close, PE, PB and market cap. Once the day's final quotes are stored a
-    refresh is skipped (the market is fetched once a day) unless `force` is true. Only one refresh runs at a time."""
-    for name, value, high in (
-        ("top_n", top_n, 1500),
-        ("periods", periods, 12),
-        ("history_days", history_days, 1000),
-        ("history_names", history_names, 600),
+    A-share's price, PE, PB and market cap for the latest trading day, the reporting periods of the last `months` months
+    for every company (with industry and announcement date), and, for the `history_names` largest of the `top_n` names
+    that lack them, `months` months of daily close, PE, PB and market cap; older rows are removed. Once the day's final
+    quotes are stored a refresh is skipped (the market is fetched once a day) unless `force` is true. Only one refresh
+    runs at a time."""
+    for name, value, low, high in (
+        ("top_n", top_n, 0, 1500),
+        ("months", months, 1, 24),
+        ("history_names", history_names, 0, 600),
     ):
-        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= high:
-            raise ToolError(f"{name} must be an integer from 0 to {high}")
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ToolError(f"{name} must be an integer from {low} to {high}")
     if not isinstance(force, bool):
         raise ToolError("force must be true or false")
-    return await asyncio.to_thread(get_service().start, top_n, periods, history_days, history_names, force)
+    return await asyncio.to_thread(get_service().start, top_n, months, history_names, force)
 
 
 TOOLS = (universe, quotes, financials, screen, status, refresh)

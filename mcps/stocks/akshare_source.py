@@ -58,16 +58,27 @@ def num(value: Any) -> float | None:
     return None if result is None or result != result else result  # NaN is not a number here
 
 
-def quarter_ends(today: date, count: int) -> list[str]:
-    """The last `count` quarter ends (`20260930`) that are before today, newest first."""
-    out, year, month = [], today.year, 12
-    while len(out) < count:
-        end = date(year, month, {3: 31, 6: 30, 9: 30, 12: 31}[month])
-        if end < today:
-            out.append(end.strftime("%Y%m%d"))
-        month -= 3
-        if month == 0:
-            year, month = year - 1, 12
+def months_ago(today: date, months: int) -> date:
+    """The date `months` calendar months before today (the day clipped to the month's length)."""
+    index = today.year * 12 + today.month - 1 - months
+    year, month = divmod(index, 12)
+    month += 1
+    for day in (today.day, 30, 29, 28):
+        try:
+            return date(year, month, day)
+        except ValueError:
+            continue
+    return date(year, month, 28)
+
+
+def quarter_ends(today: date, months: int) -> list[str]:
+    """The quarter ends (`20260930`) after the date `months` months ago and before today, newest first."""
+    since, out = months_ago(today, months), []
+    for year in range(today.year, since.year - 1, -1):
+        for month, day in ((12, 31), (9, 30), (6, 30), (3, 31)):
+            end = date(year, month, day)
+            if since < end < today:
+                out.append(end.strftime("%Y%m%d"))
     return out
 
 
@@ -243,6 +254,20 @@ class AkSource:
                 writer.writerows(rows)
         except OSError:
             pass
+
+    def prune_raw(self, before: date) -> int:
+        """Remove the dated download folders (`2026-11-03`, `20260930`) older than `before`; the per-name history stays."""
+        if self.raw_dir is None or not self.raw_dir.is_dir():
+            return 0
+        removed = 0
+        for folder in self.raw_dir.iterdir():
+            stamp = folder.name.replace("-", "")
+            if folder.is_dir() and re.fullmatch(r"\d{8}", stamp) and stamp < before.strftime("%Y%m%d"):
+                for file in folder.iterdir():
+                    file.unlink(missing_ok=True)
+                folder.rmdir()
+                removed += 1
+        return removed
 
     def trade_calendar(self) -> list[str]:
         rows = self._call("tool_trade_date_hist_sina")
