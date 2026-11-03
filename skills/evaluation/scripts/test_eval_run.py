@@ -90,6 +90,34 @@ class Content(unittest.TestCase):
         issues = eval_run.content_issues(eval_run.ledger_content(ledger))
         self.assertTrue(any("no Excerpt and Says columns" in i for i in issues), issues)
 
+    def test_a_pipe_inside_the_excerpt_does_not_shift_the_columns(self):
+        ledger = (
+            "| ID | Value and unit | Source | Verification | Excerpt | Says |\n|---|---|---|---|---|---|\n"
+            "| A1 | GDP 1071071, growth 4.6% | https://s.example/a | verified | GDP | 375367 | 1071071 | 4.5 | 4.6 | total |\n"
+        )
+        content = eval_run.ledger_content(ledger)
+        self.assertEqual((content["with_excerpt"], content["value_in_excerpt"], content["with_says"]), (1, 1, 1))
+        self.assertEqual(eval_run.ledger_rows(ledger)[1][0][4], "GDP | 375367 | 1071071 | 4.5 | 4.6")
+
+    def test_an_escaped_pipe_stays_in_its_cell(self):
+        ledger = (
+            "| ID | Value and unit | Source | Excerpt | Says |\n|---|---|---|---|---|\n"
+            "| A1 | 4.6% | https://s.example/a | a \\| 4.6 \\| b | growth |\n"
+        )
+        self.assertEqual(eval_run.ledger_rows(ledger)[1][0][3], "a | 4.6 | b")
+        self.assertEqual(eval_run.ledger_content(ledger)["value_in_excerpt"], 1)
+
+    def test_rows_the_run_marks_unverified_are_not_tested(self):
+        ledger = (
+            "| ID | Value and unit | Source | Verification | Excerpt | Says |\n|---|---|---|---|---|---|\n"
+            "| A1 | 4.6% | https://s.example/a | verified | grew 4.6% | growth |\n"
+            "| A2 | 7 | https://s.example/b | candidate | | a page |\n"
+            "| A3 | 9 | https://s.example/c | unavailable | HTTPError: 403 | blocked |\n"
+        )
+        content = eval_run.ledger_content(ledger)
+        self.assertEqual((content["public_rows"], content["unverified_public_rows"]), (1, 2))
+        self.assertEqual(eval_run.content_issues(content), [])
+
     def test_cache_rows_are_not_public_rows(self):
         ledger = LEDGER + "| A3 | 500 | mcp__stocks__status | | cache |\n"
         self.assertEqual(eval_run.ledger_content(ledger)["public_rows"], 2)
