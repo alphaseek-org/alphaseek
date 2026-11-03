@@ -31,7 +31,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tools: the stocks tools `mcp__stocks__*` for A-share market data, `mcp__crawler__crawl` to read pages, `mcp__sr1__search` to find sources (one narrow question per call), and the Flame sandbox for other calculations.
+- Tools: the stocks tools `mcp__stocks__*` for A-share market data, the page-reading tool to read pages, the search tool to find sources (one narrow question per call), and the Flame sandbox for other calculations.
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer, the time contract, tiers, the ledger, citations
   - `references/market-data.md`: stage 1, identity, financials, prices
@@ -106,6 +106,6 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ## Limits
 
-- Use the host's public web-reading tools: in AlphaSeek, `mcp__sr1__search` to find sources and `mcp__crawler__crawl` to read them.
+- Use the host's public web-reading tools: in AlphaSeek, the search tool to find sources and the page-reading tool to read them.
 - Read A-share market data with the stocks tools, not from the outside sources. Do not create an executable collector or install a runtime in the host; run other computations where the host provides code execution (in AlphaSeek, the Flame sandbox).
 - Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

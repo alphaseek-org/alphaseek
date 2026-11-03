@@ -28,7 +28,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tools: the Flame sandbox `run_code` tool with `script` `industry-trend/scripts/arxiv_hf.py`, and `mcp__crawler__crawl` for the company, deal and policy pages listed in `industry-trend.md` ("Where to read it").
+- Tools: the Flame sandbox `run_code` tool with `script` `industry-trend/scripts/arxiv_hf.py`, and the page-reading tool for the company, deal and policy pages listed in `industry-trend.md` ("Where to read it").
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
   - `references/industry-trend.md`: scope, where to read it, the four streams, concepts and practices, diagrams, synthesis, the report template
@@ -75,7 +75,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ### Step 3: Work stream 2: major companies
 
 - **Input:** `industry-trend.md`, Stream 2 and its page list.
-- **Do:** open each listed company newsroom, blog or release page with `mcp__crawler__crawl`; list releases, launches, price changes and compute announcements by quarter, with date and URL; tag each with its layer and as `claim` or `independent`.
+- **Do:** open each listed company newsroom, blog or release page with the page-reading tool; list releases, launches, price changes and compute announcements by quarter, with date and URL; tag each with its layer and as `claim` or `independent`.
 - **Output:** dated items per company and quarter in the ledger.
 - **Done when:** items from at least 6 companies across the regions are recorded, or the gap is stated.
 - **If it fails:** a page refuses the crawler (for example `openai.com/news`): use another source for that company.
@@ -137,5 +137,5 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Limits
 
 - Do not create a standing collector or install a runtime in the host; short calls to the public APIs named in `industry-trend.md` (arXiv, Hugging Face daily papers) and the computations run where the host provides code execution (in AlphaSeek, the Flame sandbox).
-- Find sources with `mcp__sr1__search` (one narrow factual question per call; an answer without sources is not evidence) and read them with `mcp__crawler__crawl`; Hermes's `web` toolset when it is enabled.
+- Find sources with the search tool (one narrow factual question per call; an answer without sources is not evidence) and read them with the page-reading tool; the deployment's tool list (`tools.md`, named in the prompt) says which tools they are.
 - Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

@@ -27,7 +27,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tools: `mcp__crawler__crawl` to read company filings and pages (cninfo's `static.cninfo.com.cn` PDFs are fetchable); for A-share companies the stocks tools `mcp__stocks__financials` and `mcp__stocks__quotes` give periods and quotes as of a date; the Flame sandbox for calculations.
+- Tools: the page-reading tool to read company filings and pages (cninfo's `static.cninfo.com.cn` PDFs are fetchable); for A-share companies the stocks tools `mcp__stocks__financials` and `mcp__stocks__quotes` give periods and quotes as of a date; the Flame sandbox for calculations.
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
   - `references/market-data.md`: stage 1: identity, financials, prices
@@ -103,5 +103,5 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Limits
 
 - Do not create an executable collector or install a runtime in the host; run computations where the host provides code execution (in AlphaSeek, the Flame sandbox).
-- Find sources with `mcp__sr1__search` (one narrow factual question per call; an answer without sources is not evidence) and read them with `mcp__crawler__crawl`; Hermes's `web` toolset when it is enabled.
+- Find sources with the search tool (one narrow factual question per call; an answer without sources is not evidence) and read them with the page-reading tool; the deployment's tool list (`tools.md`, named in the prompt) says which tools they are.
 - Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

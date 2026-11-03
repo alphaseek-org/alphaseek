@@ -29,7 +29,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
 - Tool: the Flame sandbox `run_code` tool with `script` `usa-top-company/scripts/sec_filings.py`, which reads SEC EDGAR (the crawler cannot: sec.gov refuses it). It needs the support email the chart passes as `ALPHASEEK_SUPPORT_EMAIL` (`support.email`); without it the script stops with a message.
-- Tool: `mcp__crawler__crawl` for company pages.
+- Tool: the page-reading tool for company pages.
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
   - `references/market-data.md`: stage 1: identity, financials, prices
@@ -109,5 +109,5 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Limits
 
 - Do not create an executable collector or install a runtime in the host; run the skill's own script and other computations where the host provides code execution (in AlphaSeek, the Flame sandbox).
-- Find sources with `mcp__sr1__search` (one narrow factual question per call; an answer without sources is not evidence) and read them with `mcp__crawler__crawl`; Hermes's `web` toolset when it is enabled.
+- Find sources with the search tool (one narrow factual question per call; an answer without sources is not evidence) and read them with the page-reading tool; the deployment's tool list (`tools.md`, named in the prompt) says which tools they are.
 - Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

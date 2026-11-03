@@ -14,6 +14,28 @@ metadata:
   labels: {{- include "alphaseek.labels" $ | nindent 4 }}
 data:
   # No secrets: credentials come from the environment (key_env).
+  tools.md: |
+    # Tools of this deployment
+
+    The intent and the skills ask for capabilities; this is the tool for each. The servers are the ones this run's config lists.
+
+    | Capability | Tool |
+    |---|---|
+    {{- if has "sr1" $use }}
+    | Search: one narrow factual question per call | `mcp__sr1__search` (deep search; see tools/mcp.md) |
+    {{- else }}
+    | Search: one narrow factual question per call | `web_search` (Hermes's own). Its results are leads: read the page before citing a figure, and record such a source as found by `web` |
+    {{- end }}
+    {{- if has "crawler" $use }}
+    | Read a page | `mcp__crawler__crawl` |
+    {{- else }}
+    | Read a page | `web_extract` (Hermes's own) |
+    {{- end }}
+    {{- if has "stocks" $use }}
+    | A-share market data | the `mcp__stocks__*` tools |
+    {{- else }}
+    | A-share market data | none in this deployment: report it as a gap |
+    {{- end }}
   config.yaml: |
     model:
       default: {{ $model.name | quote }}

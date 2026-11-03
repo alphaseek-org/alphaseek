@@ -27,7 +27,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tools: `mcp__crawler__crawl` for the policy text and release pages named in `macro-indicators.md`; the Flame sandbox `run_code` tool with `script` `usa-macro/scripts/fred_series.py` for series (the crawler cannot read FRED's CSV).
+- Tools: the page-reading tool for the policy text and release pages named in `macro-indicators.md`; the Flame sandbox `run_code` tool with `script` `usa-macro/scripts/fred_series.py` for series (the crawler cannot read FRED's CSV).
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
   - `references/macro-indicators.md`: indicators and sources, vintage and basis rules, the report template
@@ -73,7 +73,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ### Step 3: Read the policy and release pages
 
 - **Input:** the page list under "Where to read it" in `macro-indicators.md`.
-- **Do:** open with `mcp__crawler__crawl` the FOMC statement of the latest meeting, the BEA release and the Treasury rates page for the month; quote policy text with its date.
+- **Do:** open with the page-reading tool the FOMC statement of the latest meeting, the BEA release and the Treasury rates page for the month; quote policy text with its date.
 - **Output:** ledger rows for each page, with quoted text.
 - **Done when:** the latest FOMC statement and the latest GDP release on or before `as_of` are recorded.
 - **If it fails:** a page cannot be read: record the gap.
@@ -113,5 +113,5 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Limits
 
 - Do not create an executable collector or install a runtime in the host; run the skill's own script and other computations where the host provides code execution (in AlphaSeek, the Flame sandbox).
-- Find sources with `mcp__sr1__search` (one narrow factual question per call; an answer without sources is not evidence) and read them with `mcp__crawler__crawl`; Hermes's `web` toolset when it is enabled.
+- Find sources with the search tool (one narrow factual question per call; an answer without sources is not evidence) and read them with the page-reading tool; the deployment's tool list (`tools.md`, named in the prompt) says which tools they are.
 - Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

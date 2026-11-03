@@ -105,7 +105,6 @@ workflows:
   #     schedule: "30 18 * * 1-5"
   #     timeZone: Asia/Shanghai
   #     mcp: [crawler, stocks] # the servers its config points Hermes at
-  #     prompt: "" # appended to the run's prompt (ALPHASEEK_PROMPT_EXTRA); empty: tells the agent to use web_search and web_extract where the intent names sr1
 
   # Benchmarks our retrieval stack (sr1 search + crawler) against Hermes's built-in web tools on facts harvested from the
   # latest a-share run (docs/design/RFE36-search-benchmark). It runs in the eval intent's image, config and volume, reads
