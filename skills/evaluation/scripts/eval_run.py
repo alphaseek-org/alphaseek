@@ -105,13 +105,31 @@ EMPTY = {"", "-", "n/a", "na", "none", "无"}
 MIN_SHARE = 0.8  # of the public rows that must have an excerpt (and of the numeric ones that must contain their value)
 
 
+def split_cells(line: str) -> list[str]:
+    """The cells of one table line; an escaped pipe (`\\|`) stays inside its cell."""
+    return [c.strip().replace("\0", "|") for c in line.strip().strip("|").replace("\\|", "\0").split("|")]
+
+
 def ledger_rows(text: str) -> tuple[list[str], list[list[str]]]:
-    """The header cells and the data rows of the first markdown table of the ledger."""
+    """The header cells and the data rows of the first markdown table of the ledger.
+
+    A quoted excerpt often holds a pipe of its own (a copied table row). A row with more cells than the header is
+    read as having that surplus inside its Excerpt column, with the columns after the excerpt counted from the end.
+    """
     lines = [line for line in text.splitlines() if line.startswith("|")]
     if len(lines) < 3:
         return [], []
-    cells = [[c.strip() for c in line.strip().strip("|").split("|")] for line in lines]
-    return [c.lower() for c in cells[0]], cells[2:]
+    cells = [split_cells(line) for line in lines]
+    header = [c.lower() for c in cells[0]]
+    at = next((i for i, c in enumerate(header) if "excerpt" in c), None)
+    rows = []
+    for row in cells[2:]:
+        if at is not None and len(row) > len(header):
+            after = len(header) - at - 1
+            end = len(row) - after
+            row = row[:at] + [" | ".join(row[at:end])] + row[end:]
+        rows.append(row)
+    return header, rows
 
 
 def column(header: list[str], *names: str) -> int | None:
@@ -128,7 +146,11 @@ def ledger_content(text: str) -> dict:
     header, rows = ledger_rows(text)
     excerpt_at, says_at = column(header, "excerpt"), column(header, "says")
     value_at, id_at = column(header, "value"), column(header, "id")
+    verified_at = column(header, "verification")
     public = [row for row in rows if any("http" in cell for cell in row)]
+    # a row the run itself marks candidate, unavailable or conflict claims no content, so it is not tested
+    unverified = [row for row in public if verified_at is not None and row[verified_at].lower() != "verified"]
+    public = [row for row in public if row not in unverified]
 
     def cell(row: list[str], at: int | None) -> str:
         return row[at] if at is not None and at < len(row) else ""
@@ -149,6 +171,7 @@ def ledger_content(text: str) -> dict:
     return {
         "rows": len(rows),
         "public_rows": len(public),
+        "unverified_public_rows": len(unverified),
         "with_excerpt": len(public) - len(missing),
         "with_says": sum(has(row, says_at) for row in public),
         "numeric_rows": len(numeric),
