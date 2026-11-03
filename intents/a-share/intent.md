@@ -27,13 +27,13 @@ The target of the run. How to reach it (the steps, the skills, the tools, the ti
 | Output | Where | Form and limit |
 |---|---|---|
 | Final report | `/opt/data/reports/a7k/<date>/run-<time>/a_share_pick.md` | Simplified Chinese; the template below; at most 14,000 Unicode code points excluding citations and evidence |
-| Evidence ledger | `a_share_pick_evidence.md` (same directory) | One row per fact; cites the evidence IDs of the sub-reports, with the path for a reused one |
+| Evidence ledger | `a_share_pick_evidence.md` (same directory) | One row per fact; cites the evidence IDs of the sub-reports, with the path for a reused one. A row from a public page has the columns `Excerpt` and `Says` (see Content check) |
 | Handoff | `a_share_pick_handoff.md` (same directory) | First line `status:`, then the counts below, the paths and `as_of` of every sub-report it is built on (reused ones marked) |
 | Sub-reports | `china_macro`, `usa_macro`, `industry_trend`, `usa_top_company`, `china_top_company`, `enterprise_analysis` (each `.md`, `_evidence`, `_handoff`) | One per area, with its evidence and handoff; the final report reads their handoffs. `enterprise_analysis` has one run per finalist |
 
 Write only under `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable.
 
-The handoff's counts, one per line after `status:`: `verified: <names that passed>`, `tried: <names tried>`, `searches: <search calls>`, `pages_read: <pages opened>`, `evidence_rows: <rows in the ledger>`. `status: complete` only when `verified` equals `list_size` or `tried` equals the shortlist size; otherwise `status: incomplete`.
+The handoff's counts, one per line after `status:`: `verified: <names that passed>`, `tried: <names tried>`, `searches: <search calls>`, `pages_read: <pages opened>`, `evidence_rows: <rows in the ledger>`, `checked_rows: <rows that pass the content check>`. `status: complete` only when `verified` equals `list_size` or `tried` equals the shortlist size; otherwise `status: incomplete`.
 
 ## Expectations
 
@@ -48,14 +48,21 @@ The handoff's counts, one per line after `status:`: `verified: <names that passe
 - Market data is read from the cluster's cache, never from the outside sources. If the cache is empty or stopped, the gap is written and the universe is not built from another source. The report states which trading day the quotes are from; if the cache has no snapshot of the cutoff day, it says so and labels the screen with the day used.
 - The screen uses one financial vintage for every name (the latest period that at least 70% of the universe had announced by the cutoff), states it, does not mix annual and quarterly figures, and lists a name that had not announced that period as unscored with the reason, not with an older figure.
 
-**Research depth** (minimums; count them as you go and state the counts in the handoff). The aim is the most useful evidence the budget can buy, not the shortest report that satisfies the rules.
-- China macro and US macro: at least 8 indicators each, each from a page or series opened this run, with value, reference period, release date and basis.
-- Industry trend: all four streams worked (arXiv counts for at least three categories over 12 months and the top Hugging Face papers of at least three months; at least 10 releases from at least 6 companies across the US and China; at least 10 deals with amounts; at least 8 policy measures across the US, China and the EU). Each of the five layers (energy and power, hardware, software and platforms, models, applications) gets a direction (`rising`, `flat`, `falling`, `unclear`) with the reason.
-- US read-through: at least 5 leading US AI companies spread across the layers, each with capex, demand and dependence statements from its latest filing or earnings release. It is a read-through to Chinese suppliers, not a US ranking.
+**Content check.** A source counts toward a minimum only when its content was read and checked, not when it was merely opened or listed. A ledger row from a public page passes when:
+- `Excerpt`: a verbatim passage of at most 200 characters from the page that contains the figure, date or statement the row records (for a PDF, from the page or section named);
+- `Says`: one sentence, in the agent's own words, of what the page says, tied to the layer, company or claim the row supports;
+- the page is dated, and the date is inside the window the claim needs;
+- the row says whether the source is a company's own claim or independent, and primary or secondary.
+A row whose excerpt does not contain its figure or statement, or that has no excerpt, does not count and is not `verified`. A search result, snippet or headline that was not opened is not a source. The handoff counts the rows that pass as `checked_rows`.
+
+**Research depth** (minimums; count only items that pass the content check, count them as you go and state the counts in the handoff). The aim is the most useful evidence the budget can buy, not the shortest report that satisfies the rules.
+- China macro and US macro: at least 8 indicators each, each from a page or series opened this run and passing the content check, with value, reference period, release date and basis.
+- Industry trend: all four streams worked (arXiv counts for at least three categories over 12 months and the top Hugging Face papers of at least three months; at least 10 releases from at least 6 companies across the US and China; at least 10 deals with amounts; at least 8 policy measures across the US, China and the EU; each release, deal and measure is a source that passes the content check, with what it says and its date, not a count of headlines). The arXiv and paper counts are counts of what the source returned, and the top papers named are read as far as their titles and abstracts. Each of the five layers (energy and power, hardware, software and platforms, models, applications) gets a direction (`rising`, `flat`, `falling`, `unclear`) with the reason.
+- US read-through: at least 5 leading US AI companies spread across the layers, each with capex, demand and dependence statements from its latest filing or earnings release, each statement passing the content check. It is a read-through to Chinese suppliers, not a US ranking.
 - A context packet that falls short after three attempts is `failed`, listed with the reason and what was tried.
-- Verification, for each shortlisted name tried: the driver check, the invalidator check, the filing check on at least three inputs, and the exposure check, each with an opened source (defined below).
-- Profile, for each finalist: at least 8 sourced facts across revenue drivers by product and region; customers and concentration; capacity and capex plans; orders or backlog; competitors and its position; governance and regulatory exposure; its valuation against layer peers; and the risks. Each fact has an opened source or says it is missing. A thin profile says so and is not padded.
-- Counter-evidence for the pick and the runner-up: at least three separate searches each for news or filings that would make the pick wrong (a customer loss, an inventory write-down, a regulatory action, a guidance cut, a competitor's win). The report says what was found, and what was searched and not found.
+- Verification, for each shortlisted name tried: the driver check, the invalidator check, the filing check on at least three inputs, and the exposure check, each with an opened source that passes the content check (defined below).
+- Profile, for each finalist: at least 8 sourced facts across revenue drivers by product and region; customers and concentration; capacity and capex plans; orders or backlog; competitors and its position; governance and regulatory exposure; its valuation against layer peers; and the risks. Each fact has a source that passes the content check or says it is missing. A thin profile says so and is not padded.
+- Counter-evidence for the pick and the runner-up: at least three separate searches each for news or filings that would make the pick wrong (a customer loss, an inventory write-down, a regulatory action, a guidance cut, a competitor's win). For each search the report says what the results were and why they do or do not change the pick; a search that found nothing names the query and what came back.
 - If a minimum is not met, work on it. If all are met and less than 60 minutes have passed, spend the remaining time on the evidence that most affects the decision. Do not finish early because the output rules are satisfied.
 
 **Verification** (what lets a name into the final ranking). A name enters only after all three checks pass, and the final list is the first `list_size` names that pass; the verified list may be shorter only if every shortlisted name was tried and each failure is recorded with the check it failed.
