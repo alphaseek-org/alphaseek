@@ -118,6 +118,29 @@ class Content(unittest.TestCase):
         self.assertEqual((content["public_rows"], content["unverified_public_rows"]), (1, 2))
         self.assertEqual(eval_run.content_issues(content), [])
 
+    def test_a_figure_with_a_unit_matches_the_raw_number_in_the_excerpt(self):
+        f = eval_run.figure_in_excerpt
+        self.assertTrue(
+            f("营收695.47亿元，归母净利222.38亿元", "营业收入（元）...69,547,057,722.09...22,237,939,006.75")
+        )
+        self.assertTrue(f("1.2 billion", "revenue was 1,200,000,000 in the quarter"))
+        self.assertTrue(f("9,800万", "98000000"))
+        self.assertFalse(f("695.47亿元", "营业收入...69,900,000,000"))  # not within the rounding of the last digit
+        self.assertTrue(f("revenue 9.526bn CNY", "营业收入为95.26亿元"))  # one figure in two units
+        self.assertTrue(f("Purchases of PPE $4.434bn", "Purchases ... ( 4,434 )"))  # a table in millions
+        self.assertFalse(f("Purchases $4.434bn", "Purchases ... ( 4,543 )"))
+        self.assertFalse(f("4.6%", "growth was 4.9%"))
+
+    def test_a_mixed_fraction_matches_its_decimal(self):
+        f = eval_run.figure_in_excerpt
+        self.assertTrue(f("目标利率区间3.75%-4.00%", "maintain the target range at 3-3/4 to 4 percent"))
+        self.assertTrue(f("3.75", "3 3/4"))
+        self.assertFalse(f("3.75", "3-1/2"))
+
+    def test_the_old_textual_match_still_holds(self):
+        self.assertTrue(eval_run.figure_in_excerpt("4.5%", "GDP grew 4.5% in Q3"))
+        self.assertTrue(eval_run.figure_in_excerpt("1,200", "capex was 1200 million"))
+
     def test_cache_rows_are_not_public_rows(self):
         ledger = LEDGER + "| A3 | 500 | mcp__stocks__status | | cache |\n"
         self.assertEqual(eval_run.ledger_content(ledger)["public_rows"], 2)

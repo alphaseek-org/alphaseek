@@ -101,6 +101,14 @@ def depth(handoff_text: str) -> dict:
 
 
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# A figure with a unit that scales it, as a report writes it (695.47亿元, 1.2 billion), and a mixed fraction, as a statement
+# writes it (3-3/4 percent).
+SCALED = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(万亿|亿|万|千|trillion|billion|million|thousand|tn|bn)?", re.IGNORECASE)
+FRACTION = re.compile(r"(\d+)\s*[- ]\s*(\d+)\s*/\s*(\d+)")
+UNITS = {
+    "万亿": 1e12, "亿": 1e8, "万": 1e4, "千": 1e3,
+    "trillion": 1e12, "tn": 1e12, "billion": 1e9, "bn": 1e9, "million": 1e6, "thousand": 1e3,
+}  # fmt: skip
 EMPTY = {"", "-", "n/a", "na", "none", "无"}
 MIN_SHARE = 0.8  # of the public rows that must have an excerpt (and of the numeric ones that must contain their value)
 
@@ -132,6 +140,41 @@ def ledger_rows(text: str) -> tuple[list[str], list[list[str]]]:
     return header, rows
 
 
+def excerpt_numbers(excerpt: str) -> list[float]:
+    """Every figure in the excerpt as a number: commas dropped, and a mixed fraction (3-3/4) as its decimal."""
+    numbers = [float(n.replace(",", "")) for n in NUMBER.findall(excerpt)]
+    numbers += [int(a) + int(b) / int(c) for a, b, c in FRACTION.findall(excerpt) if int(c)]
+    return numbers
+
+
+def significant(text: str) -> str:
+    """The digits of a figure without its sign, point, commas or the zeros at both ends: 4.434, 4,434 and 0.4434 are 4434."""
+    return re.sub(r"\D", "", text).strip("0")
+
+
+def figure_in_excerpt(value: str, excerpt: str) -> bool:
+    """Whether any figure of the value is in the excerpt. It is when the digits are there as written (commas ignored), or the
+    number is there once the unit is applied (695.47亿 is 69,547,000,000, within the rounding of its last digit), or the
+    decimal of a mixed fraction is, or the significant digits agree, which is how one figure reads in another scale or unit
+    ($4.434bn in a table of millions, 9.526bn as 95.26亿; at least three digits, and the value's may be the start of the
+    excerpt's, since the value is often rounded)."""
+    plain = excerpt.replace(",", "")
+    numbers = excerpt_numbers(excerpt)
+    theirs = [significant(n) for n in NUMBER.findall(excerpt)]
+    for text, unit in SCALED.findall(value):
+        if text.replace(",", "") in plain:
+            return True
+        number = float(text.replace(",", ""))
+        decimals = len(text.split(".")[1]) if "." in text else 0
+        for scale in {1.0, UNITS.get(unit.lower(), 1.0)}:
+            if any(abs(number * scale - n) <= 0.5 * 10**-decimals * scale for n in numbers):
+                return True
+        digits = significant(text)
+        if len(digits) >= 3 and any(t == digits or t.startswith(digits) for t in theirs):
+            return True
+    return False
+
+
 def column(header: list[str], *names: str) -> int | None:
     for i, cell in enumerate(header):
         if any(name in cell for name in names):
@@ -142,7 +185,8 @@ def column(header: list[str], *names: str) -> int | None:
 def ledger_content(text: str) -> dict:
     """Whether the public rows of the ledger carry the content of their page: an excerpt, what it says, and (for a numeric
     value) the figure inside the excerpt. A row is public when a cell holds a URL. The figure test is textual: the
-    digits of the value, without commas, appear in the excerpt, so it can fail on a figure written another way."""
+    figure of the value is in the excerpt, as written, or after its unit (亿, 万, million, billion) is applied, or as the decimal of a
+    fraction; it can still fail on a figure written another way."""
     header, rows = ledger_rows(text)
     excerpt_at, says_at = column(header, "excerpt"), column(header, "says")
     value_at, id_at = column(header, "value"), column(header, "id")
@@ -159,13 +203,7 @@ def ledger_content(text: str) -> dict:
         return cell(row, at).lower() not in EMPTY
 
     numeric = [row for row in public if NUMBER.search(cell(row, value_at))]
-    in_excerpt = [
-        row
-        for row in numeric
-        if any(
-            n.replace(",", "") in cell(row, excerpt_at).replace(",", "") for n in NUMBER.findall(cell(row, value_at))
-        )
-    ]
+    in_excerpt = [row for row in numeric if figure_in_excerpt(cell(row, value_at), cell(row, excerpt_at))]
     missing = [row for row in public if not has(row, excerpt_at)]
     off = [row for row in numeric if row not in in_excerpt and has(row, excerpt_at)]
     return {
