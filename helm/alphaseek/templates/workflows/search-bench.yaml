@@ -1,9 +1,10 @@
 {{- /* The search benchmark, an Argo CronWorkflow (docs/design/RFE36-search-benchmark): one step that harvests tasks from the
 latest reports of the source workflow's intent, runs the arms, scores them and writes the decision. It uses the eval intent's
-image, model config and volume, and mounts the a-share reports read-only. Needs Argo Workflows, mcp.sr1 and mcp.crawler. */ -}}
+image, model config and volume, and mounts the a-share reports read-only. Needs Argo Workflows, and sr1 and crawler in intents.eval.mcp. */ -}}
 {{- $w := index .Values.workflows "search-bench" }}
 {{- if $w }}
-{{- if not (and .Values.mcp.sr1.enabled .Values.mcp.crawler.enabled) }}{{ fail "workflows.search-bench needs mcp.sr1 and mcp.crawler enabled" }}{{ end }}
+{{- $evalMcp := (index .Values.intents "eval").mcp | default (list "sr1" "crawler" "stocks") }}
+{{- if not (and (has "sr1" $evalMcp) (has "crawler" $evalMcp)) }}{{ fail "workflows.search-bench needs sr1 and crawler in intents.eval.mcp" }}{{ end }}
 {{- $source := $w.source | default "a-share" }}
 {{- $eval := "eval" }}
 {{- $args := list "python3" "/opt/alphaseek/skills/evaluation/scripts/search_bench.py" "all" (printf "--reports=/opt/inputs/%s/a7k" $source) "--out=/opt/data/bench" (printf "--repeats=%v" $w.repeats) (printf "--max-turns=%v" $w.maxTurns) (printf "--batch-size=%v" $w.batchSize) (printf "--parallel=%v" ($w.parallel | default 4)) (printf "--max-tasks=%v" $w.maxTasks) (printf "--min-gold-tasks=%v" $w.minGoldTasks) (printf "--min-gold-rows=%v" ($w.minGoldRows | default 15)) (printf "--margin-facts=%v" $w.margin.facts) (printf "--margin-share=%v" $w.margin.share) (printf "--margin-precision=%v" $w.margin.precision) "--arms" }}

@@ -65,14 +65,14 @@ volumeMounts:
   - {name: input-{{ . }}, mountPath: /opt/inputs/{{ . }}, subPath: reports, readOnly: true}
   {{- end }}
 {{- end -}}
-{{- /* The volumes of that container. Takes a dict with root, name (the intent) and optionally inputFrom. */ -}}
+{{- /* The volumes of that container. Takes a dict with root, name (the intent) and optionally inputFrom and configSuffix (-cpu: the config of the workflow without GPU). */ -}}
 {{- define "alphaseek.intentVolumes" -}}
 - name: data
   persistentVolumeClaim:
     claimName: {{ .root.Release.Name }}-{{ .name }}-data
 - name: hermes-config
   configMap:
-    name: {{ .root.Release.Name }}-{{ .name }}-hermes
+    name: {{ .root.Release.Name }}-{{ .name }}-hermes{{ .configSuffix | default "" }}
 {{- with .inputFrom }}
 - name: input-{{ . }}
   persistentVolumeClaim:

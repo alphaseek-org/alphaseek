@@ -25,7 +25,8 @@ support:
   email: support@xflops.io
 
 # The MCP servers, long-lived and reached by Hermes over Streamable HTTP at http://<release>-<server>.<namespace>.svc:<port>/mcp.
-# The chart points Hermes at every enabled server. One Deployment and Service per server, and a PVC for sr1.
+# One Deployment and Service per server, and a PVC for sr1, always. Which servers a run uses is configuration: `mcp` of an
+# intent (and of a workflow with its own config, such as a-share-cpu) lists the servers Hermes is pointed at.
 mcp:
   # Bearer token of the servers and of Hermes. Empty: the chart generates one on the first install and keeps
   # it on upgrades (read from the Secret). Set it to choose your own or to rotate it.
@@ -55,7 +56,6 @@ mcp:
       limits: {cpu: "2", memory: 4Gi}
 
   stocks: # a cache of A-share market data: the only fetcher of the outside sources, read by the runs
-    enabled: true
     port: 8080
     toolTimeout: 60 # seconds; reads are from the cache, so they are quick
     minIntervalSeconds: 1 # between two requests to the outside sources; one request at a time
@@ -68,7 +68,6 @@ mcp:
       limits: {cpu: "1", memory: 1Gi}
 
   crawler:
-    enabled: true
     port: 8080
     toolTimeout: 300 # seconds; crawl waits for the slowest page
     maxUrls: 20 # URLs per crawl call
@@ -98,6 +97,14 @@ workflows:
     timeZone: Asia/Shanghai
     train:
       steps: 50 # steps of the training run the eval can start
+
+  # The a-share intent on a cluster without GPUs: no sr1 (so no deep search and no training), Hermes's own web tools
+  # instead, and no eval step (it reads sr1's counters). Off unless set. It writes to the same reports volume as `a-share`,
+  # so give it another schedule: both ReadWriteOnce volumes are mounted by one run at a time.
+  #   a-share-cpu:
+  #     schedule: "30 18 * * 1-5"
+  #     timeZone: Asia/Shanghai
+  #     mcp: [crawler, stocks] # the servers its config points Hermes at
 
   # Benchmarks our retrieval stack (sr1 search + crawler) against Hermes's built-in web tools on facts harvested from the
   # latest a-share run (docs/design/RFE36-search-benchmark). It runs in the eval intent's image, config and volume, reads
@@ -137,6 +144,7 @@ intents:
   a-share:
     agent: hermes # the agent that runs the intent; only hermes for now
     models: [default] # keys of `models`: the first is the primary, the others are fallbacks tried in order
+    mcp: [sr1, crawler, stocks] # the servers Hermes uses; without sr1 it gets its own web tools (web_search, web_extract) instead
     resources: # ephemeral-storage: a pod with no request is the first evicted when the node runs low on disk
       requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 1Gi}
       limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 4Gi}
@@ -147,6 +155,7 @@ intents:
   eval: # evaluates the latest a-share run: the a-share workflow runs it after a-share and mounts a-share's reports
     agent: hermes
     models: [default]
+    mcp: [sr1, crawler, stocks]
     resources:
       requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
       limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}

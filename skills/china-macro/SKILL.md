@@ -27,7 +27,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tool: `mcp__crawler__crawl`, to read the official pages named under "Where to read it" in `macro-indicators.md`; the Flame sandbox for calculations.
+- Tool: the page-reading tool, to read the official pages named under "Where to read it" in `macro-indicators.md`; the Flame sandbox for calculations.
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
   - `references/macro-indicators.md`: indicators and sources, China conventions, vintage and basis rules, the report template
@@ -63,7 +63,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 - **Input:** the declared indicators; the page list under "Where to read it" in `macro-indicators.md`.
 - **Do:**
-  1. For each indicator, open its release page with `mcp__crawler__crawl` (the statistics bureau, the central bank and the other pages listed there).
+  1. For each indicator, open its release page with the page-reading tool (the statistics bureau, the central bank and the other pages listed there).
   2. Record in the ledger its value, unit, reference period, release date, basis and the URL, applying the China conventions in `macro-indicators.md` (year-on-year or cumulative year-to-date; not seasonally adjusted).
   3. Use search only to find a page the list does not name; a deep-search answer is not a source.
 - **Output:** one ledger row per observation.
@@ -105,5 +105,5 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Limits
 
 - Do not create an executable collector or install a runtime in the host; computations run where the host provides code execution (in AlphaSeek, the Flame sandbox).
-- Find sources with `mcp__sr1__search` (one narrow factual question per call; an answer without sources is not evidence) and read them with `mcp__crawler__crawl`; Hermes's `web` toolset when it is enabled.
+- Find sources with the search tool (one narrow factual question per call; an answer without sources is not evidence) and read them with the page-reading tool; the deployment's tool list (`tools.md`, named in the prompt) says which tools they are.
 - Delegate only public read-only research, and only when the host can contain it (Hermes: `delegate_task`; children inherit the parent's capabilities); otherwise run sequential bounded passes.

@@ -26,7 +26,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - Tools, each checked in step 0:
-  - [mcp](../../tools/mcp.md): `mcp__sr1__search` for deep search (one narrow factual question per call) and `mcp__crawler__crawl` to read pages. Hermes's own web search is not available.
+  - [mcp](../../tools/mcp.md): a search tool (one narrow factual question per call) and a page-reading tool. The deployment's tool list (`tools.md`, named in the prompt) says which tool each is, and the notes of `mcp.md` apply to the MCP ones.
   - [stocks](../../mcps/stocks/README.md): A-share market data and the stage-1 screen from the cluster's cache (`mcp__stocks__universe`, `screen`, `financials`, `quotes`, `status`). Never call the outside market-data sources directly, from the sandbox or anywhere else: one server is their only client, so that no run can get the cluster blocked.
   - [flame](../../tools/flame.md): other data pulls and calculations in the Flame sandbox (`run_code`, `run_codes`), not the local terminal, which has no Python packages. Each call has a hard 420 s ceiling and the work continues after it, so keep each call short.
 - Skills (preloaded), each supplying one input and writing its own report, evidence and handoff under `/opt/data/reports/a7k/<date>/run-<time>/`:
@@ -84,7 +84,7 @@ Write only under `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not
 - **Do:**
   1. Run `date -u +%FT%TZ` and record it as the start.
   2. Resolve `cutoff`.
-  3. Check each tool: call `mcp__stocks__status`; confirm `mcp__sr1__search` and `mcp__crawler__crawl` are listed.
+  3. Check each tool: call `mcp__stocks__status`; confirm the search tool and the page-reading tool of the deployment's tool list are available.
   4. For each skill, look for its handoff under `/opt/data/reports/a7k/*/run-*/` and reuse it instead of running the skill when the rule below holds. Say in the final report which reports were reused, with path and date; a reused report's evidence IDs are cited with its path.
 
      | Report | Reuse when |

@@ -31,6 +31,13 @@ find "$dest" -name 'test_*.py' -delete
 
 prompt="Run the '$intent' intent. Read $root/intents/$intent/intent.md and the tool docs it links under $root/tools/, then carry it out with the skills it names ($skills) and the intent's default parameters. Follow the intent's output rules and the skills' persistence rules, and cite every fact. Write in Simplified Chinese."
 
+# The tools of this deployment, from the chart: the tool for each capability the intent and the skills ask for (search, read a page).
+tools="$(dirname "$config")/tools.md"
+if [ -r "$tools" ]; then
+  cp "$tools" "$home/tools.md"
+  prompt="$prompt The tools of this deployment are listed in $home/tools.md: it names the tool for each capability the intent and the skills ask for, such as search and reading a page."
+fi
+
 # One file per run, named with the UTC date, the time, and the pod, and never overwritten: runs of an intent
 # share the data volume and can start in the same second. The date is also the directory, to browse by day.
 dir="$home/reports/$intent/$(date -u +%Y-%m-%d)"

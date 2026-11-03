@@ -1,6 +1,6 @@
 # Tool: mcp
 
-Tools from the AlphaSeek MCP servers, which the Helm chart deploys and points Hermes at. Hermes registers them as `mcp__<server>__<tool>`. They replace Hermes's built-in web search and page extraction, which the chart does not enable.
+Tools from the AlphaSeek MCP servers, which the Helm chart deploys and points Hermes at. Hermes registers them as `mcp__<server>__<tool>`. Where a config lists them, they replace Hermes's built-in web search and page extraction; a config without sr1 keeps Hermes's own web tools instead (`tools.md` of the deployment says which).
 
 | Tool | Server | Use it for |
 |---|---|---|

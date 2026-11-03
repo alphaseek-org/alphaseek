@@ -2,14 +2,40 @@
 {{- if not $intent.models }}{{ fail (printf "intents.%s.models needs at least one model" $name) }}{{ end }}
 {{- range $intent.models }}{{ if not (index $.Values.models .) }}{{ fail (printf "intents.%s.models names %s, which is not under models" $name .) }}{{ end }}{{ end }}
 {{- $model := index $.Values.models (first $intent.models) }}
+{{- /* Each intent gets its Hermes config, and with workflows.a-share-cpu set a second one, -cpu, for that workflow. The servers Hermes uses come from intents.NAME.mcp, and for -cpu from workflows.a-share-cpu.mcp; without sr1 the agent gets its own web tools. */}}
+{{- $cpu := index $.Values.workflows "a-share-cpu" }}
+{{- range $suffix := ternary (list "" "-cpu") (list "") (not (empty $cpu)) }}
+{{- $use := ternary ($cpu.mcp | default (list "crawler" "stocks")) ($intent.mcp | default (list "sr1" "crawler" "stocks")) (eq $suffix "-cpu") }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ $.Release.Name }}-{{ $name }}-hermes
+  name: {{ $.Release.Name }}-{{ $name }}-hermes{{ $suffix }}
   labels: {{- include "alphaseek.labels" $ | nindent 4 }}
 data:
   # No secrets: credentials come from the environment (key_env).
+  tools.md: |
+    # Tools of this deployment
+
+    The intent and the skills ask for capabilities; this is the tool for each. The servers are the ones this run's config lists.
+
+    | Capability | Tool |
+    |---|---|
+    {{- if has "sr1" $use }}
+    | Search: one narrow factual question per call | `mcp__sr1__search` (deep search; see tools/mcp.md) |
+    {{- else }}
+    | Search: one narrow factual question per call | `web_search` (Hermes's own). Its results are leads: read the page before citing a figure, and record such a source as found by `web` |
+    {{- end }}
+    {{- if has "crawler" $use }}
+    | Read a page | `mcp__crawler__crawl` |
+    {{- else }}
+    | Read a page | `web_extract` (Hermes's own) |
+    {{- end }}
+    {{- if has "stocks" $use }}
+    | A-share market data | the `mcp__stocks__*` tools |
+    {{- else }}
+    | A-share market data | none in this deployment: report it as a gap |
+    {{- end }}
   config.yaml: |
     model:
       default: {{ $model.name | quote }}
@@ -35,8 +61,9 @@ data:
       enabled:
         - alphaseek-flame
     # Hermes reads the toolsets of a run from platform_toolsets (a top-level `toolsets` key is ignored).
-    # No web, browser or code_execution: the agent searches with deep search (mcp__sr1__search), reads pages
-    # with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on.
+    # No browser or code_execution: the agent searches with deep search (mcp__sr1__search), reads pages
+    # with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on. Without sr1 among
+    # the servers there is no deep search, so Hermes's own web tools (web_search, web_extract) come back.
     platform_toolsets:
       cli:
         - terminal
@@ -44,14 +71,15 @@ data:
         - skills
         - todo
         - flame
+        {{- if not (has "sr1" $use) }}
+        - web
+        {{- end }}
     agent:
       max_turns: 90
       reasoning_effort: medium
-    {{- $servers := list }}
-    {{- range $name := list "sr1" "crawler" "stocks" }}{{ if (index $.Values.mcp $name).enabled }}{{ $servers = append $servers $name }}{{ end }}{{ end }}
-    {{- if $servers }}
+    {{- if $use }}
     mcp_servers:
-      {{- range $name := $servers }}
+      {{- range $name := $use }}
       {{- $server := index $.Values.mcp $name }}
       {{ $name }}:
         url: {{ printf "http://%s-%s.%s.svc:%v/mcp" $.Release.Name $name $.Release.Namespace $server.port | quote }}
@@ -65,4 +93,5 @@ data:
       backend: local
       cwd: /opt/data
       timeout: 180
+{{- end }}
 {{- end }}
