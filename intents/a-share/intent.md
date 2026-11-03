@@ -33,7 +33,7 @@ The target of the run. How to reach it (the steps, the skills, the tools, the ti
 
 Write only under `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable.
 
-The handoff's counts, one per line after `status:`: `verified: <names that passed>`, `tried: <names tried>`, `searches: <search calls>`, `pages_read: <pages opened>`, `evidence_rows: <rows in the ledger>`, `checked_rows: <rows that pass the content check>`. `status: complete` only when `verified` equals `list_size` or `tried` equals the shortlist size; otherwise `status: incomplete`.
+The handoff's counts, one per line after `status:`: `verified: <names that passed>`, `tried: <names tried>`, `searches: <search calls>`, `pages_read: <pages opened>`, `evidence_rows: <rows in all the run's ledgers>`, `checked_rows: <rows in them that pass the content check>`. `status: complete` only when `verified` equals `list_size` or `tried` equals the shortlist size; otherwise `status: incomplete`.
 
 ## Expectations
 

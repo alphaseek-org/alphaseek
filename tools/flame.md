@@ -45,6 +45,7 @@ What that costs:
 
 - **No isolation between runs.** Any run of any intent in the release can read and overwrite another's `/tmp`
 - **One executor.** The sandbox is a single instance, so concurrent runs queue on it, and a long snippet in one run delays the others
+- **Sub-agents share it.** A sub-agent runs in the same process as its parent and uses the same sandbox and session: the parent and its sub-agents share `/tmp` and queue on the one executor, so each script writes under its own path. `run_codes` is the parallel route
 - **A held executor.** The sandbox keeps its executor until someone closes it, for example `flmctl close -s alphaseek-sandbox-<namespace>-<release>`; the next run then opens a new one
 
 The plugin copes with a long-lived sandbox changing under it. If it was closed, the next one is created under the same name with a numeric suffix (`-1`, `-2`, ...), because a closed session keeps its id in Flame. A suspended sandbox is resumed, and starts fresh. If the sandbox is closed or deleted while a call is using it, the call is retried once on a reopened one.

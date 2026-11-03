@@ -182,20 +182,45 @@ def ledger_content(text: str) -> dict:
     }
 
 
+def run_ledgers_content(run: Path) -> dict | None:
+    """The content check over every evidence ledger of the run (`*_evidence.md`): a sub-agent writes its own, and the final
+    one cites the others. Counts are summed, example ids are prefixed with their file's stem, and a file with no table
+    (a note that points elsewhere) adds nothing. None when the final ledger is missing."""
+    if not (run / "a_share_pick_evidence.md").is_file():
+        return None
+    total = {"rows": 0, "public_rows": 0, "unverified_public_rows": 0, "with_excerpt": 0, "with_says": 0}
+    total |= {"numeric_rows": 0, "value_in_excerpt": 0, "no_excerpt_ids": [], "value_not_in_excerpt_ids": []}
+    columns, files = [], []
+    for ledger in sorted(run.glob("*_evidence.md")):
+        part = ledger_content(ledger.read_text(encoding="utf-8"))
+        if not part["rows"]:
+            continue
+        files.append(ledger.name)
+        columns.append(part["has_columns"])
+        for key in total:
+            if isinstance(total[key], list):
+                total[key] += [f"{ledger.stem.removesuffix('_evidence')}:{i}" for i in part[key]]
+            else:
+                total[key] += part[key]
+    total["no_excerpt_ids"], total["value_not_in_excerpt_ids"] = (
+        total["no_excerpt_ids"][:5],
+        total["value_not_in_excerpt_ids"][:5],
+    )
+    return total | {"has_columns": bool(columns) and all(columns), "ledgers": files}
+
+
 def content_issues(content: dict) -> list[str]:
     """Findings of the content check of the ledger (the a-share intent's Content check)."""
     if not content["rows"]:
-        return ["a_share_pick_evidence.md: no ledger rows"]
+        return ["evidence ledgers: no ledger rows"]
     if not content["public_rows"]:
-        return ["a_share_pick_evidence.md: no row cites a public page (a URL)"]
+        return ["evidence ledgers: no row cites a public page (a URL)"]
     issues = []
     if not content["has_columns"]:
-        issues.append(
-            "a_share_pick_evidence.md: no Excerpt and Says columns, so no source can be checked for its content"
-        )
+        issues.append("evidence ledgers: no Excerpt and Says columns, so no source can be checked for its content")
     elif content["with_excerpt"] < MIN_SHARE * content["public_rows"]:
         issues.append(
-            f"a_share_pick_evidence.md: {content['public_rows'] - content['with_excerpt']} of {content['public_rows']} "
+            f"evidence ledgers: {content['public_rows'] - content['with_excerpt']} of {content['public_rows']} "
             f"public rows have no excerpt (for example {', '.join(content['no_excerpt_ids'])})"
         )
     if (
@@ -230,13 +255,11 @@ def report_checks(run: Path, intent_file: Path | None = None) -> dict:
     rows = table_rows(text, "### 核验表")
     if text and rows < 9:
         issues.append(f"a_share_pick.md: {rows} verification rows (at least 3 per finalist, 5 finalists = 15 expected)")
-    ledger = run / "a_share_pick_evidence.md"
-    if ledger.is_file():
-        content = ledger_content(ledger.read_text(encoding="utf-8"))
-        issues += content_issues(content)
-    else:
-        content = None
+    content = run_ledgers_content(run)
+    if content is None:
         issues.append("missing a_share_pick_evidence.md")
+    else:
+        issues += content_issues(content)
     return {
         "run": str(run),
         "content": content,
