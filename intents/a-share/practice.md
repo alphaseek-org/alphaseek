@@ -27,7 +27,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 
 ## Ledger habit
 
-Read each page before you count it. When you open a page, write its ledger row at once: copy the passage that holds the figure, date or statement into `Excerpt` (at most 200 characters, verbatim) and put what the page says in `Says`, in your own words. If you cannot find the passage, the page is not evidence for that row: look again, open another source, or list a gap. Do not fill the counts of the intent from headlines, search snippets or pages you only skimmed. Write the rows into `a_share_pick_evidence.md` as you go, and keep the sub-reports' ledgers there too (cite their IDs), so the final ledger is the one place the content can be checked.
+Read each page before you count it. When you open a page, write its ledger row at once: copy the passage that holds the figure, date or statement into `Excerpt` (at most 200 characters, verbatim) and put what the page says in `Says`, in your own words. If you cannot find the passage, the page is not evidence for that row: look again, open another source, or list a gap. Do not fill the counts of the intent from headlines, search snippets or pages you only skimmed. Write the rows into the report's own ledger as you go. Each report (a sub-agent's too) keeps its ledger next to it; the final ledger carries the final report's own facts and cites the others by file and ID. The counts in the handoff cover every ledger of the run.
 
 ## Time plan
 
@@ -62,6 +62,7 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
 
 - **Input:** the cutoff, the skills.
 - **Do:**
+  - 1.0 **Sub-agents.** If the tool list has a sub-agent tool, give `china-macro`, `usa-macro` and `industry-trend` to three separate sub-agents, one task each in one call, and do 1.4 yourself while they run. A sub-agent knows nothing of this conversation, so each task is self-contained: its goal names the skill to load and follow, the cutoff, the run directory, the files to write (`<stem>.md`, `<stem>_evidence.md` and `<stem>_handoff.md`, with the Ledger habit) and what to answer (the paths, the handoff status and the counts). Wait for the three answers, check each packet against 1.5, and send a sub-agent back to what is short. Without a sub-agent tool, run the skills in the order below.
   - 1.1 `china-macro`: as of the cutoff, growth and demand, prices, money and credit, and policy direction. Hand over the indicators, each with value, reference period, release date and basis, and one sentence on what it means for A-share AI equities.
   - 1.2 `usa-macro`: policy rate and its guidance, Treasury yields, the dollar, and growth, in the same form, and one sentence on what they mean for global AI spending and for A-shares.
   - 1.3 `industry-trend`: for the last 12 months, in the US and China, from papers, company news, deals and policy, one direction (`rising`, `flat`, `falling`, `unclear`) per AI layer (energy and power, hardware, software and platforms, models, applications), with the size of the change, the strongest evidence against, and the largest policy headwind (for example export controls).

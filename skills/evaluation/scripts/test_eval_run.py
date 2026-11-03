@@ -122,6 +122,20 @@ class Content(unittest.TestCase):
         ledger = LEDGER + "| A3 | 500 | mcp__stocks__status | | cache |\n"
         self.assertEqual(eval_run.ledger_content(ledger)["public_rows"], 2)
 
+    def test_every_ledger_of_the_run_counts_and_ids_name_their_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp))
+            (run / "china_macro_evidence.md").write_text(
+                "| ID | Value and unit | Source | Excerpt | Says |\n|---|---|---|---|---|\n"
+                "| M1 | 4.6% | https://s.example/a | grew 4.6% | growth |\n"
+                "| M2 | 7 | https://s.example/b | | page |\n"
+            )
+            (run / "usa_macro_evidence.md").write_text("See a_share_pick_evidence.md. No separate rows.\n")
+            content = eval_run.run_ledgers_content(run)
+        self.assertEqual((content["public_rows"], content["with_excerpt"]), (4, 3))
+        self.assertEqual(content["no_excerpt_ids"], ["china_macro:M2"])
+        self.assertEqual(content["ledgers"], ["a_share_pick_evidence.md", "china_macro_evidence.md"])
+
     def test_the_run_checks_carry_the_content_and_flag_a_missing_ledger(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = make_run(Path(tmp), ledger=None)
