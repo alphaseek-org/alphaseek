@@ -16,7 +16,7 @@ AlphaSeek turns research questions into scheduled, source-cited analyses. An AI 
 | MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, loaded models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `stocks` caches A-share market data, read as of a date. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a model it keeps loaded | [`mcps/`](mcps/README.md) |
 | Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronWorkflows and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
 
-The skills, the tools, and the MCP servers do not know about intents. An intent only names the skills and tools it needs (`skills: [china-top-company]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
+The skills, the tools, and the MCP servers do not know about intents. An intent is a target (`intent.md`) with a suggested practice (`practice.md`, which names the skills it needs: `skills: [china-top-company]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
 
 ## Deploy
 

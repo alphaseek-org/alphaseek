@@ -2,9 +2,10 @@
 
 An intent is a named research goal of AlphaSeek, an investment research platform built on [Flame](https://xflops.io), with fixed parameters, scope, and output. Each lives in `intents/<name>/`:
 
-- `intent.md` — front matter naming the skills it runs on (`skills: [china-top-company]`), then parameters, tools used (by name, from [`tools/`](../tools/README.md)), universe, ranking method, output
+- `intent.md`: the **target**. Parameters, outputs, testable expectations (minimums, time ceiling, what the report may and must not state), the decision rule and the definitions that say what a correct result is. It names no tool, no skill and no step.
+- `practice.md`: the **suggested way**. The skills it runs on (`skills: [china-top-company]` in its front matter), the capabilities and tools it uses (from [`tools/`](../tools/README.md)), the steps with their time plan, and what to do when something fails. It is advice: the agent may take another way when every expectation of the intent still holds, and says in the report what it did differently.
 
-Intents run on top of the standalone skills in [`skills/`](../skills): they tell the agent what to research and call the skills they name for sourcing and analysis. The skills do not know about intents and never link into this directory. Hermes deployments run an intent by name: `run-intent <name>` reads `intents/<name>/intent.md` and preloads the skills it declares. Add an intent by copying [`_template/intent.md`](_template/intent.md).
+Intents run on top of the standalone skills in [`skills/`](../skills): the practice tells the agent which skills to call for sourcing and analysis. The skills do not know about intents and never link into this directory. Hermes deployments run an intent by name: `run-intent <name>` preloads the skills the practice declares and tells the agent to read both files; the runner checks only the target (`reports`, `sections` and `budget_minutes` in the intent's front matter). Add an intent by copying [`_template/`](_template).
 
 | Intent | Goal |
 |---|---|

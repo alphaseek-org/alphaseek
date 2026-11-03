@@ -121,7 +121,7 @@ Every run of a release shares one Flame sandbox and one session, named `alphasee
 
 ## Add an intent
 
-Add `intents/<name>/intent.md` (start from `intents/_template/intent.md`), rebuild and push the image, and add an entry under `intents:` in `values.yaml`. To schedule it, write a workflow template for it in `templates/` (see `workflows/a-share.yaml`) and give it a schedule under `workflows:`:
+Add `intents/<name>/intent.md` and `practice.md` (start from `intents/_template/`), rebuild and push the image, and add an entry under `intents:` in `values.yaml`. To schedule it, write a workflow template for it in `templates/` (see `workflows/a-share.yaml`) and give it a schedule under `workflows:`:
 
 ```yaml
 intents:
