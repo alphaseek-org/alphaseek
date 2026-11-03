@@ -31,10 +31,16 @@ class Harness(unittest.TestCase):
         self.root = self.tmp / "root"
         shutil.copytree(REPO / "tools" / "flame", self.root / "tools" / "flame")
 
-    def intent(self, name, text):
+    def intent(self, name, text, practice=True):
+        """Write intent.md, and practice.md with the `skills:` line of the front matter (the practice names the skills)."""
         folder = self.root / "intents" / name
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "intent.md").write_text(text)
+        lines = text.split("\n")
+        skills = [line for line in lines[1:] if line.startswith("skills:")] if lines[0] == "---" else []
+        (folder / "intent.md").write_text("\n".join(line for line in lines if line not in skills))
+        if practice:
+            front = "---\n" + "\n".join(skills) + "\n---\n" if skills else ""
+            (folder / "practice.md").write_text(front + "\n# Practice\n")
 
     def run_intent(self, name, root=None, extra_env=None):
         env = {
@@ -61,10 +67,17 @@ class RunIntentTests(Harness):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(args[args.index("--skills") + 1], "a7k")
         prompt = args[args.index("-z") + 1]
-        self.assertIn("the skills it names (a7k)", prompt)
+        self.assertIn("the skills (a7k)", prompt)
         self.assertIn("intents/demo/intent.md", prompt)
+        self.assertIn("intents/demo/practice.md", prompt)
         reports = list((self.tmp / "home" / "reports" / "demo").glob("*/report-*.md"))
         self.assertEqual([r.read_text() for r in reports], ["report\n"])
+
+    def test_an_intent_without_a_practice_is_refused(self):
+        self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n", practice=False)
+        done, _ = self.run_intent("demo")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("no practice.md", done.stderr)
 
     def test_several_skills_are_passed_comma_separated(self):
         self.intent("demo", "---\nskills: [a7k, macro-radar]  # comment\n---\n\n# Intent: demo\n")
@@ -131,8 +144,18 @@ class RepositoryTests(unittest.TestCase):
                 return [s.strip() for s in line.split("[", 1)[1].split("]", 1)[0].split(",") if s.strip()]
         return []
 
+    def test_every_intent_has_a_practice_and_names_no_tool_or_skill(self):
+        names = re.compile(
+            r"mcp__|\bcrawl\b|web_search|web_extract|run_codes?\b|`(?:china|usa)-[a-z-]+`|industry-trend|enterprise-analysis|eval_run\.py"
+        )
+        for folder in sorted(p for p in (REPO / "intents").iterdir() if p.is_dir() and not p.name.startswith("_")):
+            self.assertTrue((folder / "practice.md").is_file(), f"{folder} has no practice.md")
+            intent = (folder / "intent.md").read_text()
+            self.assertNotIn("\n## Procedure", intent, f"{folder}: steps belong in practice.md")
+            self.assertEqual(names.findall(intent), [], f"{folder}: the intent names a tool or a skill")
+
     def test_every_intent_declares_existing_skills(self):
-        intents = sorted((REPO / "intents").glob("*/intent.md"))
+        intents = sorted((REPO / "intents").glob("*/practice.md"))
         self.assertTrue(intents)
         for path in intents:
             skills = self.declared(path)
@@ -142,7 +165,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_the_real_a_share_intent_runs_on_all_six_skills(self):
         self.assertEqual(
-            self.declared(REPO / "intents" / "a-share" / "intent.md"),
+            self.declared(REPO / "intents" / "a-share" / "practice.md"),
             [
                 "china-macro",
                 "usa-macro",
@@ -154,7 +177,7 @@ class RepositoryTests(unittest.TestCase):
         )
 
     def test_the_eval_intent_runs_on_the_evaluation_skill_and_its_script_exists(self):
-        self.assertEqual(self.declared(REPO / "intents" / "eval" / "intent.md"), ["evaluation"])
+        self.assertEqual(self.declared(REPO / "intents" / "eval" / "practice.md"), ["evaluation"])
         for script in ("eval_run.py", "sr1_train.py"):
             self.assertTrue((REPO / "skills" / "evaluation" / "scripts" / script).is_file())
 

@@ -7,15 +7,17 @@ intent="${1:?usage: run-intent INTENT}"
 root="${ALPHASEEK_ROOT:-/opt/alphaseek}"
 home="${HERMES_HOME:-/opt/data}"
 config="${ALPHASEEK_CONFIG:-/etc/alphaseek/hermes/config.yaml}"
-intent_file="$root/intents/$intent/intent.md"
+intent_file="$root/intents/$intent/intent.md"   # the target
+practice_file="$root/intents/$intent/practice.md" # the suggested way: the skills and the steps
 [ -r "$intent_file" ] || { echo "unknown intent: $intent" >&2; exit 2; }
+[ -r "$practice_file" ] || { echo "intent $intent has no practice.md" >&2; exit 2; }
 
-# The skills the intent runs on: `skills: [a, b]` in its front matter, passed to Hermes comma-separated.
+# The skills the practice runs on: `skills: [a, b]` in its front matter, passed to Hermes comma-separated.
 skills="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
-  /^skills:/ { sub(/^skills:[ \t]*\[/, ""); sub(/\][ \t]*(#.*)?$/, ""); gsub(/[ \t]*,[ \t]*/, ","); gsub(/^[ \t]+|[ \t]+$/, ""); print }' "$intent_file")"
+  /^skills:/ { sub(/^skills:[ \t]*\[/, ""); sub(/\][ \t]*(#.*)?$/, ""); gsub(/[ \t]*,[ \t]*/, ","); gsub(/^[ \t]+|[ \t]+$/, ""); print }' "$practice_file")"
 # One or more lowercase names, comma-separated. The C locale keeps [a-z] from matching capitals.
 if ! printf '%s' "$skills" | LC_ALL=C grep -Eq '^[a-z0-9-]+(,[a-z0-9-]+)*$'; then
-  echo "intent $intent must declare skills: [name, ...] (lowercase letters, digits, hyphens) in its front matter" >&2
+  echo "the practice of intent $intent must declare skills: [name, ...] (lowercase letters, digits, hyphens) in its front matter" >&2
   exit 2
 fi
 
@@ -29,7 +31,7 @@ rm -rf "$dest"
 cp -r "$root/tools/flame" "$dest"
 find "$dest" -name 'test_*.py' -delete
 
-prompt="Run the '$intent' intent. Read $root/intents/$intent/intent.md and the tool docs it links under $root/tools/, then carry it out with the skills it names ($skills) and the intent's default parameters. Follow the intent's output rules and the skills' persistence rules, and cite every fact. Write in Simplified Chinese."
+prompt="Run the '$intent' intent. Read its target, $root/intents/$intent/intent.md, and its practice, $root/intents/$intent/practice.md, which suggests the steps, the skills ($skills) and the tools (the tool docs it links are under $root/tools/). The target is what the run must achieve and the practice is advice on how: take another way when every expectation of the target still holds, and say in the report what you did differently. Use the intent's default parameters, follow the intent's output rules and the skills' persistence rules, and cite every fact. Write in Simplified Chinese."
 
 # The tools of this deployment, from the chart: the tool for each capability the intent and the skills ask for (search, read a page).
 tools="$(dirname "$config")/tools.md"

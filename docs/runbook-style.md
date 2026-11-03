@@ -59,12 +59,14 @@ Keep the front matter. The body, in this order:
 
 Reference files (`references/*.md`) stay as the detailed rules for one topic; a step names the reference it needs and the section.
 
-## Intent (`intents/<name>/intent.md`)
+## Intent (`intents/<name>/intent.md` and `practice.md`)
 
-Keep the front matter (`skills`, and `reports`, `sections`, `budget_minutes` when the runner should check them). The body, in this order:
+An intent is two files. The **intent** is the target: what the run must achieve and how a result is judged. The **practice** is the suggestion: the steps, skills and tools that usually get there. The intent names no tool, no skill and no step; the practice may name them and is advice, so the agent may take another way when every expectation of the intent holds and says what it did differently.
+
+`intent.md` keeps the front matter the runner checks (`reports`, `sections`, `budget_minutes`). The body, in this order:
 
 ```markdown
-# Intent: <name>: runbook
+# Intent: <name>
 
 **Goal.** One sentence.
 
@@ -72,23 +74,35 @@ Keep the front matter (`skills`, and `reports`, `sections`, `budget_minutes` whe
 | Input | Default | Meaning |
 |---|---|---|
 
-## Preconditions
-- Tools, data, services; how to check each is there
-
 ## Outputs
 | Output | Where | Form |
 |---|---|---|
 
 ## Expectations
-- The time budget, the minimums, the files and headings that must exist, what the report may and must not state
+- The time ceiling, the minimums, the files and headings that must exist, what the report may and must not state
+
+## Decision rule / Definitions (when the result needs them)
+
+## Failure statuses
+| Situation | Handoff status |
+|---|---|
+```
+
+`practice.md` keeps the front matter `skills: [...]`. The body, in this order:
+
+```markdown
+# Practice: <name>
+
+## Preconditions
+- The capabilities and tools the steps need, and how to check each is there
 
 ## Procedure
 ### Step 1: <verb phrase>   (time budget)
 - **Input / Do / Output / Done when / If it fails**
 
 ## Failure handling
-| Situation | Action | Status |
-|---|---|---|
+| Situation | Action |
+|---|---|
 ```
 
 An intent's phases are its steps; sub-steps are numbered `1.1`, `1.2`.
