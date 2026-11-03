@@ -2,6 +2,7 @@
 {{- $w := index .Values.workflows "a-share-cpu" }}
 {{- if $w }}
 {{- $run := "a-share" }}
+{{- $prompt := $w.prompt | default "The sr1 search tool is not available in this deployment: wherever the intent or the skills name mcp__sr1__search, search with Hermes's web_search and web_extract tools instead (one narrow factual question per call), read pages with mcp__crawler__crawl or web_extract, and record such a source as found by web. Do not stop for a missing sr1." }}
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:
@@ -22,6 +23,6 @@ spec:
       - name: run
         activeDeadlineSeconds: 5400
         retryStrategy: {limit: 1, retryPolicy: OnError}
-        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main") | nindent 10 }}
+        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main" "extraEnv" (list (dict "name" "ALPHASEEK_PROMPT_EXTRA" "value" $prompt))) | nindent 10 }}
         volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run "configSuffix" "-cpu") | nindent 10 }}
 {{- end }}
