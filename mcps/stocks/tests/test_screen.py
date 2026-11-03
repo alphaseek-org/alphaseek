@@ -14,7 +14,7 @@ import common  # noqa: E402
 import screen  # noqa: E402
 import server  # noqa: E402
 from service import Service  # noqa: E402
-from sources import Fetcher  # noqa: E402
+from akshare_source import AkSource  # noqa: E402
 from store import Store  # noqa: E402
 
 ELEC = "制造业-计算机、通信和其他电子设备制造业"
@@ -47,6 +47,14 @@ class Percentiles(unittest.TestCase):
     def test_fewer_than_five_values_is_refused(self):
         with self.assertRaises(ValueError):
             screen.percentile(1, [1, 2, 3, 4], True)
+
+
+class Industries(unittest.TestCase):
+    def test_banks_brokers_and_insurers_are_financial_by_csrc_or_shenwan_name(self):
+        for name in ("金融业-货币金融服务", "银行Ⅱ", "证券Ⅱ", "保险Ⅱ", "多元金融"):
+            self.assertTrue(screen.is_financial(name), name)
+        for name in ("半导体", "通信设备", "制造业-计算机、通信和其他电子设备制造业", None, ""):
+            self.assertFalse(screen.is_financial(name), name)
 
 
 class Scoring(unittest.TestCase):
@@ -203,7 +211,7 @@ class RunScreen(unittest.TestCase):
 class Tool(unittest.TestCase):
     def test_inputs_are_validated_and_the_tool_runs(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"ALPHASEEK_STATE_DIR": tmp}):
-            server.service = Service(RunScreen().store(), Fetcher(min_interval=0))
+            server.service = Service(RunScreen().store(), AkSource(min_interval=0))
             self.addCleanup(setattr, server, "service", None)
             for bad in ({"top_x": 2}, {"list_size": 0}, {"as_of": "x"}, {"industries": "x"}):
                 with self.assertRaises(common.ToolError):

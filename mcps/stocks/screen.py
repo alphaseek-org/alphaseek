@@ -19,7 +19,9 @@ from store import Store
 
 WEIGHTS = {"quality": 0.40, "growth": 0.25, "valuation": 0.20, "liquidity": 0.15}
 MIN_COVERAGE = 0.70
-FINANCIAL_INDUSTRY = re.compile(r"^金融业")  # CSRC: banks, capital markets, insurance, other finance
+FINANCIAL_INDUSTRY = re.compile(
+    r"^(金融业|银行|证券|保险|多元金融)"
+)  # banks, brokers, insurers, other finance (CSRC or Shenwan names)
 
 # metric -> (component, higher is better, usable when)
 METRICS = {

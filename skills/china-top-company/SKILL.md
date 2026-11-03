@@ -24,7 +24,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 | `layers` | no | all five | Energy and power, hardware, software and platforms, models, applications |
 | `top_x` | no | 100 | Universe size: the largest names by total market cap in CNY |
 | `list_size` | no | 10 per layer | Maximum names in the ranking; a shorter verified list is correct |
-| `industries` | no | none | CSRC industry words that restrict the universe (for the AI theme, see the intent) |
+| `industries` | no | none | Industry words (Shenwan level 2) that restrict the universe (for the AI theme, see the practice) |
 | `preset` | no | none | `core`, `value`, `high-growth` or `emerging`; used only when the request asks for one |
 | language | no | Simplified Chinese | Language of the report |
 

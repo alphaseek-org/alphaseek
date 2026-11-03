@@ -1,165 +1,188 @@
-"""Filling and reading the cache: refresh from the outside sources through one Fetcher, read as of a date.
+"""Filling and reading the cache: refresh from AKShare once a day, read as of a date.
 
-A refresh runs one at a time, in the background, and reports its progress. It lists the largest A-shares by market cap
-(Sina), fetches the profile (industry) and the latest financial periods (Eastmoney) of the top names, and can backfill
-daily closes (Tencent). Every step stops at once if a source refuses us (Fetcher raises Blocked), keeps what it already
-stored, and says so in `status`.
+A refresh runs one at a time, in the background, and reports its progress. It downloads the whole market (the spot table:
+price, PE, PB, market cap, traded value), the results and balance sheet of the last reporting periods (every company at
+once, with industry and announcement date), and, for the largest names that lack them, the valuation history of the last
+trading days, so a past `as_of` can be answered. Once the day's session is over and the cache holds that final day, a
+refresh is skipped unless it is forced: the market is fetched once a day, and a research run only ever reads the cache.
+Every step stops at once if the source refuses us (AkSource raises Blocked), keeps what it already stored, and says so in
+`status`.
 """
 
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Callable
 
+import akshare_source as ak
 import common
-import sources
-from sources import Blocked, Fetcher, SourceError
+from akshare_source import AkSource, Blocked, SourceError
 from store import Store
 
-PROFILE_FRESH_DAYS = 30
-SINA_PAGE = 80
+LATEST_PERIODS_REFETCHED = 2  # the newest reporting periods change as companies announce; older ones are kept as stored
+COVERED = 0.9  # a name with this share of the window's days in the cache needs no history download
 
 
-def chunks(items: list, size: int) -> list[list]:
-    return [items[i : i + size] for i in range(0, len(items), size)]
+def brief(steps: dict[str, Any]) -> dict[str, Any]:
+    """The steps for the log, with a failed list shortened to its count so the entry stays small and readable as JSON."""
+    return {
+        name: {k: v for k, v in step.items() if k != "failed"}
+        | ({"failed": len(step["failed"])} if step.get("failed") else {})
+        for name, step in steps.items()
+    }
+
+
+def window_of(calendar: list[str], day: str, days: int) -> list[str]:
+    """The last `days` trading days up to and including `day`, oldest first."""
+    upto = sorted(d for d in calendar if d <= day)
+    return upto[-days:] if days else []
 
 
 class Service:
-    def __init__(self, store: Store, fetcher: Fetcher, *, clock: Callable[[], datetime] = common.now_china):
-        self.store, self.fetcher, self._clock = store, fetcher, clock
+    def __init__(self, store: Store, source: AkSource, *, clock: Callable[[], datetime] = common.now_china):
+        self.store, self.source, self._clock = store, source, clock
         self._job_lock = threading.Lock()
+        self._calendar: list[str] = []
         self.job: dict[str, Any] = {"state": "idle"}
 
     # ---- refresh steps: each returns what it did and raises Blocked/SourceError to stop ----
 
+    def calendar(self) -> list[str]:
+        if not self._calendar:
+            self._calendar = self.source.trade_calendar()
+        return self._calendar
+
     def market_day(self) -> tuple[str, bool]:
-        return sources.parse_clock(self.fetcher.get("http://qt.gtimg.cn/q=sh000001", encoding="gbk"))
+        return ak.market_day(self.calendar(), self._clock())
 
-    def refresh_universe(self, top_n: int) -> dict[str, Any]:
-        """The top_n A-shares by market cap, with price, PE, PB, market cap and traded value, on the trading day."""
+    def refresh_universe(self) -> dict[str, Any]:
+        """Every SSE and SZSE A-share with price, PE, PB, market cap and traded value, on the latest trading day."""
         day, final = self.market_day()
-        at, rows = common.utc_stamp(), []
-        for page in range(1, (top_n + SINA_PAGE - 1) // SINA_PAGE + 1):
-            text = self.fetcher.get(
-                sources.sina_list_url(page, SINA_PAGE), referer="https://finance.sina.com.cn", encoding="gbk"
-            )
-            got = sources.parse_sina_list(text)
-            rows += got
-            if len(got) < SINA_PAGE:
-                break
-            self._progress(f"universe page {page}")
-        rows = rows[:top_n]
-        self.store.upsert_securities([{**r, "updated": at} for r in rows])
-        self.store.upsert_quotes(
-            [{**r, "date": day, "final": int(final), "source": "sina", "fetched_at": at} for r in rows]
-        )
-        return {"quote_date": day, "final": final, "names": len(rows)}
-
-    def _try(self, failed: list, what: Any, url: str, **kw: Any) -> str | None:
-        """Fetch one item; a source error is recorded and skipped, a refusal (Blocked) ends the refresh."""
-        try:
-            return self.fetcher.get(url, **kw)
-        except Blocked:
-            raise
-        except SourceError as error:
-            failed.append({"item": what, "error": common.redact(str(error))[:160]})
-            return None
-
-    def refresh_profiles(self, codes: list[str]) -> dict[str, Any]:
-        """Industry and listing date of the codes with no profile or an old one."""
         at = common.utc_stamp()
-        old = (datetime.fromisoformat(at.rstrip("Z")) - timedelta(days=PROFILE_FRESH_DAYS)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
-        todo = self.store.codes_without_profile(codes, old)
-        done, failed = 0, []
-        for batch in chunks(todo, 40):
-            url = sources.eastmoney_url(
-                "RPT_F10_ORG_BASICINFO",
-                "SECUCODE,SECURITY_NAME_ABBR,CSRC_INDUSTRY_NAME,SWINDUSTRY_NAME2,LISTING_DATE",
-                sources.in_filter("SECUCODE", batch),
-                len(batch),
-            )
-            if (text := self._try(failed, batch, url)) is not None:
-                done += self.store.set_profiles([sources.profile_row(r, at) for r in sources.parse_eastmoney(text)])
-                self._progress(f"profiles {done}/{len(todo)}")
-        return {"requested": len(todo), "stored": done, **({"failed": failed} if failed else {})}
+        rows = self.source.spot()
+        self.source.save(rows, day, "spot")
+        securities, quotes = ak.parse_spot(rows, day, final, at)
+        if not quotes:
+            raise SourceError("the spot table has no A-share rows")
+        self.store.upsert_securities(securities)
+        self.store.upsert_quotes(quotes)
+        return {"quote_date": day, "final": final, "names": len(quotes)}
 
-    def refresh_financials(self, codes: list[str], periods: int = 6) -> dict[str, Any]:
-        """The latest reporting periods of the codes, each with its announcement date."""
-        at, done, failed = common.utc_stamp(), 0, []
-        columns = "SECUCODE,REPORT_DATE,NOTICE_DATE,TOTALOPERATEREVE,PARENTNETPROFIT,ROEJQ,XSMLL,XSJLL,TOTALOPERATEREVETZ,PARENTNETPROFITTZ,ZCFZL"
-        for batch in chunks(codes, 20):
-            url = sources.eastmoney_url(
-                "RPT_F10_FINANCE_MAINFINADATA",
-                columns,
-                sources.in_filter("SECUCODE", batch),
-                len(batch) * periods,
-                "REPORT_DATE",
-            )
-            if (text := self._try(failed, batch, url)) is not None:
-                done += self.store.upsert_financials(
-                    [sources.financial_row(r, at) for r in sources.parse_eastmoney(text)]
-                )
-                self._progress(f"financials {done}")
-        return {"codes": len(codes), "rows": done, **({"failed": failed} if failed else {})}
+    def refresh_financials(self, periods: int) -> dict[str, Any]:
+        """The last reporting periods of every company, each with its announcement date, and the industry of each name."""
+        at, today = common.utc_stamp(), self._clock().date()
+        ends = ak.quarter_ends(today, periods)
+        stored, industries, failed = 0, [], []
+        for i, end in enumerate(ends):
+            stamp = f"{end[:4]}-{end[4:6]}-{end[6:8]}"
+            if i >= LATEST_PERIODS_REFETCHED and self.store.period_rows(stamp):
+                continue
+            self._progress(f"financials {end}")
+            try:
+                report = self.source.report(end)
+                balance = self.source.balance(end)
+            except Blocked:
+                raise
+            except SourceError as error:
+                failed.append({"item": end, "error": common.redact(str(error))[:160]})
+                continue
+            self.source.save(report, end, "results")
+            self.source.save(balance, end, "balance")
+            rows, found = ak.parse_financials(report, balance, end, at)
+            stored += self.store.upsert_financials(rows)
+            industries = industries or found
+        if industries:
+            self.store.set_profiles(industries)
+        return {
+            "periods": len(ends),
+            "rows": stored,
+            "with_industry": len(industries),
+            **({"failed": failed} if failed else {}),
+        }
 
-    def refresh_history(self, codes: list[str], days: int) -> dict[str, Any]:
-        """Daily closes for the codes, so a past `as_of` can be answered. Today's candle is final only after the close."""
-        day, final = self.market_day()
+    def refresh_history(self, names: int, days: int) -> dict[str, Any]:
+        """Valuation history (close, PE, PB, market cap) of the largest names that lack the last `days` trading days."""
+        day, _ = self.market_day()
+        window = window_of(self.calendar(), day, days)
+        if not window:
+            return {"codes": 0, "rows": 0}
+        top = [r["code"] for r in self.store.universe(None, names, None)["rows"]]
+        today = self._clock().strftime("%Y-%m-%d")
+        todo = self.store.history_needed(top, window[0], len(window), COVERED, today)
         at, done, failed = common.utc_stamp(), 0, []
-        for i, code in enumerate(codes, 1):
-            # one code the source cannot answer for (it did answer HTTP 501 for one) does not end the backfill
-            if (text := self._try(failed, code, sources.tencent_kline_url(code, days))) is not None:
-                rows = sources.parse_tencent_kline(text, code, at)
-                for r in rows:
-                    if r["date"] == day and not final:
-                        r["final"] = 0
-                done += self.store.upsert_quotes(rows)
-            if i % 20 == 0:
-                self._progress(f"history {i}/{len(codes)}")
-        return {"codes": len(codes), "rows": done, **({"failed": failed} if failed else {})}
+        for i, code in enumerate(todo, 1):
+            try:
+                rows = self.source.value(code)
+            except Blocked:
+                raise
+            except SourceError as error:  # one name the source cannot answer for does not end the backfill
+                failed.append({"item": code, "error": common.redact(str(error))[:160]})
+                continue
+            self.source.save(rows, "value", code)
+            done += self.store.upsert_quotes(ak.parse_value(rows, code, at, window[0], before=day))
+            self.store.set_history(code, window[0], at)
+            if i % 10 == 0:
+                self._progress(f"history {i}/{len(todo)}")
+        return {
+            "codes": len(todo),
+            "rows": done,
+            "window": [window[0], window[-1]],
+            **({"failed": failed} if failed else {}),
+        }
 
     # ---- the whole refresh, as a background job ----
 
     def _progress(self, text: str) -> None:
         self.job["progress"] = text
 
-    def start(self, top_n: int = 500, financial_names: int = 300, history_days: int = 0) -> dict[str, Any]:
-        """Start a refresh in the background unless one is running; returns the job state."""
+    def done_for_today(self) -> str | None:
+        """The trading day a successful refresh already stored in final form, when it is still the latest one."""
+        try:
+            day, final = self.market_day()
+        except SourceError:
+            return None
+        last = self.store.last_refresh()
+        if final and last and last["ok"] and (last["detail"].get("universe") or {}).get("quote_date") == day:
+            if (last["detail"].get("universe") or {}).get("final"):
+                return day
+        return None
+
+    def start(
+        self, top_n: int = 500, periods: int = 6, history_days: int = 250, history_names: int = 300, force: bool = False
+    ) -> dict[str, Any]:
+        """Start a refresh in the background unless one is running or today's is already stored; returns the job state."""
         if not self._job_lock.acquire(blocking=False):
             return {**self.job, "started": False}
+        if not force and (day := self.done_for_today()):
+            self._job_lock.release()
+            return {**self.job, "started": False, "skipped": f"the cache already holds the final quotes of {day}"}
         self.job = {"state": "running", "started_at": common.utc_stamp(), "top_n": top_n, "steps": {}}
-        threading.Thread(target=self._run, args=(top_n, financial_names, history_days), daemon=True).start()
+        threading.Thread(target=self._run, args=(top_n, periods, history_days, history_names), daemon=True).start()
         return {**self.job, "started": True}
 
-    def _run(self, top_n: int, financial_names: int, history_days: int) -> None:
+    def _run(self, top_n: int, periods: int, history_days: int, history_names: int) -> None:
         try:
-            self.run_steps(top_n, financial_names, history_days)
+            self.run_steps(top_n, periods, history_days, history_names)
         finally:
             self._job_lock.release()
 
-    def run_steps(self, top_n: int, financial_names: int, history_days: int) -> dict[str, Any]:
+    def run_steps(self, top_n: int, periods: int, history_days: int, history_names: int) -> dict[str, Any]:
         steps = self.job.setdefault("steps", {})
         try:
-            steps["universe"] = self.refresh_universe(top_n)
-            top = [r["code"] for r in self.store.universe(None, financial_names, None)["rows"]]
-            steps["profiles"] = self.refresh_profiles(top)
-            steps["financials"] = self.refresh_financials(top)
+            steps["universe"] = self.refresh_universe()
+            steps["financials"] = self.refresh_financials(periods)
             if history_days:
-                steps["history"] = self.refresh_history(top, history_days)
+                steps["history"] = self.refresh_history(min(history_names, top_n), history_days)
             partial = [name for name, step in steps.items() if step.get("failed")]
             self.job.update(state="done", finished_at=common.utc_stamp(), **({"partial": partial} if partial else {}))
-            self.store.log(
-                common.utc_stamp(), "refresh", not partial, {"partial": partial, "steps": steps} if partial else steps
-            )
+            self.store.log(common.utc_stamp(), "refresh", not partial, brief(steps))
         except Blocked as error:
             self.job.update(state="blocked", error=str(error), finished_at=common.utc_stamp())
-            self.store.log(common.utc_stamp(), "refresh", False, {"blocked": str(error), "steps": steps})
+            self.store.log(common.utc_stamp(), "refresh", False, {"blocked": str(error), "steps": brief(steps)})
         except SourceError as error:
             self.job.update(state="failed", error=common.redact(str(error)), finished_at=common.utc_stamp())
-            self.store.log(common.utc_stamp(), "refresh", False, {"error": str(error), "steps": steps})
+            self.store.log(common.utc_stamp(), "refresh", False, {"error": str(error), "steps": brief(steps)})
         return self.job
 
     # ---- reads ----
@@ -168,6 +191,6 @@ class Service:
         return {
             **self.store.status(),
             "job": self.job,
-            "blocked_for_seconds": int(self.fetcher.blocked_for()),
-            "requests_made": self.fetcher.requests,
+            "blocked_for_seconds": int(self.source.blocked_for()),
+            "requests_made": self.source.requests,
         }

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS financials(
   net_margin REAL, revenue_yoy REAL, net_profit_yoy REAL, liability_to_asset REAL, source TEXT, fetched_at TEXT,
   PRIMARY KEY(code, period));
 CREATE TABLE IF NOT EXISTS log(at TEXT, what TEXT, ok INTEGER, detail TEXT);
+CREATE TABLE IF NOT EXISTS history(code TEXT PRIMARY KEY, since TEXT, fetched_at TEXT);
 """
 QUOTE_COLUMNS = ("code", "date", "close", "pe", "pb", "mktcap", "amount", "turnover", "final", "source", "fetched_at")
 FINANCIAL_COLUMNS = (
@@ -167,6 +168,50 @@ class Store:
             for code in codes
         }
 
+    def period_rows(self, period: str) -> int:
+        return self._rows("SELECT COUNT(*) AS n FROM financials WHERE period = ?", [period])[0]["n"]
+
+    def set_history(self, code: str, since: str, at: str) -> None:
+        """Record that the valuation history of the code from `since` on was downloaded at `at`."""
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO history VALUES(?,?,?)", (code, since, at))
+            self._db.commit()
+
+    def history_needed(self, codes: list[str], since: str, window: int, covered: float, today: str) -> list[str]:
+        """Codes whose valuation history from `since` on is not in the cache: never downloaded, or downloaded for a
+        shorter window, or with fewer than `covered` of the window's days since (a day the daily refresh missed), the last
+        only when it was not already downloaded today (a suspended name has days no history can fill)."""
+        if not codes:
+            return []
+        marks = ",".join("?" * len(codes))
+        known = {r["code"]: r for r in self._rows(f"SELECT * FROM history WHERE code IN ({marks})", codes)}
+        counts = {
+            r["code"]: r["n"]
+            for r in self._rows(
+                f"SELECT code, COUNT(*) AS n FROM quotes WHERE date >= ? AND code IN ({marks}) GROUP BY code",
+                [since, *codes],
+            )
+        }
+        need = []
+        for code in codes:
+            mark = known.get(code)
+            if mark is None or mark["since"] > since:
+                need.append(code)
+            elif counts.get(code, 0) < covered * window and not mark["fetched_at"].startswith(today):
+                need.append(code)
+        return need
+
+    def last_refresh(self) -> dict[str, Any] | None:
+        """The newest refresh log entry: when, whether it was ok, and its detail (empty when it cannot be read)."""
+        rows = self._rows("SELECT at, ok, detail FROM log WHERE what = 'refresh' ORDER BY at DESC LIMIT 1")
+        if not rows:
+            return None
+        try:
+            detail = json.loads(rows[0]["detail"])
+        except ValueError:
+            detail = {}
+        return {"at": rows[0]["at"], "ok": bool(rows[0]["ok"]), "detail": detail if isinstance(detail, dict) else {}}
+
     def log(self, at: str, what: str, ok: bool, detail: Any) -> None:
         with self._lock:
             self._db.execute(
@@ -183,7 +228,9 @@ class Store:
         )
         return {
             "counts": counts,
-            "with_industry": self._rows("SELECT COUNT(*) AS n FROM securities WHERE industry IS NOT NULL")[0]["n"],
+            "with_industry": self._rows(
+                "SELECT COUNT(*) AS n FROM securities WHERE industry IS NOT NULL OR industry_sw IS NOT NULL"
+            )[0]["n"],
             "latest_quote_days": days,
             "latest_notice_date": self._rows("SELECT MAX(notice_date) AS d FROM financials")[0]["d"],
             "recent_refreshes": self._rows("SELECT at, what, ok, detail FROM log ORDER BY at DESC LIMIT 8"),
