@@ -17,13 +17,16 @@ MAX_CODES = 64
 RUN_CODES_SCHEMA = {
     "name": "run_codes",
     "description": (
-        "Run 1-64 independent Python or shell snippets concurrently, each on its own remote executor, "
-        "and wait for all of them. Snippets are stateless: they share no files, `/tmp`, or ordering "
-        "with each other or with the `run` sandbox, so each must be self-contained (install and "
-        "import within the same snippet). Use it for fan-out work such as one snippet per company or "
-        "data partition. Returns a JSON array in input order, each {exit_code, stdout, stderr}; "
-        "exit_code -1 means that snippet could not run and stderr holds the error. One failing "
-        "snippet does not fail the others."
+        "Run 1-64 independent Python or shell snippets, or skill scripts, concurrently, each on its own "
+        "remote executor, and wait for all of them. Give either `codes` (snippets) or `scripts` (a skill's "
+        "script with its `args`, one entry per run, such as `usa-macro/scripts/fred_series.py`). Runs are "
+        "stateless: they share no files, `/tmp`, or ordering with each other or with the `run` sandbox, so "
+        "each must be self-contained (install and import within the same snippet). Use it for fan-out work "
+        "such as one run per company, series or data partition, where each run is independent. Do not "
+        "fan out calls to one source that limits its request rate (it answers 429 or blocks): send "
+        "those one after another with `run_code`. Returns a JSON array in input order, each "
+        "{exit_code, stdout, stderr}; exit_code -1 means that run could not start and stderr holds the "
+        "error. One failing run does not fail the others."
     ),
     "parameters": {
         "type": "object",
@@ -33,12 +36,26 @@ RUN_CODES_SCHEMA = {
                 "minItems": 1,
                 "maxItems": MAX_CODES,
                 "items": {"type": "string"},
-                "description": "Snippets to run, one per task.",
+                "description": "Snippets to run, one per task. Give this or `scripts`, not both.",
+            },
+            "scripts": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_CODES,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "script": {"type": "string", "description": "A skill script: <skill>/scripts/<name>.py."},
+                        "args": {"type": "array", "items": {"type": "string"}, "description": "Its arguments."},
+                    },
+                    "required": ["script"],
+                    "additionalProperties": False,
+                },
+                "description": "Skill scripts to run (Python), one per task. Give this or `codes`, not both.",
             },
             "language": common.language_property("Runtime for every snippet."),
             "timeout": common.timeout_property(),
         },
-        "required": ["codes"],
         "additionalProperties": False,
     },
 }
@@ -102,11 +119,27 @@ def reset() -> None:
 
 
 def run_codes(args: Mapping[str, Any], *, open_session: Any = None, state_of: Any = None) -> str:
-    codes = args.get("codes")
-    if not isinstance(codes, list) or not 1 <= len(codes) <= MAX_CODES:
-        raise common.ToolError(f"codes must be a list of 1-{MAX_CODES} snippets")
-    codes = [common.text(code, f"codes[{i}]") for i, code in enumerate(codes)]
-    language, timeout = common.language(args), args.get("timeout")
+    codes, scripts = args.get("codes"), args.get("scripts")
+    if (codes is None) == (scripts is None):
+        raise common.ToolError("give either codes or scripts")
+    if scripts is not None:
+        if not isinstance(scripts, list) or not 1 <= len(scripts) <= MAX_CODES:
+            raise common.ToolError(f"scripts must be a list of 1-{MAX_CODES} entries")
+        if args.get("language", "python") != "python":
+            raise common.ToolError("scripts run as python")
+        codes = [
+            common.script_source(
+                entry.get("script") if isinstance(entry, Mapping) else None, (entry or {}).get("args") or []
+            )
+            for entry in scripts
+        ]
+        language = "python"
+    else:
+        if not isinstance(codes, list) or not 1 <= len(codes) <= MAX_CODES:
+            raise common.ToolError(f"codes must be a list of 1-{MAX_CODES} snippets")
+        codes = [common.text(code, f"codes[{i}]") for i, code in enumerate(codes)]
+        language = common.language(args)
+    timeout = args.get("timeout")
 
     def submit_all() -> list:
         session = get_session(open_session, state_of)

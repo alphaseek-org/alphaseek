@@ -57,7 +57,8 @@ async def crawl(
 ) -> list[dict[str, Any]]:
     """Fetch web pages and return their content as markdown, with a quick overview of each.
 
-    Each page is fetched on a Flame executor, in parallel. HTML and XML are read with trafilatura, which
+    Each page is fetched on a Flame executor, in parallel: pass all the pages you want now in one call
+    (up to 20 URLs), not one call per URL, which runs them one after another. HTML and XML are read with trafilatura, which
     keeps the main content as markdown and drops navigation, headers, footers and sidebars; PDFs, Office
     files, CSV, JSON and plain text are converted with markitdown, which also covers a page trafilatura
     finds nothing in. Returns one object per URL, in order: url, final_url (after redirects), status, content_type, title,

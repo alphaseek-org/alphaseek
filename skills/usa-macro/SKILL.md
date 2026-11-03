@@ -27,7 +27,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 ## Preconditions
 
 - The request has public-research access or user-provided evidence. If it has neither, stop (see Failure handling).
-- Tools: the page-reading tool for the policy text and release pages named in `macro-indicators.md`; the Flame sandbox `run_code` tool with `script` `usa-macro/scripts/fred_series.py` for series (the crawler cannot read FRED's CSV).
+- Tools: the page-reading tool for the policy text and release pages named in `macro-indicators.md`; the script `usa-macro/scripts/fred_series.py`, run in the Flame sandbox, for series (the crawler cannot read FRED's CSV).
 - Open these references before step 1:
   - `references/research-and-sourcing.md`: the fetch layer: the time contract, tiers, user evidence, the ledger, citations
   - `references/macro-indicators.md`: indicators and sources, vintage and basis rules, the report template
@@ -63,7 +63,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 - **Input:** the declared indicators.
 - **Do:**
-  1. Run the `run_code` tool with `script` `usa-macro/scripts/fred_series.py` and `args` such as `["DFF", "DGS10", "DGS2", "DTWEXBGS", "GDPC1", "CPIAUCSL", "PCEPILFE", "UNRATE", "PAYEMS", "INDPRO", "--as-of", "YYYY-MM-DD", "--last", "6"]`. It prints each series with what it is, its publisher and the last observations on or before the date.
+  1. Run the script `usa-macro/scripts/fred_series.py` in the sandbox with the arguments `["DFF", "DGS10", "DGS2", "DTWEXBGS", "GDPC1", "CPIAUCSL", "PCEPILFE", "UNRATE", "PAYEMS", "INDPRO", "--as-of", "YYYY-MM-DD", "--last", "6"]`. It prints each series with what it is, its publisher and the last observations on or before the date.
   2. Cite the publisher, with FRED as the transparent secondary source.
   3. Record each observation in the ledger with value, unit, reference period, release date and basis.
 - **Output:** one ledger row per observation.
