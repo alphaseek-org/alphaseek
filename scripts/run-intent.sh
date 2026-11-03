@@ -31,7 +31,7 @@ rm -rf "$dest"
 cp -r "$root/tools/flame" "$dest"
 find "$dest" -name 'test_*.py' -delete
 
-prompt="Run the '$intent' intent. Read its target, $root/intents/$intent/intent.md, and its practice, $root/intents/$intent/practice.md, which suggests the steps, the skills ($skills) and the tools (the tool docs it links are under $root/tools/). The target is what the run must achieve and the practice is advice on how: take another way when every expectation of the target still holds, and say in the report what you did differently. Use the intent's default parameters, follow the intent's output rules and the skills' persistence rules, and cite every fact. Write in Simplified Chinese."
+prompt="Run the '$intent' intent. Read its target, $root/intents/$intent/intent.md, and its practice, $root/intents/$intent/practice.md, which suggests the steps, the skills ($skills) and the tools (the tool docs it links are under $root/tools/). The target is what the run must achieve and the practice is advice on how: take another way when every expectation of the target still holds; the report states the method a reader needs to judge the analysis, not how the run was carried out. Use the intent's default parameters, follow the intent's output rules and the skills' persistence rules, and cite every fact. Write in Simplified Chinese."
 
 # The tools of this deployment, from the chart: the tool for each capability the intent and the skills ask for (search, read a page).
 tools="$(dirname "$config")/tools.md"
@@ -39,6 +39,9 @@ if [ -r "$tools" ]; then
   cp "$tools" "$home/tools.md"
   prompt="$prompt The tools of this deployment are listed in $home/tools.md: it names the tool for each capability the intent and the skills ask for, such as search and reading a page."
 fi
+
+# How every report reads, whatever the intent: a published research report, not a log of the run.
+prompt="$prompt Write every report as a published research report. Voice: state findings, evidence and reasons, and do not describe how the work was done: no agents, sub-agents, intents, practices, skills, tools, files, paths, runs or time budgets in the text, and the terms of a research note (initial screen, sample, verification table) instead of internal labels (stage 1, universe, pick, finalist, list_size); a method note describes the analysis, not the process. Analysis, not advice: do not recommend buying, selling or holding any security and do not call one the best to buy; rank and score, say what would change the ranking, and keep the disclaimer. Links: write every source URL as a Markdown link or an autolink (<https://...>), never as a bare URL. Times: give times with the date in the reader's time zone (Asia/Shanghai), not as raw UTC stamps."
 
 # One file per run, named with the UTC date, the time, and the pod, and never overwritten: runs of an intent
 # share the data volume and can start in the same second. The date is also the directory, to browse by day.

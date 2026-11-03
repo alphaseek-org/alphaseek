@@ -1,7 +1,7 @@
 ---
 # The runner resumes the session until these exist (see scripts/run-intent.sh): the final report, then each sub-report.
 reports: [a_share_pick.md, china_macro.md, usa_macro.md, industry_trend.md, usa_top_company.md, china_top_company.md, enterprise_analysis.md]
-sections: [## A股优选排名, ### 核验表, ### 未入榜, ### 决策表, ### 方法与数据缺口]
+sections: [### 综合评分排名, ### 核验表, ### 未入榜, ### 评分表, ### 方法与数据缺口]
 budget_minutes: 80
 ---
 
@@ -9,7 +9,7 @@ budget_minutes: 80
 
 The target of the run. How to reach it (the steps, the skills, the tools, the time plan) is the [practice](practice.md), a suggestion: the agent may take another way when every expectation below still holds. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
-**Goal.** Find the most valuable China A-share stock in the AI industry to buy over the horizon, and write the report that argues for it. The pick is not a screen result alone: it is decided by a fixed rubric over what six skills found, in order. The output is a source-cited research conclusion for a reader who decides for themselves. It is not personalized advice, and it states plainly what would change it.
+**Goal.** Rank the China A-share stocks of the AI industry by a fixed composite score over the evaluation period, and write the analysis report. The ranking is not a screen result alone: it is decided by a fixed rubric over what six skills found, in order. The output is a source-cited analysis for a reader who decides for themselves. It is not a recommendation to buy, sell or hold any security and not personalized advice, and it states plainly what would change the ranking.
 
 ## Inputs
 
@@ -18,9 +18,9 @@ The target of the run. How to reach it (the steps, the skills, the tools, the ti
 | `cutoff` | latest closed trading session, Asia/Shanghai | Point-in-time `as_of`; no later facts |
 | `top_x` | 100 | Universe size: the largest AI-exposed issuers by total-issuer market capitalization in CNY |
 | `theme` | AI | The AI industry, defined in the Reference below. Another theme, e.g. semiconductors, replaces it; `none` means the whole market |
-| `horizon` | 12 months | The period the pick is judged over |
+| `horizon` | 12 months | The evaluation period the ranking looks at (not a holding period) |
 | `list_size` | 10 | Maximum names in the verified ranking; a shorter verified list is correct only under the rule in Expectations |
-| `finalists` | 5 | Top names of the verified ranking that get a full profile and enter the decision |
+| `finalists` | 5 | Top names of the verified ranking that get a full profile and enter the final scoring |
 
 ## Outputs
 
@@ -62,7 +62,7 @@ A row whose excerpt does not contain its figure or statement, or that has no exc
 - A context packet that falls short after three attempts is `failed`, listed with the reason and what was tried.
 - Verification, for each shortlisted name tried: the driver check, the invalidator check, the filing check on at least three inputs, and the exposure check, each with an opened source that passes the content check (defined below).
 - Profile, for each finalist: at least 8 sourced facts across revenue drivers by product and region; customers and concentration; capacity and capex plans; orders or backlog; competitors and its position; governance and regulatory exposure; its valuation against layer peers; and the risks. Each fact has a source that passes the content check or says it is missing. A thin profile says so and is not padded.
-- Counter-evidence for the pick and the runner-up: at least three separate searches each for news or filings that would make the pick wrong (a customer loss, an inventory write-down, a regulatory action, a guidance cut, a competitor's win). For each search the report says what the results were and why they do or do not change the pick; a search that found nothing names the query and what came back.
+- Counter-evidence for the top-ranked name and the runner-up: at least three separate searches each for news or filings that would make the ranking wrong (a customer loss, an inventory write-down, a regulatory action, a guidance cut, a competitor's win). For each search the report says what the results were and why they do or do not change the top-ranked name; a search that found nothing names the query and what came back.
 - If a minimum is not met, work on it. If all are met and less than 60 minutes have passed, spend the remaining time on the evidence that most affects the decision. Do not finish early because the output rules are satisfied.
 
 **Verification** (what lets a name into the final ranking). A name enters only after all three checks pass, and the final list is the first `list_size` names that pass; the verified list may be shorter only if every shortlisted name was tried and each failure is recorded with the check it failed.
@@ -75,13 +75,13 @@ A row whose excerpt does not contain its figure or statement, or that has no exc
 
 **Result.**
 - Every name in the final ranking passed all three checks.
-- The pick comes from the decision rule below; its weights and component definitions are not changed after the scores are seen.
+- The ranking comes from the scoring rule below; its weights and component definitions are not changed after the scores are seen.
 - The report states the financial vintage.
-- No target price, no position size, no allocation, no claim that the pick suits any particular person.
+- No target price, no position size, no allocation, no recommendation to buy, sell or hold, and no claim that the ranking suits any particular person.
 
-## Decision rule
+## Scoring rule
 
-Each finalist (the top `finalists` names of the verified ranking, at least three; with fewer than three the ranking is published with the statement that no pick can be supported) is scored 0 to 100 on the five components, with these fixed weights, and the weighted sum is its total.
+Each finalist (the top `finalists` names of the verified ranking, at least three; with fewer than three the ranking is published with the statement that no ranking can be supported) is scored 0 to 100 on the five components, with these fixed weights, and the weighted sum is its total.
 
 | Component | Weight | How it is scored |
 |---|---|---|
@@ -91,10 +91,10 @@ Each finalist (the top `finalists` names of the verified ranking, at least three
 | Verification and evidence | 10% | The share of its driver, filing and exposure checks that passed, with the strength of its sources |
 | Risk | 15% | 25 points for each no: leverage or liquidity stress; customer or supplier concentration; regulatory, export-control or governance exposure; a material invalidator found in verification or profiling |
 
-- The pick is the finalist with the highest total. Ties are broken by the higher verification score, then by security code. If the top two totals differ by less than 3 points, it is a close call and both are named.
+- The top-ranked name is the finalist with the highest total. Ties are broken by the higher verification score, then by security code. If the top two totals differ by less than 3 points, it is a close call and both are named.
 - The report gives the runner-ups in score order and the component scores of every finalist.
 - The context verdict is a labelled judgment: whether the backdrop is supportive, neutral or adverse for A-share AI equities and which layers it favours and disfavours, each reason tied to evidence IDs. It feeds this rule only and does not change the screen. If it could not be established, or the top finalist's evidence is thin, the conclusion says so and the stated confidence is lower.
-- The report states the conditions that would change the pick (evidence that would lower its score below the runner-up, such as an earnings miss, a valuation percentile rise or a policy change) and what to watch.
+- The report states the conditions that would change the ranking (evidence that would lower its score below the runner-up, such as an earnings miss, a valuation percentile rise or a policy change) and what to watch.
 
 ## Failure statuses
 
@@ -103,7 +103,7 @@ Each finalist (the top `finalists` names of the verified ranking, at least three
 | A context packet failed | `incomplete`; its alignment answers count as no |
 | The market-data cache is empty or stopped | `incomplete`; the gap is written |
 | The cache has no snapshot of the cutoff day | `complete` if the rest holds; the screen is labelled with the day used |
-| Fewer than three names pass verification | `incomplete`; the ranking is published with "no pick can be supported" |
+| Fewer than three names pass verification | `incomplete`; the ranking is published with "no ranking can be supported" |
 | A source fails twice | `complete` if the rest holds; the gap is listed |
 | Time is up with a minimum unmet | `incomplete`; the open items are listed under `### 方法与数据缺口` and the confidence is lowered |
 
@@ -124,17 +124,18 @@ The AI industry here is the companies whose disclosed operations materially serv
 ### Report template
 
 ```markdown
-## A股AI产业：最值得买入的股票
+## A股AI产业分析：综合评分排名
 
-**报告截至：** <cutoff，含时区> ｜ **研究起止：** <date -u 开始与结束时间> ｜ **持有期：** <horizon>
-**结论：** <最值得买入的一只：名称、代码、AI 层、总分；备选依次；是否为势均力敌；置信度>
-**声明：** 本报告是基于公开资料的研究结论，不是针对任何个人的投资建议；不含目标价、仓位或配置建议；不保证结果。
+**报告截至：** <cutoff，北京时间> ｜ **研究时段：** <开始与结束时间，北京时间> ｜ **评估期：** <horizon>
+**结论：** <综合评分最高的一只：名称、代码、AI 层、总分；其后依次；与第二名的差距是否在3分以内；评分结论的置信度>
+**声明：** 本报告是基于公开资料的行业与公司分析，不构成买入、卖出或持有任何证券的建议，也不是针对任何个人的投资建议；不含目标价、仓位或配置建议；不保证结果。
 
 ### 结论与理由
 ### 环境：宏观与产业（中国宏观、美国宏观、产业趋势、美国龙头外溢）
-### 候选筛选与排名（A股优选排名）
+### 候选筛选
+### 综合评分排名
 ### 入围者概况与估值
-### 决策表
+### 评分表
 | 入围者 | 基本面与成长 | 估值 | 产业与宏观 | 验证 | 风险 | 总分 |
 ### 使结论改变的条件与观察清单
 ### 核验表
@@ -143,4 +144,4 @@ The AI industry here is the companies whose disclosed operations materially serv
 ### 数据来源
 ```
 
-The ranking section keeps the title `## A股优选排名` and states the cutoff, theme, universe size, weights and evidence IDs, gives each ranked name its AI layer, and says how the names spread across the layers. The `### 核验表` has one row per input checked for each ranked name (name, input, stage-1 value, filed value, difference, source URL), and `### 未入榜` lists shortlisted names that failed verification, with reasons.
+The ranking section keeps the title `### 综合评分排名` and states the cutoff, theme, universe size, weights and evidence IDs, gives each ranked name its AI layer, and says how the names spread across the layers. The `### 核验表` has one row per input checked for each ranked name (name, input, stage-1 value, filed value, difference, source URL), and `### 未入榜` lists shortlisted names that failed verification, with reasons.

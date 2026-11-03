@@ -4,7 +4,7 @@ skills: [china-macro, usa-macro, industry-trend, usa-top-company, china-top-comp
 
 # Practice: a-share
 
-A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when it meets every expectation of the intent, and say what you did differently in the report. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when it meets every expectation of the intent; the report states the method a reader needs to judge it, not how the run was carried out. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ## Preconditions
 
@@ -66,9 +66,9 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
   - 1.1 `china-macro`: as of the cutoff, growth and demand, prices, money and credit, and policy direction. Hand over the indicators, each with value, reference period, release date and basis, and one sentence on what it means for A-share AI equities.
   - 1.2 `usa-macro`: policy rate and its guidance, Treasury yields, the dollar, and growth, in the same form, and one sentence on what they mean for global AI spending and for A-shares.
   - 1.3 `industry-trend`: for the last 12 months, in the US and China, from papers, company news, deals and policy, one direction (`rising`, `flat`, `falling`, `unclear`) per AI layer (energy and power, hardware, software and platforms, models, applications), with the size of the change, the strongest evidence against, and the largest policy headwind (for example export controls).
-  - 1.4 `usa-top-company`: for about five leading US AI companies spread across the layers, capex guidance, demand and backlog statements, and named supplier or customer dependence, from their latest filings. This is a read-through to Chinese suppliers, not a US ranking and not a US pick.
+  - 1.4 `usa-top-company`: for about five leading US AI companies spread across the layers, capex guidance, demand and backlog statements, and named supplier or customer dependence, from their latest filings. This is a read-through to Chinese suppliers, not a US ranking and not a US ranking.
   - 1.5 Packet gate. A packet is complete only when it meets its minimum in the intent's Research depth, with every fact opened from its source (`crawl`, or a sandbox call to the named API), dated, and passing the content check (the Ledger habit); for `usa-top-company` the latest filing is on SEC EDGAR. A packet that falls short after three attempts is `failed`: list it with the reason and what was tried. Do not start step 2 until each packet is complete or failed. If less than 12 minutes of the step have passed and a packet is short, keep working on it.
-  - 1.6 Context verdict, as the intent's Decision rule defines it.
+  - 1.6 Context verdict, as the intent's Scoring rule defines it.
 - **Output:** the four skill reports with their evidence and handoffs, and the context verdict.
 - **Done when:** each packet is complete or `failed` with a reason, and the verdict is stated (or `could not be established`, with the reason).
 - **If it fails:** a skill cannot finish: mark its packet `failed` (the intent's Failure statuses).
@@ -88,13 +88,13 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
     - Write a name that fails a check under `### 未入榜` and move on.
 - **Output:** `china_top_company.md` with the verified ranking, the `### 核验表` rows (name, input, stage-1 value, filed value, difference, source URL) and the `### 未入榜` list.
 - **Done when:** `list_size` names passed or every shortlisted name was tried, and each failure is recorded.
-- **If it fails:** the screen cannot run (empty or stale cache): write the gap and do not rank; if fewer than three names pass, go to step 4 with the statement that no pick can be supported.
+- **If it fails:** the screen cannot run (empty or stale cache): write the gap and do not rank; if fewer than three names pass, go to step 4 with the statement that no ranking can be supported.
 
 ### Step 3: Profile the finalists (15 minutes)
 
 - **Input:** the verified ranking, `finalists`.
 - **Do:**
-  1. Take the first `finalists` names of the verified ranking. If fewer than three names passed verification, stop here (the intent's Decision rule).
+  1. Take the first `finalists` names of the verified ranking. If fewer than three names passed verification, stop here (the intent's Scoring rule).
   2. Run the enterprise-analysis skill on each finalist as a company profile: business model and revenue drivers, products, customers and regions, market position and moat, financials and unit economics, management, governance and capital allocation, supply chain and key dependencies, catalysts, scenarios and risks. Build on the evidence already collected; do not repeat it.
   3. Add valuation context: each finalist's P/E and P/B against its AI-layer peers in the universe (from `mcp__stocks__universe`), and against its own history if the data is available (`mcp__stocks__quotes` at earlier dates holds only the days the cache has). State the basis and period.
   4. Spend about three minutes per name. A profile that is thin because evidence is missing says so; it is not padded.
@@ -105,12 +105,12 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
 
 - **Input:** the finalists' profiles, the screen's components, the context verdict.
 - **Do:**
-  1. Score each finalist with the intent's Decision rule, taking the quality, growth and valuation components from the step-2 screen (`mcp__stocks__screen` returns the valuation component for every shortlisted name; do not rank P/E and P/B among the finalists alone: with a few names that can give every one of them the same average).
-  2. Pick, name the runner-ups and the close call as the rule says, with every finalist's component scores.
-  3. Run the counter-evidence searches for the pick and the runner-up (the intent's Research depth).
-  4. Write the conditions that would change the pick, and the confidence, as the rule says.
-- **Output:** the decision table, the pick, the runner-ups, the conditions and the confidence.
-- **Done when:** every finalist has every component, and the pick follows the rule.
+  1. Score each finalist with the intent's Scoring rule, taking the quality, growth and valuation components from the step-2 screen (`mcp__stocks__screen` returns the valuation component for every shortlisted name; do not rank P/E and P/B among the finalists alone: with a few names that can give every one of them the same average).
+  2. Rank, name the runner-ups and the close call as the rule says, with every finalist's component scores.
+  3. Run the counter-evidence searches for the top-ranked name and the runner-up (the intent's Research depth).
+  4. Write the conditions that would change the top-ranked name, and the confidence, as the rule says.
+- **Output:** the scoring table, the top-ranked name, the runner-ups, the conditions and the confidence.
+- **Done when:** every finalist has every component, and the top-ranked name follows the rule.
 
 ### Step 5: Check completion and write the report (5 minutes)
 
@@ -121,7 +121,7 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
      - `china_top_company` and one `enterprise_analysis` report per finalist exist.
      - The universe is the `top_x` names from `mcp__stocks__universe`, or a stated, explained shortfall.
      - Every name in the final ranking passed all three stage-2 checks, and each finalist has at least three filing rows in the verification table with a recomputed difference.
-     - Each finalist has a profile and the decision table has every component for every finalist.
+     - Each finalist has a profile and the scoring table has every component for every finalist.
      - Every minimum under Research depth is met by items that pass the content check, or the shortfall is listed under `### 方法与数据缺口` with the reason.
      - The report's start, end and duration match the two `date -u` readings.
   2. Write `a_share_pick.md`, `a_share_pick_evidence.md` and `a_share_pick_handoff.md` to `/opt/data/reports/a7k/<date>/run-<time>/`, the report in the template of the intent.
@@ -137,7 +137,7 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
 | A step-1 skill cannot finish | Mark its packet `failed` with the reason |
 | The stocks cache is empty or fetching is stopped | Write the gap; do not build the universe from another source |
 | The cache has no snapshot of the cutoff day | Say so and label the screen with the day used |
-| Fewer than three names pass verification | Publish the ranking with "no pick can be supported" |
+| Fewer than three names pass verification | Publish the ranking with "no ranking can be supported" |
 | A source fails twice | Drop it for this run, list it as a gap, use the next source; per-company filings come through `crawl` |
 | Time is up with a minimum unmet | Write the report with the open items and lower confidence |
 

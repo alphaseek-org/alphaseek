@@ -37,7 +37,7 @@ REPORTS = (
     "china_top_company.md",
     "enterprise_analysis.md",
 )
-SECTIONS = ("## A股优选排名", "### 核验表", "### 未入榜", "### 决策表", "### 方法与数据缺口")
+SECTIONS = ("### 综合评分排名", "### 核验表", "### 未入榜", "### 评分表", "### 方法与数据缺口")
 STATUS = re.compile(r"^[-* ]*status:\s*(complete|incomplete|failed)", re.IGNORECASE | re.MULTILINE)
 
 

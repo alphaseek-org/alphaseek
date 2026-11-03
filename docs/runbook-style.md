@@ -61,7 +61,7 @@ Reference files (`references/*.md`) stay as the detailed rules for one topic; a 
 
 ## Intent (`intents/<name>/intent.md` and `practice.md`)
 
-An intent is two files. The **intent** is the target: what the run must achieve and how a result is judged. The **practice** is the suggestion: the steps, skills and tools that usually get there. The intent names no tool, no skill and no step; the practice may name them and is advice, so the agent may take another way when every expectation of the intent holds and says what it did differently.
+An intent is two files. The **intent** is the target: what the run must achieve and how a result is judged. The **practice** is the suggestion: the steps, skills and tools that usually get there. The intent names no tool, no skill and no step; the practice may name them and is advice, so the agent may take another way when every expectation of the intent holds and the report states only the method a reader needs, not how the run was carried out.
 
 `intent.md` keeps the front matter the runner checks (`reports`, `sections`, `budget_minutes`). The body, in this order:
 

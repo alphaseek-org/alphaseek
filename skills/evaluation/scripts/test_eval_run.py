@@ -52,7 +52,7 @@ class Report(unittest.TestCase):
             issues = eval_run.report_checks(run)["issues"]
         self.assertIn("missing usa_macro.md", issues)
         self.assertIn("china_macro_handoff.md: status incomplete", issues)
-        self.assertIn("a_share_pick.md: no ### 决策表", issues)
+        self.assertIn("a_share_pick.md: no ### 评分表", issues)
 
     def test_too_few_verification_rows_are_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
