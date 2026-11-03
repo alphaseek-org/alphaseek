@@ -164,6 +164,26 @@ class SourceTests(unittest.TestCase):
         now[0] += ak.BLOCK_SECONDS + 1
         self.assertEqual(len(source.report("20260930")), 2)
 
+    def test_a_dropped_connection_is_asked_again_and_a_persistent_one_is_an_error(self):
+        class Flaky(FakeAk):
+            tries = 0
+
+            def stock_yjbb_em(self, date):
+                Flaky.tries += 1
+                if Flaky.tries < 3:
+                    raise RuntimeError("ChunkedEncodingError: Response ended prematurely")
+                return REPORT
+
+        source, _, sleeps = self.source(Flaky(), min_interval=0)
+        self.assertEqual(len(source.report("20260630")), 2)
+        self.assertEqual(Flaky.tries, 3)
+        self.assertEqual(sleeps.count(ak.RETRY_WAIT), 2)
+        fake = FakeAk({"value": ConnectionError("connection reset by peer")})
+        source, _, _ = self.source(fake, min_interval=0)
+        with self.assertRaises(SourceError):
+            source.value("300308.SZ")
+        self.assertEqual(fake.count("value"), ak.RETRIES + 1)
+
     def test_any_other_failure_is_a_source_error_and_does_not_block(self):
         fake = FakeAk({"value": ValueError("bad table")})
         source, _, _ = self.source(fake)

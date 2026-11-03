@@ -21,6 +21,11 @@ from typing import Any, Callable
 import common
 
 BLOCK_SECONDS = 1800
+RETRIES = 2  # a dropped connection is asked again this many times (after RETRY_WAIT seconds) before it is an error
+RETRY_WAIT = 3.0
+TRANSIENT = re.compile(
+    r"(?i)chunked|connection|timeout|timed out|ended prematurely|incomplete|reset by peer|temporarily"
+)
 REFUSED = re.compile(r"(?i)\b(403|418|429|456)\b|blacklist|too frequent|rate.?limit|forbidden")
 CODE = re.compile(r"^(\d{6})$")
 
@@ -231,14 +236,19 @@ class AkSource:
                 self._sleep(wait)
             self._last = self._clock()
             self.requests += 1
-        try:
-            result = getattr(self._module(), name)(**kwargs)
-        except Exception as error:
-            message = common.redact(f"{type(error).__name__}: {error}")[:200]
-            if REFUSED.search(message):
-                self._blocked_until = self._clock() + BLOCK_SECONDS
-                raise Blocked(f"{name} was refused: {message}") from error
-            raise SourceError(f"{name} failed: {message}") from error
+        for attempt in range(RETRIES + 1):
+            try:
+                result = getattr(self._module(), name)(**kwargs)
+                break
+            except Exception as error:
+                message = common.redact(f"{type(error).__name__}: {error}")[:200]
+                if REFUSED.search(message):
+                    self._blocked_until = self._clock() + BLOCK_SECONDS
+                    raise Blocked(f"{name} was refused: {message}") from error
+                if attempt < RETRIES and TRANSIENT.search(message):
+                    self._sleep(RETRY_WAIT)
+                    continue
+                raise SourceError(f"{name} failed: {message}") from error
         return result.to_dict("records") if hasattr(result, "to_dict") else list(result or [])
 
     def save(self, rows: list[dict[str, Any]], day: str, name: str) -> None:
