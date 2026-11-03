@@ -31,6 +31,11 @@ find "$dest" -name 'test_*.py' -delete
 
 prompt="Run the '$intent' intent. Read $root/intents/$intent/intent.md and the tool docs it links under $root/tools/, then carry it out with the skills it names ($skills) and the intent's default parameters. Follow the intent's output rules and the skills' persistence rules, and cite every fact. Write in Simplified Chinese."
 
+# Without the sr1 server (chart: mcp.sr1.enabled=false) there is no deep search: Hermes's own web tools replace it.
+if ! grep -q '^  sr1:' "$home/config.yaml"; then
+  prompt="$prompt The sr1 search tool is not available in this deployment: wherever the intent or the skills name mcp__sr1__search, search with Hermes's web_search and web_extract tools instead (one narrow factual question per call), read pages with mcp__crawler__crawl or web_extract, and record such a source as found by web. Do not stop for a missing sr1."
+fi
+
 # One file per run, named with the UTC date, the time, and the pod, and never overwritten: runs of an intent
 # share the data volume and can start in the same second. The date is also the directory, to browse by day.
 dir="$home/reports/$intent/$(date -u +%Y-%m-%d)"

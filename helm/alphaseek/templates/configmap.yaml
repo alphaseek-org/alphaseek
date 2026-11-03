@@ -35,8 +35,9 @@ data:
       enabled:
         - alphaseek-flame
     # Hermes reads the toolsets of a run from platform_toolsets (a top-level `toolsets` key is ignored).
-    # No web, browser or code_execution: the agent searches with deep search (mcp__sr1__search), reads pages
-    # with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on.
+    # No browser or code_execution: the agent searches with deep search (mcp__sr1__search), reads pages
+    # with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on. With mcp.sr1
+    # disabled there is no deep search, so Hermes's own web tools (web_search, web_extract) come back.
     platform_toolsets:
       cli:
         - terminal
@@ -44,6 +45,9 @@ data:
         - skills
         - todo
         - flame
+        {{- if not $.Values.mcp.sr1.enabled }}
+        - web
+        {{- end }}
     agent:
       max_turns: 90
       reasoning_effort: medium

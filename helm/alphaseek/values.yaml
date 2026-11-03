@@ -32,7 +32,7 @@ mcp:
   token: ""
 
   sr1:
-    enabled: true
+    enabled: true # false: no deep search, no training; Hermes uses its own web tools (web_search, web_extract) instead
     port: 8080
     toolTimeout: 1900 # seconds; Hermes waits this long for a call, as search may wait for a cold model load
     huggingface:
