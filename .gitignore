@@ -34,3 +34,6 @@
 
 # Kubernetes secrets
 /deploy/**/secret.yaml
+
+# compose: the run's /opt/data
+/data/

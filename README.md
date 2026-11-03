@@ -46,10 +46,10 @@ Enable or schedule intents, and set each one's model, resources and storage, und
 ```sh
 cp .env.example .env        # the Flame endpoints, the model and its key, a token
 docker compose up -d        # the crawler and the stocks server
-docker compose run --rm run # one a-share run; the reports are in the `data` volume (/opt/data/reports)
+docker compose run --rm run # one a-share run; the reports are in ./data/reports/a7k/<date>/run-<time>/
 ```
 
-The images are amd64 only (an arm64 host emulates them). With Podman: `podman compose --profile run run --rm run`.
+The run's `/opt/data` is the local `./data`. With Podman: `podman compose --profile run run --rm run`.
 
 ## Status
 

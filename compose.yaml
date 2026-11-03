@@ -3,15 +3,14 @@
 #
 #   cp .env.example .env     # the Flame cluster, the LLM and the token
 #   docker compose up -d     # the crawler and the stocks server
-#   docker compose run --rm run                  # one a-share run; the reports go to the `data` volume
+#   docker compose run --rm run                  # one a-share run; the reports go to ./data
 #
 # `compose/hermes/` holds the chart's a-share-cpu Hermes config; `compose/render.sh` regenerates it from the chart.
-# The images are the chart's: docker.io/xflops/a7k-mcps and a7k-hermes (IMAGE_TAG, default latest).
+# The images are the chart's: docker.io/xflops/a7k-mcps and a7k-hermes (IMAGE_TAG, default latest), for amd64 and arm64.
 name: a7k
 
 x-mcp: &mcp
   image: docker.io/xflops/a7k-mcps:${IMAGE_TAG:-latest}
-  platform: linux/amd64 # the images are amd64 only; an arm64 host (a Mac) emulates
   restart: unless-stopped
   environment: &mcp-env
     ALPHASEEK_MCP_TOKEN: ${ALPHASEEK_MCP_TOKEN:?set it in .env}
@@ -45,7 +44,6 @@ services:
 
   run: # one run of the a-share intent, on the a-share-cpu config; `docker compose run --rm run`
     image: docker.io/xflops/a7k-hermes:${IMAGE_TAG:-latest}
-    platform: linux/amd64
     profiles: ["run"]
     depends_on: [crawler, stocks]
     environment:
@@ -58,7 +56,7 @@ services:
       ALPHASEEK_SANDBOX_IMAGE: python:3.12-slim
       ALPHASEEK_SUPPORT_EMAIL: ${ALPHASEEK_SUPPORT_EMAIL:-support@xflops.io}
     volumes:
-      - data:/opt/data
+      - ./data:/opt/data # the reports: ./data/reports/a7k/<date>/run-<time>/
       - ./compose/hermes:/etc/alphaseek/hermes-src:ro
     # The config names the model and its endpoint as ${...}: fill them in a copy, next to the tool list the runner reads.
     command:
@@ -73,4 +71,3 @@ services:
 
 volumes:
   stocks:
-  data:
