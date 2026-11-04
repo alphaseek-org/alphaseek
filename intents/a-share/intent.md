@@ -29,7 +29,7 @@ The target of the run. How to reach it (the steps, the skills, the tools, the ti
 | Final report | `/opt/data/reports/a7k/<date>/run-<time>/a_share_pick.md` | Simplified Chinese; the template below; at most 14,000 Unicode code points excluding citations and evidence |
 | Evidence ledger | `a_share_pick_evidence.md` (same directory) | One row per fact; cites the evidence IDs of the sub-reports, with the path for a reused one. A row from a public page has the columns `Excerpt` and `Says` (see Content check) |
 | Handoff | `a_share_pick_handoff.md` (same directory) | First line `status:`, then the counts below, the paths and `as_of` of every sub-report it is built on (reused ones marked) |
-| Sub-reports | `china_macro`, `usa_macro`, `industry_trend`, `usa_top_company`, `china_top_company`, `enterprise_analysis` (each `.md`, `_evidence`, `_handoff`) | One per area, with its evidence and handoff; the final report reads their handoffs. `enterprise_analysis` has one run per finalist |
+| Sub-reports | `china_macro`, `usa_macro`, `industry_trend`, `usa_top_company`, `china_top_company`, `enterprise_analysis` (each `.md`, `_evidence`, `_handoff`) | One per area, with its evidence and handoff; the final report reads their handoffs. `enterprise_analysis` is one report with a profile section for each finalist, headed by the company's name and code, and its handoff lists the finalists it covers |
 
 Write only under `/opt/data/reports/a7k/<date>/run-<time>/`; other paths are not writable.
 
