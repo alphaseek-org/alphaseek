@@ -1,7 +1,9 @@
 """arXiv volume and the most upvoted papers, for the industry-trend skill, run in the Flame sandbox (standard library only).
 
     counts --cat cs.AI [--months 12] --as-of YYYY-MM-DD     submissions per month in one category, from the arXiv API
-    papers --month YYYY-MM [--n 15]                         the month's most upvoted papers on Hugging Face daily papers
+    papers --month YYYY-MM [--n 15] [--fallback arxiv]      the month's most upvoted papers on Hugging Face daily papers;
+                                                            with --fallback arxiv, when Hugging Face cannot be read, the
+                                                            month's latest cs.AI submissions, each labelled `arXiv fallback`
 
 arXiv asks for no more than one request every 3 seconds, so `counts` pauses between months; run one category per call
 (about a minute). The counts are of submissions: they show attention, not quality or adoption.
@@ -49,6 +51,32 @@ def top_papers(rows: list[dict], n: int) -> list[dict]:
     ]
 
 
+def arxiv_entries(xml: str, n: int) -> list[dict]:
+    """The first `n` papers of an arXiv API answer, labelled as the fallback: they have no upvotes, so they are no ranking."""
+
+    def tag(entry: str, name: str) -> str:
+        match = re.search(rf"<{name}[^>]*>(.*?)</{name}>", entry, re.S)
+        return re.sub(r"\s+", " ", match.group(1)).strip() if match else ""
+
+    return [
+        {
+            "id": tag(entry, "id").rsplit("/", 1)[-1],
+            "title": tag(entry, "title"),
+            "upvotes": None,
+            "published": tag(entry, "published")[:10],
+            "source": "arXiv fallback",
+        }
+        for entry in re.findall(r"<entry>(.*?)</entry>", xml, re.S)[:n]
+    ]
+
+
+def month_window(month: str) -> str:
+    """The arXiv `submittedDate` range of a month (`2026-10`): its first minute to its last."""
+    first = date.fromisoformat(f"{month}-01")
+    last = date(first.year + (first.month == 12), first.month % 12 + 1, 1) - timedelta(days=1)
+    return f"[{first.strftime('%Y%m%d')}0000+TO+{last.strftime('%Y%m%d')}2359]"
+
+
 def fetch(url: str) -> str:
     with urllib.request.urlopen(
         urllib.request.Request(url, headers={"User-Agent": "AlphaSeek research"}), timeout=40
@@ -66,6 +94,7 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("papers")
     p.add_argument("--month", required=True)
     p.add_argument("--n", type=int, default=15)
+    p.add_argument("--fallback", choices=["none", "arxiv"], default="none")
     args = parser.parse_args(argv)
     if args.cmd == "counts":
         for first, last in months_back(date.fromisoformat(args.as_of), args.months):
@@ -74,8 +103,22 @@ def main(argv: list[str]) -> int:
             print(args.cat, first[:7], total_results(fetch(url)), f"({first}..{last})", flush=True)
             time.sleep(3)
     else:
-        rows = json.loads(fetch(f"https://huggingface.co/api/daily_papers?month={args.month}&limit=100"))
-        for paper in top_papers(rows, args.n):
+        try:
+            rows = json.loads(fetch(f"https://huggingface.co/api/daily_papers?month={args.month}&limit=100"))
+            papers = top_papers(rows, args.n)
+        except Exception as error:
+            if args.fallback != "arxiv":
+                raise
+            print(
+                f"Hugging Face could not be read ({error}); these are arXiv's latest papers, not upvoted",
+                file=sys.stderr,
+            )
+            url = (
+                f"https://export.arxiv.org/api/query?search_query=cat:cs.AI+AND+submittedDate:{month_window(args.month)}"
+                f"&sortBy=submittedDate&sortOrder=descending&max_results={args.n}"
+            )
+            papers = arxiv_entries(fetch(url), args.n)
+        for paper in papers:
             print(json.dumps(paper, ensure_ascii=False))
     return 0
 
