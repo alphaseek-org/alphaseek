@@ -12,6 +12,8 @@ Describe how the AI industry is moving, from four streams of evidence read over 
 
 Read pages with `mcp__crawler__crawl` and the two numeric sources with the skill's script (SKILL.md, Scripts). These were fetched from the cluster in testing; a page that fails is a gap to report, and OpenAI's newsroom (`openai.com/news`) refuses the crawler, so use another source for its releases.
 
+A release, deal or policy measure counts toward a stream's minimum, toward `checked_rows` and toward a `complete` handoff only when its page was opened and its excerpt holds the date and the amount or statement the row records. A row supported only by a search snippet, a headline, an index page or a page that returned an error is `candidate`: discuss it as low-confidence context, list it as a gap, and count it in no minimum. State the counts of verified rows and of candidate rows separately in the handoff.
+
 | Stream | Source |
 | --- | --- |
 | Papers | the script: arXiv monthly counts and Hugging Face top papers |
