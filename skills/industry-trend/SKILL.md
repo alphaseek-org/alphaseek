@@ -66,7 +66,7 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 - **Input:** `industry-trend.md`, Stream 1.
 - **Do:**
   1. Run the script `industry-trend/scripts/arxiv_hf.py` in the sandbox with the arguments `["counts", "--cat", "cs.AI", "--as-of", "YYYY-MM-DD", "--months", "12"]`, one category per run (about a minute), one after another because arXiv limits its request rate, for `cs.AI`, `cs.CL`, `cs.LG`, `cs.CV` and `cs.RO`.
-  2. Run it with `args` `["papers", "--month", "YYYY-MM", "--n", "15"]` for the most upvoted papers of each month.
+  2. Run it with `args` `["papers", "--month", "YYYY-MM", "--n", "15"]` for the most upvoted papers of each month. If the Hugging Face endpoint cannot be read, add `"--fallback", "arxiv"` to those arguments: the script then returns the month's latest arXiv submissions, each labelled `arXiv fallback`. Keep the label in the ledger: they are not Hugging Face popularity data, so the missing top papers stay a gap.
   3. Group sampled titles and abstracts into themes and count them per quarter, as Stream 1 says.
 - **Output:** monthly counts per category, the top papers per month, and the theme counts per quarter, in the ledger.
 - **Done when:** the counts cover the window and each theme finding names two papers with arXiv IDs and dates.
