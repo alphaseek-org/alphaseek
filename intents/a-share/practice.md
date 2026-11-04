@@ -21,7 +21,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
   | 1 | `industry-trend` | `industry_trend.md` | How each AI layer moved over the last 12 months in the US and China |
   | 1 | `usa-top-company` | `usa_top_company.md` | What leading US AI companies disclose that reads through to Chinese suppliers |
   | 2 | `china-top-company` | `china_top_company.md` | The A-share AI universe, the screen and the verified ranking |
-  | 3 | `enterprise-analysis` | `enterprise_analysis.md`, one run per finalist | A profile of each finalist |
+  | 3 | `enterprise-analysis` | `enterprise_analysis.md`, one report | A profile section for each finalist |
 
 - Sourcing and analysis come from the skills. If a tool is missing, continue without it and report the gap.
 
@@ -95,11 +95,11 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
 - **Input:** the verified ranking, `finalists`.
 - **Do:**
   1. Take the first `finalists` names of the verified ranking. If fewer than three names passed verification, stop here (the intent's Scoring rule).
-  2. Run the enterprise-analysis skill on each finalist as a company profile: business model and revenue drivers, products, customers and regions, market position and moat, financials and unit economics, management, governance and capital allocation, supply chain and key dependencies, catalysts, scenarios and risks. Build on the evidence already collected; do not repeat it.
+  2. Run the enterprise-analysis skill once with the finalists as its subject, so the report has one profile section for each, headed by the company's name and code; each section covers business model and revenue drivers, products, customers and regions, market position and moat, financials and unit economics, management, governance and capital allocation, supply chain and key dependencies, catalysts, scenarios and risks. Build on the evidence already collected; do not repeat it.
   3. Add valuation context: each finalist's P/E and P/B against its AI-layer peers in the universe (from `mcp__stocks__universe`), and against its own history if the data is available (`mcp__stocks__quotes` at earlier dates holds only the days the cache has). State the basis and period.
   4. Spend about three minutes per name. A profile that is thin because evidence is missing says so; it is not padded.
-- **Output:** one `enterprise_analysis` report per finalist, and the valuation context.
-- **Done when:** each finalist has a profile meeting the step-3 minimum under Research depth, or the shortfall is listed.
+- **Output:** the `enterprise_analysis` report with a profile section for each finalist (and its evidence and handoff), and the valuation context.
+- **Done when:** each finalist has a section meeting the step-3 minimum under Research depth, or the shortfall is listed, and the handoff names the finalists covered.
 
 ### Step 4: Decide (10 minutes)
 
@@ -118,7 +118,7 @@ Step 1 is not optional, and a quote from a company report is not a substitute fo
 - **Do:**
   1. Run `date -u +%FT%TZ` and check each item below. If an item is incomplete and less than 50 minutes have passed, go back and finish it; do not stop early with budget left. If time is up, write the report anyway with the open items under `### 方法与数据缺口` and the confidence lowered.
      - All four step-1 packets are complete, or failed with a stated reason, and each skill's report, evidence and handoff files exist (written this run or reused under the rule in step 0).
-     - `china_top_company` and one `enterprise_analysis` report per finalist exist.
+     - `china_top_company` and `enterprise_analysis` exist, and `enterprise_analysis` has a profile section for each finalist.
      - The universe is the `top_x` names from `mcp__stocks__universe`, or a stated, explained shortfall.
      - Every name in the final ranking passed all three stage-2 checks, and each finalist has at least three filing rows in the verification table with a recomputed difference.
      - Each finalist has a profile and the scoring table has every component for every finalist.
