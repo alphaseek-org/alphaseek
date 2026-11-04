@@ -2,6 +2,7 @@
 reports: [eval.md]
 sections: [### 发现, ### 检查结果, ### 搜索模型表现, ### 建议]
 budget_minutes: 30
+style: internal
 ---
 
 # Intent: eval

@@ -81,6 +81,20 @@ class RunIntentTests(Harness):
         reports = list((self.tmp / "home" / "reports" / "demo").glob("*/report-*.md"))
         self.assertEqual([r.read_text() for r in reports], ["report\n"])
 
+    def test_an_internal_intent_does_not_get_the_voice_of_a_published_report(self):
+        self.intent("demo", "---\nskills: [a7k]\nstyle: internal\n---\n\n# Intent: demo\n")
+        done, args = self.run_intent("demo")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        prompt = args[args.index("-z") + 1]
+        self.assertIn("intents/demo/intent.md", prompt)
+        self.assertNotIn("published research report", prompt)
+        self.assertNotIn("bare URL", prompt)
+
+    def test_the_eval_and_improve_intents_are_internal_and_the_a_share_intent_is_not(self):
+        for name, internal in (("eval", True), ("improve", True), ("a-share", False)):
+            text = (REPO / "intents" / name / "intent.md").read_text().split("\n---\n")[0]
+            self.assertEqual("\nstyle: internal" in text, internal, name)
+
     def test_an_intent_without_a_practice_is_refused(self):
         self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n", practice=False)
         done, _ = self.run_intent("demo")
@@ -183,6 +197,9 @@ class RepositoryTests(unittest.TestCase):
                 "enterprise-analysis",
             ],
         )
+
+    def test_the_improve_intent_runs_on_the_improvement_skill(self):
+        self.assertEqual(self.declared(REPO / "intents" / "improve" / "practice.md"), ["improvement"])
 
     def test_the_eval_intent_runs_on_the_evaluation_skill_and_its_script_exists(self):
         self.assertEqual(self.declared(REPO / "intents" / "eval" / "practice.md"), ["evaluation"])

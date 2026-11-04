@@ -49,7 +49,7 @@ services:
       ALPHASEEK_CRAWLER_WARMUP: "1"
       ALPHASEEK_CRAWLER_RESREQ: "cpu=1,mem=1g"
 
-  run: # one run of the a-share intent, on the a-share-cpu config; `docker compose run --rm run`
+  run: # one run of an intent (a-share unless INTENT is set), on the a-share-cpu config; `docker compose run --rm run`
     image: docker.io/xflops/a7k-hermes:${IMAGE_TAG:-latest}
     profiles: ["run"]
     depends_on: [crawler, stocks]
@@ -60,6 +60,7 @@ services:
       ALPHASEEK_LLM_BASE_URL: ${ALPHASEEK_LLM_BASE_URL:?set it in .env}
       ALPHASEEK_MCP_TOKEN: ${ALPHASEEK_MCP_TOKEN:?set it in .env}
       ALPHASEEK_FLAME_ID: a7k-compose
+      INTENT: ${INTENT:-a-share}
       ALPHASEEK_SANDBOX_IMAGE: ${ALPHASEEK_SANDBOX_IMAGE:-python:3.12-slim} # the image the Flame workers run the sandbox in; they must be able to pull it
       ALPHASEEK_SUPPORT_EMAIL: ${ALPHASEEK_SUPPORT_EMAIL:-support@xflops.io}
     volumes:
@@ -75,7 +76,7 @@ services:
         mkdir -p /tmp/hermes && cp /etc/alphaseek/hermes-src/tools.md /tmp/hermes/
         sed -e "s|\$${ALPHASEEK_LLM_MODEL}|$$ALPHASEEK_LLM_MODEL|" -e "s|\$${ALPHASEEK_LLM_BASE_URL}|$$ALPHASEEK_LLM_BASE_URL|" \
           /etc/alphaseek/hermes-src/config.yaml > /tmp/hermes/config.yaml
-        ALPHASEEK_CONFIG=/tmp/hermes/config.yaml exec /opt/alphaseek/bin/run-intent a-share
+        ALPHASEEK_CONFIG=/tmp/hermes/config.yaml exec /opt/alphaseek/bin/run-intent "$$INTENT"
 
 volumes:
   data:

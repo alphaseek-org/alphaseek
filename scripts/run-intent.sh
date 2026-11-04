@@ -40,9 +40,6 @@ if [ -r "$tools" ]; then
   prompt="$prompt The tools of this deployment are listed in $home/tools.md: it names the tool for each capability the intent and the skills ask for, such as search and reading a page."
 fi
 
-# How every report reads, whatever the intent: a published research report, not a log of the run.
-prompt="$prompt Write every report as a published research report. Voice: state findings, evidence and reasons, and do not describe how the work was done: no agents, sub-agents, intents, practices, skills, tools, files, paths, runs or time budgets in the text, and the terms of a research note (initial screen, sample, verification table) instead of internal labels (stage 1, universe, pick, finalist, list_size); a method note describes the analysis, not the process. Analysis, not advice: do not recommend buying, selling or holding any security and do not call one the best to buy; rank and score, say what would change the ranking, and keep the disclaimer. Links: write every source URL as a Markdown link or an autolink (<https://...>), never as a bare URL. Times: give times with the date in the reader's time zone (Asia/Shanghai), not as raw UTC stamps."
-
 # One file per run, named with the UTC date, the time, and the pod, and never overwritten: runs of an intent
 # share the data volume and can start in the same second. The date is also the directory, to browse by day.
 dir="$home/reports/$intent/$(date -u +%Y-%m-%d)"
@@ -63,6 +60,8 @@ done
 #                           also counts as missing
 #   sections: [## A, ### B]  headings that must appear in the first of them
 #   budget_minutes: 80       the time the intent allows; a resume is only started while 20 minutes remain
+#   style: internal          the report is for the team (an evaluation, an improvement note): the voice rules of a published
+#                            research report are not added to the prompt
 front() {
   awk -v key="$1" 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
     $0 ~ "^" key ":" { list = index($0, "["); sub("^" key ":[ \t]*\\[?", ""); sub("\\][ \t]*(#.*)?$", ""); if (!list) sub("[ \t]+#.*$", ""); gsub(/[ \t]*,[ \t]*/, ","); gsub(/^[ \t]+|[ \t]+$/, ""); print }' "$intent_file"
@@ -72,6 +71,10 @@ required_sections="$(front sections)"
 budget="$(front budget_minutes)"
 budget="${budget:-80}"
 resumes="${ALPHASEEK_MAX_RESUMES:-2}"
+
+# How a research report reads, unless the intent says `style: internal` (an evaluation or an improvement note, which
+# names files, skills and settings): a published report, not a log of the run.
+[ "$(front style)" = internal ] || prompt="$prompt Write every report as a published research report. Voice: state findings, evidence and reasons, and do not describe how the work was done: no agents, sub-agents, intents, practices, skills, tools, files, paths, runs or time budgets in the text, and the terms of a research note (initial screen, sample, verification table) instead of internal labels (stage 1, universe, pick, finalist, list_size); a method note describes the analysis, not the process. Analysis, not advice: do not recommend buying, selling or holding any security and do not call one the best to buy; rank and score, say what would change the ranking, and keep the disclaimer. Links: write every source URL as a Markdown link or an autolink (<https://...>), never as a bare URL. Times: give times with the date in the reader's time zone (Asia/Shanghai), not as raw UTC stamps."
 
 marker="$(mktemp)"
 trap 'rm -f "$marker"' EXIT

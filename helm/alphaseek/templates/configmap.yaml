@@ -58,9 +58,14 @@ data:
         api_mode: chat_completions
       {{- else }} []
       {{- end }}
+    # Skills and memory the agent writes are staged for review (under $HERMES_HOME/pending/) and never applied by the run:
+    # what a run does stays what the repository says. A person promotes a staged write into skills/ with a pull request.
     skills:
+      write_approval: true
       external_dirs:
         - /opt/alphaseek/skills
+    memory:
+      write_approval: true
     plugins:
       enabled:
         - alphaseek-flame
