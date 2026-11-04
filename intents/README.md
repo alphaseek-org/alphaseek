@@ -11,3 +11,4 @@ Intents run on top of the standalone skills in [`skills/`](../skills): the pract
 |---|---|
 | [a-share](a-share/intent.md) | Rank the China A-share AI stocks by a fixed composite score: macro, industry and US read-through context, a verified screen, finalist profiles, then a scoring and the analysis report |
 | [eval](eval/intent.md) | Evaluate the latest a-share run: findings ranked by impact with their likely cause, and the health of the search model; run by the Argo workflow after a-share |
+| [improve](improve/intent.md) | Turn the problems of the latest a-share run into reviewable proposals for the skills, tool descriptions and scripts it used; nothing is applied by the run |
