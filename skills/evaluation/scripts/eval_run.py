@@ -23,9 +23,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from datetime import datetime
 import sys
 import urllib.request
+from datetime import datetime, timedelta
 from pathlib import Path
 
 REPORTS = (
@@ -39,6 +39,16 @@ REPORTS = (
 )
 SECTIONS = ("### 综合评分排名", "### 核验表", "### 未入榜", "### 评分表", "### 方法与数据缺口")
 STATUS = re.compile(r"^[-* ]*status:\s*(complete|incomplete|failed)", re.IGNORECASE | re.MULTILINE)
+FIRST_WORD = re.compile(r"^\W*(complete|incomplete|failed)\b", re.IGNORECASE)
+
+
+def handoff_status(text: str) -> str | None:
+    """The status a handoff states: a `status:` line, or else its first line starting with the status word
+    (`complete evidence_rows=20 ...`); None when it states none."""
+    match = STATUS.search(text)
+    if match is None:
+        match = FIRST_WORD.match(next((line for line in text.splitlines() if line.strip()), ""))
+    return match.group(1).lower() if match else None
 
 
 def newest_run(reports: Path) -> Path | None:
@@ -62,6 +72,9 @@ def table_rows(text: str, heading: str) -> int:
 
 
 RUN_SPAN = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)")
+LOCAL_SPAN = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?\s*(?:至|到|[—–~-])\s*(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{2}:\d{2})(?::\d{2})?"
+)
 BUDGET = re.compile(r"^budget_minutes:\s*(\d+)", re.MULTILINE)
 
 
@@ -76,14 +89,23 @@ def budget_minutes(intent_file: Path | None) -> int | None:
 
 
 def run_time(report_text: str, budget: int | None) -> dict:
-    """The start and end the report states (UTC), the minutes between them, and the share of the run's budget used."""
+    """The start and end the report states (UTC stamps, or the reader's local time), the minutes between them, and the share of the run's budget used."""
     match = RUN_SPAN.search(report_text)
-    if not match:
+    if match:
+        start, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in match.groups())
+        shown = match.groups()
+    elif local := LOCAL_SPAN.search(report_text):
+        day, first, end_day, last = local.groups()
+        start = datetime.strptime(f"{day} {first}", "%Y-%m-%d %H:%M")
+        end = datetime.strptime(f"{end_day or day} {last}", "%Y-%m-%d %H:%M")
+        if end < start and not end_day:  # past midnight
+            end += timedelta(days=1)
+        shown = (start.strftime("%Y-%m-%d %H:%M"), end.strftime("%Y-%m-%d %H:%M"))
+    else:
         return {"start": None, "end": None, "minutes": None, "budget_minutes": budget, "budget_used": None}
-    start, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in match.groups())
     minutes = round((end - start).total_seconds() / 60, 1)
     return {
-        "start": match.group(1), "end": match.group(2), "minutes": minutes, "budget_minutes": budget,
+        "start": shown[0], "end": shown[1], "minutes": minutes, "budget_minutes": budget,
         "budget_used": round(minutes / budget, 2) if budget else None,
     }  # fmt: skip
 
@@ -129,7 +151,7 @@ def ledger_rows(text: str) -> tuple[list[str], list[list[str]]]:
         return [], []
     cells = [split_cells(line) for line in lines]
     header = [c.lower() for c in cells[0]]
-    at = next((i for i, c in enumerate(header) if "excerpt" in c), None)
+    at = next((i for i, c in enumerate(header) if "excerpt" in c or "摘录" in c), None)
     rows = []
     for row in cells[2:]:
         if at is not None and len(row) > len(header):
@@ -188,9 +210,9 @@ def ledger_content(text: str) -> dict:
     figure of the value is in the excerpt, as written, or after its unit (亿, 万, million, billion) is applied, or as the decimal of a
     fraction; it can still fail on a figure written another way."""
     header, rows = ledger_rows(text)
-    excerpt_at, says_at = column(header, "excerpt"), column(header, "says")
-    value_at, id_at = column(header, "value"), column(header, "id")
-    verified_at = column(header, "verification")
+    excerpt_at, says_at = column(header, "excerpt", "摘录"), column(header, "says", "说明")
+    value_at, id_at = column(header, "value", "数值", "值"), column(header, "id")
+    verified_at = column(header, "verification", "验证")
     public = [row for row in rows if any("http" in cell for cell in row)]
     # a row the run itself marks candidate, unavailable or conflict claims no content, so it is not tested
     unverified = [row for row in public if verified_at is not None and row[verified_at].lower() != "verified"]
@@ -206,8 +228,16 @@ def ledger_content(text: str) -> dict:
     in_excerpt = [row for row in numeric if figure_in_excerpt(cell(row, value_at), cell(row, excerpt_at))]
     missing = [row for row in public if not has(row, excerpt_at)]
     off = [row for row in numeric if row not in in_excerpt and has(row, excerpt_at)]
+    # a row counts as checked when the run marks it verified and, if it cites a public page, the page's content passes:
+    # an excerpt, and the figure inside it when the value is numeric
+    failing = {id(row) for row in missing} | {id(row) for row in off}
+    checked = [
+        row for row in rows
+        if id(row) not in failing and (verified_at is None or cell(row, verified_at).lower() == "verified")
+    ]  # fmt: skip
     return {
         "rows": len(rows),
+        "checked_rows": len(checked),
         "public_rows": len(public),
         "unverified_public_rows": len(unverified),
         "with_excerpt": len(public) - len(missing),
@@ -226,7 +256,14 @@ def run_ledgers_content(run: Path) -> dict | None:
     (a note that points elsewhere) adds nothing. None when the final ledger is missing."""
     if not (run / "a_share_pick_evidence.md").is_file():
         return None
-    total = {"rows": 0, "public_rows": 0, "unverified_public_rows": 0, "with_excerpt": 0, "with_says": 0}
+    total = {
+        "rows": 0,
+        "checked_rows": 0,
+        "public_rows": 0,
+        "unverified_public_rows": 0,
+        "with_excerpt": 0,
+        "with_says": 0,
+    }
     total |= {"numeric_rows": 0, "value_in_excerpt": 0, "no_excerpt_ids": [], "value_not_in_excerpt_ids": []}
     columns, files = [], []
     for ledger in sorted(run.glob("*_evidence.md")):
@@ -245,6 +282,32 @@ def run_ledgers_content(run: Path) -> dict | None:
         total["value_not_in_excerpt_ids"][:5],
     )
     return total | {"has_columns": bool(columns) and all(columns), "ledgers": files}
+
+
+CLAIMED = re.compile(r"checked_rows\s*[:=]?\s*(\d+)")
+
+
+def overstated_counts(run: Path) -> list[str]:
+    """Handoffs that state more `checked_rows` than their ledger (the final one: all ledgers of the run) supports: rows the run itself marks candidate, rows with
+    no excerpt and rows whose figure is not in the excerpt are not checked, whatever the handoff counts. A difference of up
+    to 10% (and at least 3 rows) is allowed, because a row can be read in more than one way."""
+    issues = []
+    for handoff in sorted(run.glob("*_handoff.md")):
+        ledger = handoff.with_name(handoff.name.replace("_handoff.md", "_evidence.md"))
+        claimed = CLAIMED.search(handoff.read_text(encoding="utf-8"))
+        if not claimed or not ledger.is_file():
+            continue
+        if handoff.name == "a_share_pick_handoff.md":  # the final handoff counts the rows of every ledger of the run
+            measured = (run_ledgers_content(run) or {}).get("checked_rows", 0)
+        else:
+            measured = ledger_content(ledger.read_text(encoding="utf-8"))["checked_rows"]
+        stated = int(claimed.group(1))
+        if stated - measured > max(3, stated // 10):
+            issues.append(
+                f"{handoff.name}: states checked_rows {stated}, but {ledger.name} holds {measured} rows that are verified "
+                "and pass the content check"
+            )
+    return issues
 
 
 def content_issues(content: dict) -> list[str]:
@@ -280,11 +343,11 @@ def report_checks(run: Path, intent_file: Path | None = None) -> dict:
             issues.append(f"missing {name}")
             continue
         handoff = run / name.replace(".md", "_handoff.md")
-        status = STATUS.search(handoff.read_text(encoding="utf-8")) if handoff.is_file() else None
+        status = handoff_status(handoff.read_text(encoding="utf-8")) if handoff.is_file() else None
         if status is None:
             issues.append(f"{handoff.name}: no status line")
-        elif status.group(1).lower() != "complete":
-            issues.append(f"{handoff.name}: status {status.group(1).lower()}")
+        elif status != "complete":
+            issues.append(f"{handoff.name}: status {status}")
     pick = run / "a_share_pick.md"
     text = pick.read_text(encoding="utf-8") if pick.is_file() else ""
     for heading in SECTIONS:
@@ -298,6 +361,7 @@ def report_checks(run: Path, intent_file: Path | None = None) -> dict:
         issues.append("missing a_share_pick_evidence.md")
     else:
         issues += content_issues(content)
+    issues += overstated_counts(run)
     return {
         "run": str(run),
         "content": content,

@@ -167,6 +167,90 @@ class Content(unittest.TestCase):
         self.assertIsNone(result["content"])
 
 
+class HandoffFormats(unittest.TestCase):
+    def test_the_status_is_a_status_line_or_the_first_word_of_the_handoff(self):
+        for text, want in (
+            ("status: complete\nverified: 5\n", "complete"),
+            ("- status: incomplete; counts verified=4\n", "incomplete"),
+            ("complete evidence_rows=20 checked_rows=20\n", "complete"),
+            ("\nFailed: the screen could not run\n", "failed"),
+            ("OK — the report was written\n", None),
+            ("", None),
+        ):
+            self.assertEqual(eval_run.handoff_status(text), want, text)
+
+    def test_a_handoff_that_starts_with_the_status_word_has_a_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp))
+            (run / "usa_top_company_handoff.md").write_text("complete evidence_rows=20\n")
+            (run / "china_macro_handoff.md").write_text("OK — written\n")
+            issues = eval_run.report_checks(run)["issues"]
+        self.assertIn("china_macro_handoff.md: no status line", issues)
+        self.assertNotIn("usa_top_company_handoff.md: no status line", issues)
+
+    def test_a_local_time_span_with_a_dash_gives_the_minutes(self):
+        for text, start, end, minutes in (
+            ("**研究时段：** 2026-11-04 10:08:18—10:33:08（北京时间）", "2026-11-04 10:08", "2026-11-04 10:33", 25.0),
+            ("研究时段 2026-11-03 19:27—19:41（Asia/Shanghai）", "2026-11-03 19:27", "2026-11-03 19:41", 14.0),
+            ("2026-11-03 23:50 至 2026-11-04 00:10", "2026-11-03 23:50", "2026-11-04 00:10", 20.0),
+            ("2026-11-03 23:50-00:10", "2026-11-03 23:50", "2026-11-04 00:10", 20.0),
+        ):
+            got = eval_run.run_time(text, 80)
+            self.assertEqual((got["start"], got["end"], got["minutes"]), (start, end, minutes), text)
+
+
+class ChineseLedger(unittest.TestCase):
+    LEDGER = (
+        "| ID | 公司 | 数值或结论 | 来源 | 验证 | 摘录 | 说明 |\n|---|---|---|---|---|---|---|\n"
+        "| E1 | 甲 | 12.5亿 | https://a.example/1 | verified | 营业收入12.5亿元 | 收入 |\n"
+        "| E2 | 乙 | 8 | https://a.example/2 | candidate | | |\n"
+        "| E3 | 丙 | 3 | https://a.example/3 | verified | | |\n"
+    )
+
+    def test_the_columns_are_found_by_their_chinese_names(self):
+        got = eval_run.ledger_content(self.LEDGER)
+        self.assertTrue(got["has_columns"])
+        self.assertEqual((got["public_rows"], got["unverified_public_rows"], got["with_excerpt"]), (2, 1, 1))
+        self.assertEqual(got["no_excerpt_ids"], ["E3"])
+
+
+class Overstated(unittest.TestCase):
+    ROWS = "".join(
+        f"| X{i} | {i} | https://x.example/{i} | {v} | passage {i} | says {i} |\n"
+        for i, v in enumerate(["verified"] * 6 + ["candidate"] * 6)
+    )
+    LEDGER = "| ID | Value | Source | Verification | Excerpt | Says |\n|---|---|---|---|---|---|\n" + ROWS
+
+    def run_with(self, tmp, claimed):
+        run = make_run(Path(tmp))
+        (run / "industry_trend_evidence.md").write_text(self.LEDGER)
+        (run / "industry_trend_handoff.md").write_text(f"status: complete; checked_rows = a; checked_rows {claimed}\n")
+        return eval_run.report_checks(run)["issues"]
+
+    def test_candidate_rows_do_not_count_as_checked(self):
+        self.assertEqual(eval_run.ledger_content(self.LEDGER)["checked_rows"], 6)
+
+    def test_a_handoff_that_counts_candidates_as_checked_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            issues = self.run_with(tmp, 12)
+        self.assertTrue(
+            any("industry_trend_handoff.md: states checked_rows 12" in i and "holds 6" in i for i in issues), issues
+        )
+
+    def test_a_count_the_ledger_supports_is_not_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse([i for i in self.run_with(tmp, 6) if "checked_rows" in i])
+            self.assertFalse([i for i in self.run_with(tmp + "/b", 8) if "checked_rows" in i])  # within the allowance
+
+    def test_the_final_handoff_counts_the_rows_of_every_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp))
+            (run / "industry_trend_evidence.md").write_text(self.LEDGER)
+            (run / "a_share_pick_handoff.md").write_text("status: complete\nchecked_rows: 8\n")
+            issues = eval_run.report_checks(run)["issues"]
+        self.assertFalse([i for i in issues if "checked_rows" in i], issues)  # 2 own + 6 industry_trend
+
+
 class RunTime(unittest.TestCase):
     HEADER = "**研究起止：** 2026-11-02T06:46:03Z 至 2026-11-02T07:05:20Z（19分17秒） ｜ **持有期：** 12个月"
 
