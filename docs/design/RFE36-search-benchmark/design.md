@@ -1,7 +1,7 @@
 # RFE36: Beat Hermes's built-in web tools: a benchmark of our retrieval stack on the facts our runs need
 
 - **Issue:** [#36](https://github.com/alphaseek-org/alphaseek/issues/36)
-- **Status:** Implemented in `skills/evaluation/scripts/search_bench.py` (harvest, arms, scorer, decision, training-set builder) and `helm/alphaseek/templates/workflows/search-bench.yaml`. Checked on the cluster with the current image on two real tasks (both arms answered and grounded correctly; the `general` arm and the CronWorkflow itself were not run); the first full results will tune the margins. Not implemented: the call-log questions (`questions.jsonl`) and their use as second phrasings, since the sr1 call log is on sr1's volume and not mounted in the benchmark pod; Prometheus metrics.
+- **Status:** Retired. The search benchmark, training wrapper, and scheduled benchmark workflow were removed. This document records the historical design; its commands and paths no longer describe supported entrypoints. Report evaluation now measures completed research runs only.
 - **Template:** [`docs/design/templates.md`](../templates.md)
 
 ## 1. Motivation

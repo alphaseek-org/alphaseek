@@ -104,36 +104,6 @@ workflows:
   #     timeZone: Asia/Shanghai
   #     mcp: [crawler, stocks] # the servers its config points Hermes at
 
-  # Benchmarks our retrieval stack (sr1 search + crawler) against Hermes's built-in web tools on facts harvested from the
-  # latest a-share run (docs/design/RFE36-search-benchmark). It runs in the eval intent's image, config and volume, reads
-  # the a-share reports, and writes /opt/data/bench/<date>/{tasks,results-*,scores}.json* and summary.json. It only
-  # reports; a person changes the chart on its decision. Needs mcp.sr1 and mcp.crawler.
-  search-bench:
-    schedule: "0 3 * * 0" # weekly, Sunday
-    timeZone: UTC
-    source: a-share # the workflow whose reports supply the tasks
-    arms: [a7k, hermes] # add `general` (DuckDuckGo + crawler) to attribute a loss to sr1 or the read path
-    repeats: 3 # runs per batch and arm; a task counts when it is right in the majority
-    maxTurns: 12 # Hermes agent.max_turns per batch, the same for every arm
-    batchSize: 8 # tasks per batch
-    parallel: 4 # Hermes one-shots running at once within an arm; sr1 and the crawler scale out on Flame behind them
-    maxTasks: 60 # at most this many gold tasks per run
-    minGoldTasks: 30 # below this the result is "cannot judge"
-    minGoldRows: 15 # facts of one source row count once, so the rows are the sample: below this it is "cannot judge"
-    margin: {facts: 3, share: 0.10, precision: 0.02}
-    resources: # merged over the eval intent's: Hermes writes sessions and logs to /opt/data, and a pod with little ephemeral-storage is evicted first
-      requests: {ephemeral-storage: 3Gi}
-      limits: {ephemeral-storage: 8Gi}
-    # Where the step runs. Empty: anywhere. The cluster's CPU nodes have 20 to 40 GiB of ephemeral-storage and have evicted this
-    # step when they ran low; a node with more disk needs its taints tolerated, for example:
-    #   nodeSelector: {nvidia.com/gpu.product: NVIDIA-B200}
-    #   tolerations:
-    #     - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
-    #     - {key: node.lepton.ai/dedicated-node-group-id, operator: Exists, effect: NoSchedule}
-    # The step asks for no GPU. Set these in the release's own values, not here, because they are specific to a cluster.
-    nodeSelector: {}
-    tolerations: []
-
 # Every intent listed here is installed (a ConfigMap, a volume and a Secret key), and a workflow runs it; to leave one
 # out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ (or a7k/<name>/) baked into the image. Each intent
 # names its agent, the models it uses (keys of `models`; the first is the primary, the rest are fallbacks), and the
