@@ -133,15 +133,19 @@ class Store:
         )
         return rows[0] if rows else None
 
-    def universe(self, as_of: str | None, top_x: int, industries: list[str] | None) -> dict[str, Any]:
+    def universe(
+        self, as_of: str | None, top_x: int, industries: list[str] | None, max_price: float | None = None
+    ) -> dict[str, Any]:
         day = self.quote_day(as_of)
         if day is None:
             return {"quote_date": None, "final": None, "rows": []}
+        # a price cap is applied before the top_x cut: the universe is the largest names a buyer can afford
+        cap, args = (" AND q.close IS NOT NULL AND q.close <= ?", [max_price]) if max_price is not None else ("", [])
         rows = self._rows(
             "SELECT q.code, s.name, s.market, s.industry, s.industry_sw, s.listed, q.close, q.pe, q.pb, q.mktcap, "
             "q.amount, q.turnover FROM quotes q JOIN securities s ON s.code = q.code "
-            "WHERE q.date = ? AND q.mktcap IS NOT NULL ORDER BY q.mktcap DESC",
-            [day["date"]],
+            f"WHERE q.date = ? AND q.mktcap IS NOT NULL{cap} ORDER BY q.mktcap DESC",
+            [day["date"], *args],
         )
         if industries:
             rows = [

@@ -1,0 +1,1 @@
+You stopped before the '{{intent}}' intent was complete. Still missing:{{gaps}}. About {{remaining}} of {{budget}} minutes remain. Continue from where you stopped without redoing finished work, finish the missing items as the intent and its practice require, then stop. If an item cannot be done, say why under the gaps section of the report.

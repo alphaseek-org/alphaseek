@@ -132,7 +132,7 @@ def tokens(usage: dict) -> int | None:
 
 def hermes_home() -> Path:
     """The Hermes home the agent runs in. The image's Hermes only accepts its own home (HERMES_HOME, /opt/data), so the arms
-    share it and swap config.yaml, as run-intent does, instead of using a home of their own."""
+    share it and swap config.yaml, instead of using a home of their own."""
     return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 
 

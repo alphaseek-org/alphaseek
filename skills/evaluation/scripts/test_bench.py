@@ -477,7 +477,7 @@ class Pipeline(unittest.TestCase):
 
     def test_harvest_is_idempotent_and_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
-            run = Path(tmp) / "reports" / "2026-11-02" / "run-010000"
+            run = Path(tmp) / "reports" / "20261102-010000-pod"
             run.mkdir(parents=True)
             (run / "a_share_pick.md").write_text("x")
             (run / "china_top_company_evidence.md").write_text(LEDGER)
@@ -500,7 +500,7 @@ class Pipeline(unittest.TestCase):
             search_bench.harvest(args, chat=lambda *a: 1 / 0, fetch=lambda url: (True, PAGE))
             self.assertEqual((folder / "tasks.jsonl").read_text(), first)
             # a second run on the same day gets its own folder, and is harvested, not mistaken for the first
-            second = Path(tmp) / "reports" / "2026-11-02" / "run-020000"
+            second = Path(tmp) / "reports" / "20261102-020000-pod"
             second.mkdir(parents=True)
             (second / "a_share_pick.md").write_text("x")
             (second / "china_top_company_evidence.md").write_text(LEDGER)

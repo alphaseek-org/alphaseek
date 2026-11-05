@@ -13,14 +13,14 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .name }}
 {{- end -}}
-{{- /* The Hermes container of one intent run, used by the Argo workflow steps. Takes a dict with root, name (the intent) and optionally args (default: run-intent NAME), containerName (default hermes) and inputFrom (an intent whose reports are mounted read-only at /opt/inputs/NAME). */ -}}
+{{- /* The Hermes container of one intent run, used by the Argo workflow steps. Takes a dict with root, name (the intent) and optionally args (default: a7k/exec/run.sh NAME), containerName (default hermes) and inputFrom (an intent whose reports are mounted read-only at /opt/inputs/NAME). */ -}}
 {{- define "alphaseek.intentContainer" -}}
 {{- $root := .root -}}
 {{- $intent := index $root.Values.intents .name -}}
 {{- if not $intent }}{{ fail (printf "%s is not under intents" .name) }}{{ end -}}
 {{- if ne $intent.agent "hermes" }}{{ fail (printf "intents.%s.agent must be hermes" .name) }}{{ end -}}
 {{- if not $intent.models }}{{ fail (printf "intents.%s.models needs at least one model" .name) }}{{ end -}}
-{{- $args := .args | default (list "/opt/alphaseek/bin/run-intent" .name) -}}
+{{- $args := .args | default (list "/opt/alphaseek/a7k/exec/run.sh" .name) -}}
 name: {{ .containerName | default "hermes" }}
 image: "{{ $root.Values.image.hermes }}:{{ $root.Values.image.tag }}"
 imagePullPolicy: {{ $root.Values.image.pullPolicy }}
@@ -30,7 +30,6 @@ env:
   # every run of this release shares one Flame sandbox and one session, named after it
   - {name: ALPHASEEK_FLAME_ID, value: {{ printf "%s-%s" $root.Release.Namespace $root.Release.Name | quote }}}
   - {name: ALPHASEEK_SANDBOX_IMAGE, value: {{ $root.Values.flame.sandboxImage | quote }}}
-  - {name: ALPHASEEK_SR1_METRICS_URL, value: {{ printf "http://%s-sr1.%s.svc:%v/metrics" $root.Release.Name $root.Release.Namespace $root.Values.mcp.sr1.port | quote }}}
   {{- with $root.Values.support.email }}
   - {name: ALPHASEEK_SUPPORT_EMAIL, value: {{ . | quote }}}
   {{- end }}
@@ -61,11 +60,12 @@ volumeMounts:
   - {name: data, mountPath: /opt/data}
   - {name: hermes-config, mountPath: /etc/alphaseek/hermes, readOnly: true}
   {{- with .inputFrom }}
-  # the reports of the intent run before this one in the workflow, read-only
-  - {name: input-{{ . }}, mountPath: /opt/inputs/{{ . }}, subPath: reports, readOnly: true}
+  # the report directory of the intent run before this one in the workflow: report/<intent>/ of this run's workspace. It is
+  # read-only unless inputWritable is set (the evaluation writes next to the run it evaluates)
+  - {name: input-{{ . }}, mountPath: /opt/data/workspace/report/{{ . }}, subPath: workspace/report/{{ . }}, readOnly: {{ not $.inputWritable }}}
   {{- end }}
 {{- end -}}
-{{- /* The volumes of that container. Takes a dict with root, name (the intent) and optionally inputFrom and configSuffix (-cpu: the config of the workflow without GPU). */ -}}
+{{- /* The volumes of that container. Takes a dict with root, name (the intent) and optionally inputFrom, inputWritable and configSuffix (-cpu: the config of the workflow without GPU). */ -}}
 {{- define "alphaseek.intentVolumes" -}}
 - name: data
   persistentVolumeClaim:
@@ -77,7 +77,7 @@ volumeMounts:
 - name: input-{{ . }}
   persistentVolumeClaim:
     claimName: {{ $.root.Release.Name }}-{{ . }}-data
-    readOnly: true
+    readOnly: {{ not $.inputWritable }}
 {{- end }}
 {{- end -}}
 {{- /* The environment variable that holds the API key of a fallback model: ALPHASEEK_LLM_API_KEY_<NAME>. */ -}}

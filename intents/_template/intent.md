@@ -7,9 +7,7 @@ budget_minutes: 60
 
 # Intent: <name>
 
-The target. The way to reach it is the [practice](practice.md), a suggestion.
-
-Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+The target and what counts as success; nothing of how to get there.
 
 **Goal.** One sentence on the research goal.
 
@@ -23,11 +21,11 @@ Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 | Output | Where | Form |
 |---|---|---|
-| The report | `/opt/data/reports/a7k/<date>/run-<time>/<stem>.md` | Sections, language, length limit |
+| The report | `report/<intent>/<run>/<stem>.md` | Sections, language, length limit |
 
-## Expectations
+## Definition of success
 
-- The time budget, the minimums, the files and headings that must exist, and what the report may and must not state (descriptive and non-advisory unless the intent exists to make a recommendation; then say exactly what it may and may not state)
+- The time budget, what the result must be, the files and headings that must exist, and what the report may and must not state (descriptive and non-advisory unless the intent exists to make a recommendation; then say exactly what it may and may not state)
 
 ## Failure statuses
 

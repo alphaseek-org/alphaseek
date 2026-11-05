@@ -4,8 +4,8 @@ MCP server that keeps a cache of A-share market data in the cluster, over Stream
 
 | Tool | Does |
 |---|---|
-| `universe` | The `top_x` largest A-shares by market cap on the latest quoted day on or before `as_of`, with industry, price, PE, PB, market cap and traded value. Optional `industries` keeps names whose CSRC or SW industry contains any given word. Returns `quote_date` and `final` (false when that day's session was still open when read) |
-| `screen` | The a-share stage-1 screen on the cache, deterministic: latest period that at least 70% of the universe announced by `as_of`, percentile scores with the fixed weights 40/25/20/15 (financials ranked among themselves), the top `2 x list_size` with their metrics, unscored names with the reason, and a 5-point sensitivity test |
+| `universe` | The `top_x` largest A-shares by market cap on the latest quoted day on or before `as_of`, with industry, price, PE, PB, market cap and traded value. Optional `industries` keeps names whose CSRC or SW industry contains any given word, and `max_price` (CNY per share) keeps names whose close is at most that, before the `top_x` cut (what a small budget can buy). Returns `quote_date` and `final` (false when that day's session was still open when read) |
+| `screen` | The a-share stage-1 screen on the cache (`max_price` limits the universe to names a buyer can afford, as in `universe`), deterministic: latest period that at least 70% of the universe announced by `as_of`, percentile scores with the fixed weights 40/25/20/15 (financials ranked among themselves), the top `2 x list_size` with their metrics, unscored names with the reason, and a 5-point sensitivity test |
 | `quotes` | The latest cached quote of each code on or before `as_of` |
 | `financials` | For each code, its latest reporting periods announced on or before `as_of`: revenue, net profit, ROE, margins, growth, liability ratio, with the announcement date |
 | `status` | What the cache holds and how fresh it is, recent refreshes, the running refresh, and whether fetching is stopped after a refusal |

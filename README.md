@@ -10,13 +10,13 @@ AlphaSeek turns research questions into scheduled, source-cited analyses. An AI 
 
 | Layer | What it is | Where |
 |---|---|---|
-| Research agent and skills | Hermes running standalone Agent Skills, each a reusable research method. Six so far: AI industry trend, US and China macroeconomy, US and China top AI companies, and enterprise analysis, each source-cited and point-in-time, with reproducible non-advisory rankings | [`skills/`](skills/) |
-| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as an Argo CronWorkflow, which runs it and then evaluates it. First intent: `a-share`, which finds the most valuable China A-share AI stock to buy, using all six skills for its inputs, and writes the report | [`intents/`](intents/README.md) |
+| Research agent and skills | Hermes running standalone Agent Skills, each a reusable method. The system's own are `evaluation` and `improvement`; an intent's skills live with it, and the improvement step proposes them from what a run did | [`skills/`](skills/) |
+| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as an Argo CronWorkflow, which runs it and then evaluates it. First intent: `a-share`, whose target is the highest return on a 10,000 CNY daily budget spent on China A-shares: it writes each day's buy plan, using all six skills for its inputs | [`intents/`](intents/README.md) |
 | Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
 | MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, loaded models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `stocks` caches A-share market data, read as of a date. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a model it keeps loaded | [`mcps/`](mcps/README.md) |
 | Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronWorkflows and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
 
-The skills, the tools, and the MCP servers do not know about intents. An intent is a target (`intent.md`) with a suggested practice (`practice.md`, which names the skills it needs: `skills: [china-top-company]` in its front matter), so a new research goal is one file, `intents/<name>/intent.md`, and a new method is one directory, `skills/<name>/`.
+The tools and the MCP servers do not know about intents, and a skill never links out of its own directory. An intent is a target (`intents/<name>/intent.md`) with a suggested practice (`intents/<name>/practice.md`, which names the skills it needs: `skills: [a-skill]` in its front matter; an intent need not have one), so a new research goal is one intent and one practice, and the skills a practice runs on live with the intent (`intents/<name>/skills/<skill>/`).
 
 ## Deploy
 
@@ -46,10 +46,10 @@ Enable or schedule intents, and set each one's model, resources and storage, und
 ```sh
 cp .env.example .env        # the Flame endpoints, the model and its key, a token
 docker compose up -d        # the crawler and the stocks server
-docker compose run --rm run # one a-share run; the reports are in ./data/a7k/<date>/run-<time>/
+docker compose run --rm run # one a-share run; the reports are in ./data/a-share/<run>/
 ```
 
-The stocks cache is the local `./work` (`./work/stocks/stocks.db` and the raw downloads as CSV), filled once a day by AKShare; the run's `/opt/data/reports` is the local `./data`; Hermes runs as uid 10000, so where the engine does not map file owners (Podman on a Mac may not), run `chmod 777 data` once. With Podman: `podman compose --profile run run --rm run`.
+The stocks cache is the local `./work` (`./work/stocks/stocks.db` and the raw downloads as CSV), filled once a day by AKShare; the run's `report/` is the local `./data`; Hermes runs as uid 10000, so where the engine does not map file owners (Podman on a Mac may not), run `chmod 777 data` once. With Podman: `podman compose --profile run run --rm run`.
 
 What the Flame cluster needs for this (the workers, not the machine that runs Compose):
 - **Python and flamepy for the app's Python version.** The crawler runs on the workers as `uv run --python python3.12 … flamepy.app.runpy`, so each worker needs `flamepy` for Python 3.12 (`setup.sh --join` installs it for 3.11 to 3.14; pass `--python-version` only to narrow that). Without it an executor times out waiting for the service and the crawler's calls stay pending.
@@ -69,17 +69,12 @@ Not yet run on a cluster: the intent workflows end to end, the `sr1` server (tra
 
 ## Skills
 
-Skills live in `skills/<name>/`. Each is a portable [Agent Skills](https://agentskills.io/) package that works on its own, with no dependency on the rest of the repository. Add one by creating `skills/<name>/SKILL.md`, then name it in the `skills:` front matter of the intents that use it.
+The skills of an intent live in `intents/<name>/skills/<skill>/` (the system's own, `evaluation` and `improvement`, in `skills/<skill>/`). Each is a portable [Agent Skills](https://agentskills.io/) package that works on its own, with no dependency on the rest of the repository. Add one by creating `intents/<name>/skills/<skill>/SKILL.md`, then name it in the `skills:` front matter of the intents that use it.
 
 | Skill | Does |
 |---|---|
-| [`industry-trend`](skills/industry-trend/SKILL.md) | How the AI industry is moving over 12 months, from arXiv papers, major companies' news and blogs, acquisitions and investment, and government policy, in the US and China |
-| [`usa-macro`](skills/usa-macro/SKILL.md) | The US economy as of a date: growth, inflation, labor, Federal Reserve policy, financial conditions, fiscal and trade, with release dates and revisions |
-| [`china-macro`](skills/china-macro/SKILL.md) | China's mainland economy as of a date: growth, prices, employment, money and credit, fiscal, trade, exchange rate, and policy direction |
-| [`usa-top-company`](skills/usa-top-company/SKILL.md) | The United States' leading AI companies by AI layer, with a reproducible non-advisory ranking |
-| [`china-top-company`](skills/china-top-company/SKILL.md) | China's leading AI companies (A-share by default) by AI layer, with a reproducible non-advisory ranking |
-| [`enterprise-analysis`](skills/enterprise-analysis/SKILL.md) | Source-cited, point-in-time analysis of public and private companies, products, and brands: fundamentals, competitive position, peer comparison, and ranking |
-| [`evaluation`](skills/evaluation/SKILL.md) | Evaluates a finished run: what is wrong with its report, which part likely caused it, and (by counters, not by judgment) whether the search model needs training |
+| [`evaluation`](skills/evaluation/SKILL.md) | Evaluates a finished run as a whole report: what is wrong with it and its buy plan, and which part likely caused it |
+| [`improvement`](skills/improvement/SKILL.md) | Turns the problems of an evaluated run into proposals a person reviews; applies none |
 
 Use a skill directly only for development or on hosts that do not use the Helm charts.
 
@@ -94,28 +89,29 @@ Add the repository as a reusable tap, then install a skill:
 
 ```sh
 hermes skills tap add alphaseek-org/alphaseek
-hermes skills install alphaseek-org/alphaseek/skills/china-top-company
+hermes skills install alphaseek-org/alphaseek/skills/evaluation
 ```
 
 Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source does not attach GitHub credentials, while its GitHub source does. Never commit access tokens or place literal tokens in installation commands.
 
 ### Other Agent Skills hosts
 
-Copy any reviewed `skills/<skill-name>/` directory into that host's skill directory, or point its loader at that directory's `SKILL.md`. Hosts differ in delegation, web access, concurrency, background completion, and filesystem support, so a skill checks what the host offers and falls back to sequential execution or returned artifacts when needed.
+Copy any reviewed skill directory (`skills/<skill-name>/`, or `intents/<name>/skills/<skill-name>/`) into that host's skill directory, or point its loader at that directory's `SKILL.md`. Hosts differ in delegation, web access, concurrency, background completion, and filesystem support, so a skill checks what the host offers and falls back to sequential execution or returned artifacts when needed.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `skills/` | The Agent Skills, one directory each (six so far): instructions and references only, each standalone, with its own copy of the shared sourcing rules |
-| `intents/` | Research intents that run on the skills they name |
+| `skills/` | The system's own Agent Skills, `evaluation` and `improvement`: instructions, references and scripts, each standalone |
+| `intents/` | Research intents, a directory each: `intent.md` (the target), `practice.md` (the suggested way) and `skills/` (the Agent Skills the practice runs on; six for `a-share`, each standalone, with its own copy of the shared sourcing rules) |
+| `a7k/` | The steps of a run, each with a `run.sh` the image runs: `exec` (executes an intent from `intents/`, `a7k/exec/run.sh a-share`), `eval` (evaluates the whole report of the latest run of an intent) and `improve` (turns its problems into proposals); each step is given the intent it works on, and `eval` and `improve` are intents with their `intent.md` and `practice.md`. `a7k/workflow.sh INTENT` runs them in turn. The common script they all call is `a7k/scripts/run.sh` (with its tests) |
 | `tools/` | Tools the agent can call, starting with the Flame plugin (`tools/flame`) |
 | `mcps/` | MCP servers (`sr1`, `crawler`) |
 | `images/` | The image builds: `Dockerfile.hermes` and `Dockerfile.mcps`, each with its own `.dockerignore` |
-| `scripts/` | `run-intent.sh`, the intent runner baked into the Hermes image, and its tests |
+| `scripts/` | The platform installer and its tests |
 | `helm/alphaseek/` | The Helm chart: intent CronWorkflows and the MCP servers |
 | `docs/` | The architecture diagram |
-| `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/`, `scripts/` and `mcps/`, then builds the two images |
+| `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/`, `scripts/`, `a7k/` and `mcps/`, then builds the two images |
 
 ## Images and CI
 

@@ -1,11 +1,11 @@
 """Benchmark our retrieval stack against Hermes's built-in web tools (docs/design/RFE36-search-benchmark).
 
-    search_bench.py harvest --reports /opt/inputs/a-share/a7k --out /opt/data/bench
+    search_bench.py harvest --reports report/a-share --out bench
     search_bench.py run --tasks T.jsonl --arm a7k|hermes|general --out results-a7k.jsonl
     search_bench.py score --tasks T.jsonl --results results-*.jsonl --out scores.json
     search_bench.py summarize --dir /opt/data/bench/2026-11-02
     search_bench.py dataset --bench /opt/data/bench --out /opt/data/bench/train/2026-11-02
-    search_bench.py all --reports /opt/inputs/a-share/a7k --out /opt/data/bench
+    search_bench.py all --reports report/a-share --out bench
 
 Standard library only. The LLM key is ALPHASEEK_LLM_API_KEY; the crawler endpoint ALPHASEEK_CRAWLER_URL and the bearer
 token ALPHASEEK_MCP_TOKEN let the scorer read cited pages.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -60,11 +61,14 @@ def config_text(args) -> str:
 
 def harvest(args, chat=None, fetch=None) -> Path:
     """Tasks from the newest run under --reports, into <out>/<run date>/. Idempotent: existing tasks are reused."""
-    run = eval_run.newest_run(Path(args.reports))
+    run = eval_run.newest_run(Path(args.reports), "a_share_pick.md")
     if run is None:
         raise SystemExit("no run with an a_share_pick.md under " + args.reports)
-    date = run.parent.name
-    run_id = f"{date}-{run.name.removeprefix('run-')}"
+    stamp = re.match(r"(\d{4})(\d{2})(\d{2})-(\d{6})", run.name)  # the run directory: <date>-<time>-<pod>
+    if stamp is None:
+        raise SystemExit(f"{run.name} is not named <date>-<time>-<pod>")
+    date = "-".join(stamp.groups()[:3])
+    run_id = f"{date}-{stamp.group(4)}"
     folder = Path(args.out) / run_id  # one folder per run: a second run on the same day is a new benchmark
     if (folder / "tasks.jsonl").is_file() and not args.force:
         print(f"tasks of {run_id} exist, reused: {folder / 'tasks.jsonl'}")

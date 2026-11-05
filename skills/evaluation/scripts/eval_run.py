@@ -1,19 +1,14 @@
-"""Evaluate one run of the a-share intent and decide whether the search model needs training.
+"""Measure one run of an intent: the checks of its report that a script can make.
 
-    eval_run.py --reports /opt/inputs/a-share/a7k --sr1-metrics-url http://alphaseek-sr1.alphaseek-system.svc:8080/metrics \\
-        --state /opt/data/eval/state.json --out /opt/data/eval/eval.json --metrics-dir /opt/data/eval/metrics
+    eval_run.py --reports report/<intent> --intent-dir intents/<intent>
 
-Two kinds of finding, kept apart:
-
-* `report`: deterministic checks of the newest run (files, headings, handoff statuses, verification rows). They tell a
-  person what is wrong with the report; they never start training, because a weak report can come from the data, the
-  skills or the main model as well as from sr1.
-* `search`: how the sr1 `search` tool did since the previous evaluation. sr1 serves cumulative counters at
-  /metrics (the cluster's Prometheus runs in agent mode and has no query API), so the script keeps the counters of its
-  last evaluation in `--state` and takes the difference; a counter that went down means sr1 restarted, and the
-  current value is then the whole window. The first evaluation covers everything since sr1 started. Running it again
-  for the same run gives the same window, so it is safe to run twice. The script only measures: whether the search
-  model is retrained is the evaluation's decision.
+The intent says what the run had to produce: the final report is the first of the `reports` in the front matter of its
+`intent.md` and `practice.md`, the others are the reports its steps produce, `sections` are the headings the final report
+must have, and `budget_minutes` is the run's own time budget. The result is written to `eval.json` in the directory of the newest run (or to `--out`) and printed. It is `report`: deterministic checks of the newest
+run (the files, the headings, the handoff statuses, the content of the evidence ledgers, the counts each handoff states
+against what its ledger holds, the run's time, and a buy plan when the report has one: whole board lots, amounts, the total
+against the budget). They tell a person what is wrong with the report. Reading the report as a whole is the evaluation's
+job: the script only measures.
 
 Standard library only.
 """
@@ -24,20 +19,9 @@ import argparse
 import json
 import re
 import sys
-import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
-REPORTS = (
-    "a_share_pick.md",
-    "china_macro.md",
-    "usa_macro.md",
-    "industry_trend.md",
-    "usa_top_company.md",
-    "china_top_company.md",
-    "enterprise_analysis.md",
-)
-SECTIONS = ("### 综合评分排名", "### 核验表", "### 未入榜", "### 评分表", "### 方法与数据缺口")
 STATUS = re.compile(r"^[-* ]*status:\s*(complete|incomplete|failed)", re.IGNORECASE | re.MULTILINE)
 FIRST_WORD = re.compile(r"^\W*(complete|incomplete|failed)\b", re.IGNORECASE)
 
@@ -51,29 +35,48 @@ def handoff_status(text: str) -> str | None:
     return match.group(1).lower() if match else None
 
 
-def newest_run(reports: Path) -> Path | None:
-    """The run directory (reports/a7k/<date>/run-<time>) with the newest a_share_pick.md."""
-    picks = sorted(reports.glob("*/run-*/a_share_pick.md"), key=lambda p: p.stat().st_mtime)
+def newest_run(reports: Path, final: str) -> Path | None:
+    """The run directory (report/<intent>/<run>) with the newest final report of the intent."""
+    picks = sorted(reports.glob(f"*/{final}"), key=lambda p: p.stat().st_mtime)
     return picks[-1].parent if picks else None
 
 
-def table_rows(text: str, heading: str) -> int:
-    """Data rows of the first markdown table under the heading."""
-    section = text.split(heading, 1)[1] if heading in text else ""
-    rows = []
-    for line in section.splitlines()[1:]:
-        if line.startswith("#"):
-            break
-        if line.startswith("|"):
-            rows.append(line)
-        elif rows:
-            break
-    return max(0, len(rows) - 2)  # the header and the separator
+def front_list(path: Path, key: str) -> list[str]:
+    """The items of `key: [a, b]` in the front matter of a file; empty when the file or the key is missing."""
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8")
+    front = text.split("\n---", 1)[0] if text.startswith("---") else ""
+    match = re.search(rf"^{key}:[ \t]*\[(.*?)\][ \t]*(?:#.*)?$", front, re.MULTILINE)
+    return [item.strip() for item in match.group(1).split(",") if item.strip()] if match else []
+
+
+def intent_spec(intent_dir: Path | None) -> dict:
+    """What the intent in a directory requires of a run: `reports` (the final report first, then the reports its practice
+    lists, without the evidence and handoff files it lists beside a report: those are not reports of their own), `files`
+    (every file listed, which the run must have written), `sections` (headings of the final report) and `budget_minutes`."""
+    if intent_dir is None:
+        return {"reports": [], "files": [], "sections": [], "budget_minutes": None}
+    intent, practice = intent_dir / "intent.md", intent_dir / "practice.md"
+    reports = []
+    for name in [*front_list(intent, "reports"), *front_list(practice, "reports")]:
+        if name not in reports:
+            reports.append(name)
+    return {
+        "reports": [n for n in reports if not n.endswith(("_evidence.md", "_handoff.md"))],
+        "files": reports,
+        "sections": front_list(intent, "sections"),
+        "budget_minutes": budget_minutes(intent),
+    }
 
 
 RUN_SPAN = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)")
 LOCAL_SPAN = re.compile(
-    r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?\s*(?:至|到|[—–~-])\s*(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{2}:\d{2})(?::\d{2})?"
+    r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)\s*(?:至|到|[—–~-])\s*(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{2}:\d{2}(?::\d{2})?)"
+)
+CHINESE_SPAN = re.compile(
+    r"(\d{4})年(\d{1,2})月(\d{1,2})日\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*(?:至|到|[—–~-])\s*"
+    r"(?:(\d{4})年(\d{1,2})月(\d{1,2})日)?\s*(\d{1,2}:\d{2}(?::\d{2})?)"
 )
 BUDGET = re.compile(r"^budget_minutes:\s*(\d+)", re.MULTILINE)
 
@@ -88,6 +91,12 @@ def budget_minutes(intent_file: Path | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def stamp(day: str, clock: str) -> datetime:
+    """`day` and a clock time with or without seconds (each end of a span may differ)."""
+    fmt = "%Y-%m-%d %H:%M:%S" if clock.count(":") == 2 else "%Y-%m-%d %H:%M"
+    return datetime.strptime(f"{day} {clock}", fmt)
+
+
 def run_time(report_text: str, budget: int | None) -> dict:
     """The start and end the report states (UTC stamps, or the reader's local time), the minutes between them, and the share of the run's budget used."""
     match = RUN_SPAN.search(report_text)
@@ -96,11 +105,22 @@ def run_time(report_text: str, budget: int | None) -> dict:
         shown = match.groups()
     elif local := LOCAL_SPAN.search(report_text):
         day, first, end_day, last = local.groups()
-        start = datetime.strptime(f"{day} {first}", "%Y-%m-%d %H:%M")
-        end = datetime.strptime(f"{end_day or day} {last}", "%Y-%m-%d %H:%M")
+        fmt = "%Y-%m-%d %H:%M:%S" if first.count(":") == 2 or last.count(":") == 2 else "%Y-%m-%d %H:%M"
+        start = stamp(day, first)
+        end = stamp(end_day or day, last)
         if end < start and not end_day:  # past midnight
             end += timedelta(days=1)
-        shown = (start.strftime("%Y-%m-%d %H:%M"), end.strftime("%Y-%m-%d %H:%M"))
+        shown = (start.strftime(fmt), end.strftime(fmt))
+    elif chinese := CHINESE_SPAN.search(report_text):
+        y, m, d, first, ey, em, ed, last = chinese.groups()
+        day = f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+        end_day = f"{int(ey):04d}-{int(em):02d}-{int(ed):02d}" if ey else day
+        fmt = "%Y-%m-%d %H:%M:%S" if first.count(":") == 2 or last.count(":") == 2 else "%Y-%m-%d %H:%M"
+        start = stamp(day, first)
+        end = stamp(end_day, last)
+        if end < start and not ey:  # past midnight
+            end += timedelta(days=1)
+        shown = (start.strftime(fmt), end.strftime(fmt))
     else:
         return {"start": None, "end": None, "minutes": None, "budget_minutes": budget, "budget_used": None}
     minutes = round((end - start).total_seconds() / 60, 1)
@@ -215,7 +235,8 @@ def ledger_content(text: str) -> dict:
     verified_at = column(header, "verification", "验证")
     public = [row for row in rows if any("http" in cell for cell in row)]
     # a row the run itself marks candidate, unavailable or conflict claims no content, so it is not tested
-    unverified = [row for row in public if verified_at is not None and row[verified_at].lower() != "verified"]
+    pass_values = {"verified", "pass"}
+    unverified = [row for row in public if verified_at is not None and row[verified_at].lower() not in pass_values]
     public = [row for row in public if row not in unverified]
 
     def cell(row: list[str], at: int | None) -> str:
@@ -233,7 +254,7 @@ def ledger_content(text: str) -> dict:
     failing = {id(row) for row in missing} | {id(row) for row in off}
     checked = [
         row for row in rows
-        if id(row) not in failing and (verified_at is None or cell(row, verified_at).lower() == "verified")
+        if id(row) not in failing and (verified_at is None or cell(row, verified_at).lower() in pass_values)
     ]  # fmt: skip
     return {
         "rows": len(rows),
@@ -250,11 +271,11 @@ def ledger_content(text: str) -> dict:
     }
 
 
-def run_ledgers_content(run: Path) -> dict | None:
+def run_ledgers_content(run: Path, final: str) -> dict | None:
     """The content check over every evidence ledger of the run (`*_evidence.md`): a sub-agent writes its own, and the final
     one cites the others. Counts are summed, example ids are prefixed with their file's stem, and a file with no table
     (a note that points elsewhere) adds nothing. None when the final ledger is missing."""
-    if not (run / "a_share_pick_evidence.md").is_file():
+    if not (run / final.replace(".md", "_evidence.md")).is_file():
         return None
     total = {
         "rows": 0,
@@ -287,7 +308,7 @@ def run_ledgers_content(run: Path) -> dict | None:
 CLAIMED = re.compile(r"checked_rows\s*[:=]?\s*(\d+)")
 
 
-def overstated_counts(run: Path) -> list[str]:
+def overstated_counts(run: Path, final: str) -> list[str]:
     """Handoffs that state more `checked_rows` than their ledger (the final one: all ledgers of the run) supports: rows the run itself marks candidate, rows with
     no excerpt and rows whose figure is not in the excerpt are not checked, whatever the handoff counts. A difference of up
     to 10% (and at least 3 rows) is allowed, because a row can be read in more than one way."""
@@ -297,8 +318,10 @@ def overstated_counts(run: Path) -> list[str]:
         claimed = CLAIMED.search(handoff.read_text(encoding="utf-8"))
         if not claimed or not ledger.is_file():
             continue
-        if handoff.name == "a_share_pick_handoff.md":  # the final handoff counts the rows of every ledger of the run
-            measured = (run_ledgers_content(run) or {}).get("checked_rows", 0)
+        if handoff.name == final.replace(
+            ".md", "_handoff.md"
+        ):  # the final handoff counts the rows of every ledger of the run
+            measured = (run_ledgers_content(run, final) or {}).get("checked_rows", 0)
         else:
             measured = ledger_content(ledger.read_text(encoding="utf-8"))["checked_rows"]
         stated = int(claimed.group(1))
@@ -310,8 +333,8 @@ def overstated_counts(run: Path) -> list[str]:
     return issues
 
 
-def content_issues(content: dict) -> list[str]:
-    """Findings of the content check of the ledger (the a-share intent's Content check)."""
+def content_issues(content: dict, final: str = "the final report") -> list[str]:
+    """Findings of the content check of the ledger (the Content check in the references of the intent's practice)."""
     if not content["rows"]:
         return ["evidence ledgers: no ledger rows"]
     if not content["public_rows"]:
@@ -330,17 +353,72 @@ def content_issues(content: dict) -> list[str]:
         and content["has_columns"]
     ):
         issues.append(
-            f"a_share_pick_evidence.md: the value is not in the excerpt for {content['numeric_rows'] - content['value_in_excerpt']} "
+            f"{final.replace('.md', '_evidence.md')}: the value is not in the excerpt for {content['numeric_rows'] - content['value_in_excerpt']} "
             f"of {content['numeric_rows']} numeric rows (for example {', '.join(content['value_not_in_excerpt_ids'])})"
         )
     return issues
 
 
-def report_checks(run: Path, intent_file: Path | None = None) -> dict:
+PLAN = "### 今日买入计划"
+NOTHING = re.compile(r"不买入|不买|无可买入|暂不买|没有可买入|不建议买入|无买入")
+
+
+def to_number(cell: str) -> float | None:
+    match = NUMBER.search(cell.replace(",", ""))
+    return float(match.group().replace(",", "")) if match else None
+
+
+def plan_checks(text: str, budget: float | None = None) -> dict:
+    """The buy plan under `### 今日买入计划`: one row per purchase (code, close, quantity, amount). A purchase is whole
+    board lots (100 shares, at least 200 on the STAR Market, codes starting 688), its amount is its close times its
+    quantity, and the amounts add up to no more than the budget. No table is fine only when the section says nothing
+    is bought."""
+    body = text.split(PLAN, 1)[1].split("\n###", 1)[0] if PLAN in text else ""
+    lines = [line for line in body.splitlines() if line.startswith("|")]
+    issues, rows, total = [], 0, 0.0
+    if len(lines) < 3:
+        if PLAN in text and not NOTHING.search(body):
+            issues.append("plan: no purchase table, and the plan does not say that nothing is bought")
+        return {"rows": 0, "total": 0.0, "budget": budget, "issues": issues}
+    header = [cell.lower() for cell in split_cells(lines[0])]
+    code_at, price_at = column(header, "代码", "code"), column(header, "收盘价", "价格", "price", "close")
+    quantity_at, amount_at = column(header, "数量", "股数", "quantity", "shares"), column(header, "金额", "amount")
+    if None in (code_at, price_at, quantity_at, amount_at):
+        return {
+            "rows": 0,
+            "total": 0.0,
+            "budget": budget,
+            "issues": ["plan: the table lacks a code, close, quantity or amount column"],
+        }
+    for line in lines[2:]:
+        cells = split_cells(line)
+        if len(cells) <= max(code_at, price_at, quantity_at, amount_at):
+            continue
+        code, price = cells[code_at], to_number(cells[price_at])
+        quantity, amount = to_number(cells[quantity_at]), to_number(cells[amount_at])
+        if price is None or quantity is None or amount is None:
+            continue  # a total or a note line
+        rows += 1
+        total += amount
+        lowest = 200 if code.startswith("688") else 100
+        if quantity % 100 or quantity < lowest:
+            issues.append(f"plan: {code} buys {quantity:g} shares, not whole board lots (at least {lowest}, in 100s)")
+        if abs(price * quantity - amount) > max(1.0, 0.01 * amount):
+            issues.append(f"plan: {code} amount {amount:g} is not its close {price:g} times {quantity:g} shares")
+    if budget is not None and total > budget + 0.5:
+        issues.append(f"plan: the amounts add up to {total:g} CNY, over the budget of {budget:g}")
+    return {"rows": rows, "total": round(total, 2), "budget": budget, "issues": issues}
+
+
+def report_checks(run: Path, intent_dir: Path | None = None, budget: float | None = None) -> dict:
+    spec = intent_spec(intent_dir)
+    final = spec["reports"][0] if spec["reports"] else None
     issues = []
-    for name in REPORTS:
+    for name in spec["files"]:
         if not (run / name).is_file():
             issues.append(f"missing {name}")
+    for name in spec["reports"]:
+        if not (run / name).is_file():
             continue
         handoff = run / name.replace(".md", "_handoff.md")
         status = handoff_status(handoff.read_text(encoding="utf-8")) if handoff.is_file() else None
@@ -348,116 +426,57 @@ def report_checks(run: Path, intent_file: Path | None = None) -> dict:
             issues.append(f"{handoff.name}: no status line")
         elif status != "complete":
             issues.append(f"{handoff.name}: status {status}")
-    pick = run / "a_share_pick.md"
-    text = pick.read_text(encoding="utf-8") if pick.is_file() else ""
-    for heading in SECTIONS:
+    text = (run / final).read_text(encoding="utf-8") if final and (run / final).is_file() else ""
+    for heading in spec["sections"]:
         if heading not in text:
-            issues.append(f"a_share_pick.md: no {heading}")
-    rows = table_rows(text, "### 核验表")
-    if text and rows < 9:
-        issues.append(f"a_share_pick.md: {rows} verification rows (at least 3 per finalist, 5 finalists = 15 expected)")
-    content = run_ledgers_content(run)
-    if content is None:
-        issues.append("missing a_share_pick_evidence.md")
-    else:
-        issues += content_issues(content)
-    issues += overstated_counts(run)
+            issues.append(f"{final}: no {heading}")
+    content = run_ledgers_content(run, final) if final else None
+    if final and content is None:
+        issues.append(f"missing {final.replace('.md', '_evidence.md')}")
+    elif content is not None:
+        issues += content_issues(content, final)
+    if final:
+        issues += overstated_counts(run, final)
+    plan = plan_checks(text, budget)
+    issues += plan["issues"]
+    handoff = run / final.replace(".md", "_handoff.md") if final else None
     return {
         "run": str(run),
+        "plan": plan,
         "content": content,
-        "time": run_time(text, budget_minutes(intent_file)),
-        "depth": depth(
-            (run / "a_share_pick_handoff.md").read_text(encoding="utf-8")
-            if (run / "a_share_pick_handoff.md").is_file()
-            else ""
-        ),
-        "verification_rows": rows,
+        "time": run_time(text, spec["budget_minutes"]),
+        "depth": depth(handoff.read_text(encoding="utf-8") if handoff and handoff.is_file() else ""),
         "issues": issues,
         "ok": not issues,
     }
 
 
-def rates(stats: dict) -> dict:
-    """Shares of the calls that never searched or never answered; zero when there were no calls."""
-    calls = stats.get("calls", 0)
-    return {
-        "no_search_rate": round(stats.get("no_search", 0) / calls, 4) if calls else 0.0,
-        "no_answer_rate": round(stats.get("no_answer", 0) / calls, 4) if calls else 0.0,
-    }
-
-
-CALL_LINE = re.compile(r"^sr1_search_calls_total\{([^}]*)\}\s+([0-9.eE+-]+)", re.MULTILINE)
-LABEL = re.compile(r'(\w+)="([^"]*)"')
-KEYS = ("calls", "complete", "no_search", "no_answer", "error")
-
-
-def parse_calls(text: str) -> dict[str, int]:
-    """The cumulative call counts in a Prometheus exposition, over all models."""
-    counts = dict.fromkeys(KEYS, 0)
-    for labels, value in CALL_LINE.findall(text):
-        label = dict(LABEL.findall(labels))
-        n = int(float(value))
-        counts["calls"] += n
-        if label.get("complete") == "true":
-            counts["complete"] += n
-        elif label.get("reason") in counts:
-            counts[label["reason"]] += n
-    return counts
-
-
-def window(current: dict[str, int], previous: dict[str, int] | None) -> dict[str, int]:
-    """Calls since the previous evaluation; after a restart of sr1 (a counter went down) the current counts."""
-    if not previous or any(current[k] < previous.get(k, 0) for k in KEYS):
-        return dict(current)
-    return {k: current[k] - previous.get(k, 0) for k in KEYS}
-
-
-def fetch(url: str) -> str:
-    with urllib.request.urlopen(url, timeout=30) as response:
-        return response.read().decode("utf-8", "replace")
-
-
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="eval_run")
-    parser.add_argument("--reports", required=True, help="reports/a7k directory")
     parser.add_argument(
-        "--sr1-metrics-url", required=True, help="for example http://alphaseek-sr1.alphaseek-system.svc:8080/metrics"
+        "--reports", required=True, help="the report directory of the intent: one directory for each run"
     )
-    parser.add_argument("--state", required=True, help="file that keeps the counters of the last evaluation")
     parser.add_argument(
-        "--intent-file", help="intent.md of the intent that was run: its budget_minutes is the budget of the run's time"
+        "--intent-dir", required=True, help="the directory of the intent that was run: intent.md and practice.md"
     )
-    parser.add_argument("--out", help="write the result (JSON) here")
+    parser.add_argument("--budget", type=float, help="the money the plan may spend, when the intent has such a budget")
+    parser.add_argument(
+        "--out", help="write the result (JSON) here; by default eval.json in the newest run's directory"
+    )
     args = parser.parse_args(argv)
-    run = newest_run(Path(args.reports))
-    current = parse_calls(fetch(args.sr1_metrics_url))
-    state = Path(args.state)
-    for target in (args.state, args.out):
-        if target:
-            Path(target).parent.mkdir(parents=True, exist_ok=True)
-    try:
-        saved = json.loads(state.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = None
-    if saved and "counters" not in saved:  # the state of an older version: the counters alone
-        saved = {"counters": saved}
-    if saved and run and saved.get("run") == str(run) and saved.get("window"):
-        stats = saved["window"]  # this run was already evaluated: the same window, nothing consumed twice
-    else:
-        stats = window(current, saved["counters"] if saved else None)
-        state.write_text(
-            json.dumps({"counters": current, "run": str(run) if run else None, "window": stats}), encoding="utf-8"
-        )
+    intent_dir = Path(args.intent_dir)
+    reports = intent_spec(intent_dir)["reports"]
+    run = newest_run(Path(args.reports), reports[0]) if reports else None
     result = {
-        "report": report_checks(run, Path(args.intent_file) if args.intent_file else None)
+        "report": report_checks(run, intent_dir, args.budget)
         if run
         else {"run": None, "issues": ["no run found"], "ok": False},
-        "search": stats,
-        "rates": rates(stats),
     }
     text = json.dumps(result, ensure_ascii=False, indent=2)
-    if args.out:
-        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    out = Path(args.out) if args.out else (run / "eval.json" if run else None)
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 

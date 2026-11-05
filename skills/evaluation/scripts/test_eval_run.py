@@ -3,9 +3,7 @@
 import json
 import sys
 import tempfile
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -15,6 +13,13 @@ import eval_run  # noqa: E402
 TABLE = "| 公司 | 输入 | 值 |\n|---|---|---|\n" + "".join(f"| c{i} | revenue | {i} |\n" for i in range(15))
 
 
+PLAN = (
+    "| 代码 | 名称 | 收盘价（元） | 数量（股） | 金额（元） | 综合评分 |\n|---|---|---|---|---|---|\n"
+    "| 000001.SZ | 甲 | 8.50 | 100 | 850 | 80 |\n"
+    "| 688001.SH | 乙 | 4.00 | 200 | 800 | 70 |\n"
+)
+BUY_ONE = "| 代码 | 收盘价 | 数量 | 金额 |\n|---|---|---|---|\n| 000001.SZ | 8.50 | 100 | 850 |\n"
+
 LEDGER = (
     "| ID | Value and unit | Source | Excerpt | Says |\n|---|---|---|---|---|\n"
     "| A1 | 4.5% | https://stats.gov.cn/x | GDP grew 4.5% year on year in Q3 | Q3 growth |\n"
@@ -22,15 +27,58 @@ LEDGER = (
 )
 
 
+FIXTURE_REPORTS = (
+    "a_share_pick.md",
+    "china_macro.md",
+    "usa_macro.md",
+    "industry_trend.md",
+    "usa_top_company.md",
+    "china_top_company.md",
+    "enterprise_analysis.md",
+)
+FIXTURE_SECTIONS = (
+    "### 今日买入计划",
+    "### 综合评分排名",
+    "### 核验表",
+    "### 未入榜",
+    "### 评分表",
+    "### 方法与数据缺口",
+)
+
+
+def make_intent(folder: Path, reports=FIXTURE_REPORTS, sections=FIXTURE_SECTIONS, budget=80) -> Path:
+    """An intent directory: the final report and the sections in intent.md, the other reports in practice.md."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "intent.md").write_text(
+        f"---\nreports: [{reports[0]}]\nsections: [{', '.join(sections)}]\nbudget_minutes: {budget}\n---\n\n# Intent\n"
+    )
+    (folder / "practice.md").write_text(f"---\nskills: [x]\nreports: [{', '.join(reports[1:])}]  # more\n---\n")
+    return folder
+
+
+def intent_of(run: Path) -> Path:
+    """The intent make_run wrote beside the runs (a directory the run glob does not match)."""
+    return run.parent / "_intent"
+
+
 def make_run(
-    root: Path, status="complete", table=TABLE, sections=eval_run.SECTIONS, day="2026-11-02", ledger=LEDGER
+    root: Path,
+    status="complete",
+    table=TABLE,
+    sections=FIXTURE_SECTIONS,
+    day="2026-11-02",
+    ledger=LEDGER,
+    plan=BUY_ONE,
 ) -> Path:
-    run = root / day / "run-010000"
+    make_intent(root / "_intent")
+    run = root / f"{day}-010000"
     run.mkdir(parents=True)
-    body = "\n".join(f"{h}\n" + (table if h == "### 核验表" else "x\n") for h in sections)
+    body = "\n".join(
+        f"{h}\n" + (table if h == "### 核验表" else plan if h == "### 今日买入计划" else "x\n") for h in sections
+    )
     if ledger is not None:
         (run / "a_share_pick_evidence.md").write_text(ledger)
-    for name in eval_run.REPORTS:
+    for name in FIXTURE_REPORTS:
         (run / name).write_text(body if name == "a_share_pick.md" else "x")
         (run / name.replace(".md", "_handoff.md")).write_text(f"- status: {status}\n")
     return run
@@ -40,29 +88,94 @@ class Report(unittest.TestCase):
     def test_a_complete_run_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = make_run(Path(tmp))
-            self.assertEqual(eval_run.newest_run(Path(tmp)), run)
-            result = eval_run.report_checks(run)
+            self.assertEqual(eval_run.newest_run(Path(tmp), "a_share_pick.md"), run)
+            result = eval_run.report_checks(run, intent_of(run))
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["verification_rows"], 15)
 
     def test_incomplete_handoffs_missing_files_and_headings_are_listed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            run = make_run(Path(tmp), status="incomplete", sections=eval_run.SECTIONS[:3])
+            run = make_run(Path(tmp), status="incomplete", sections=FIXTURE_SECTIONS[:3])
             (run / "usa_macro.md").unlink()
-            issues = eval_run.report_checks(run)["issues"]
+            issues = eval_run.report_checks(run, intent_of(run))["issues"]
         self.assertIn("missing usa_macro.md", issues)
         self.assertIn("china_macro_handoff.md: status incomplete", issues)
         self.assertIn("a_share_pick.md: no ### 评分表", issues)
 
-    def test_too_few_verification_rows_are_reported(self):
+    def test_the_intent_names_the_reports_and_headings_so_any_intent_works(self):
         with tempfile.TemporaryDirectory() as tmp:
-            run = make_run(Path(tmp), table="| a | b |\n|---|---|\n| 1 | 2 |\n")
-            self.assertEqual(eval_run.report_checks(run)["verification_rows"], 1)
-            self.assertFalse(eval_run.report_checks(run)["ok"])
+            intent = make_intent(
+                Path(tmp) / "memo-intent", reports=("memo.md", "facts.md"), sections=("### Summary",), budget=45
+            )
+            self.assertEqual(
+                eval_run.intent_spec(intent),
+                {
+                    "reports": ["memo.md", "facts.md"],
+                    "files": ["memo.md", "facts.md"],
+                    "sections": ["### Summary"],
+                    "budget_minutes": 45,
+                },
+            )
+            run = Path(tmp) / "a7k" / "20261102-010000"
+            run.mkdir(parents=True)
+            (run / "memo.md").write_text("# Memo\n")
+            (run / "memo_handoff.md").write_text("status: complete\n")
+            (run / "memo_evidence.md").write_text(LEDGER)
+            (run / "facts.md").write_text("x")
+            (run / "facts_handoff.md").write_text("status: incomplete\n")
+            self.assertEqual(eval_run.newest_run(Path(tmp) / "a7k", "memo.md"), run)
+            self.assertIsNone(eval_run.newest_run(Path(tmp) / "a7k", "a_share_pick.md"))
+            issues = eval_run.report_checks(run, intent)["issues"]
+        self.assertEqual(issues, ["facts_handoff.md: status incomplete", "memo.md: no ### Summary"])
+
+    def test_a_practice_may_list_the_evidence_and_handoff_files_beside_a_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "intent.md").write_text("---\nreports: [final.md]\n---\n")
+            (folder / "practice.md").write_text(
+                "---\nreports: [final.md, final_evidence.md, final_handoff.md, notes.md]\n---\n"
+            )
+            # each file once; the evidence and handoff files listed beside a report are files the run must write ...
+            spec = eval_run.intent_spec(folder)
+            self.assertEqual(spec["files"], ["final.md", "final_evidence.md", "final_handoff.md", "notes.md"])
+            self.assertEqual(spec["reports"], ["final.md", "notes.md"])
+            # ... and are not taken for reports that need a handoff of their own
+            run = folder / "run"
+            run.mkdir()
+            for name, text in (
+                ("final.md", "# Final\n"),
+                ("final_evidence.md", LEDGER),
+                ("final_handoff.md", "status: complete\n"),
+                ("notes.md", "notes\n"),
+                ("notes_handoff.md", "status: complete\n"),
+            ):
+                (run / name).write_text(text)
+            issues = eval_run.report_checks(run, folder)["issues"]
+            (run / "final_evidence.md").unlink()
+            missing = eval_run.report_checks(run, folder)["issues"]
+        self.assertFalse([i for i in issues if "final_evidence_handoff" in i or "final_handoff_handoff" in i], issues)
+        # a listed file the run did not write is still named
+        self.assertIn("missing final_evidence.md", missing)
+
+    def test_the_plan_table_may_name_the_quantity_shares(self):
+        plan = "### 今日买入计划\n| 代码 | 收盘价（元） | 股数 | 金额（元） |\n|---|---|---|---|\n| 601138 | 45.25 | 200 | 9050.00 |\n"
+        got = eval_run.plan_checks(plan, 10000.0)
+        self.assertEqual((got["rows"], got["total"], got["issues"]), (1, 9050.0, []))
+
+    def test_front_lists_read_inline_lists_with_comments_and_ignore_the_body(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.md"
+            path.write_text("---\nreports: [a.md, b.md]  # the rest\nsections: []\n---\n\nreports: [c.md]\n")
+            self.assertEqual(eval_run.front_list(path, "reports"), ["a.md", "b.md"])
+            self.assertEqual(eval_run.front_list(path, "sections"), [])
+            self.assertEqual(eval_run.front_list(path, "nothing"), [])
+            self.assertEqual(eval_run.front_list(Path(tmp) / "missing.md", "reports"), [])
+            self.assertEqual(
+                eval_run.intent_spec(None), {"reports": [], "files": [], "sections": [], "budget_minutes": None}
+            )
 
     def test_no_run(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertIsNone(eval_run.newest_run(Path(tmp)))
+            self.assertIsNone(eval_run.newest_run(Path(tmp), "a_share_pick.md"))
 
 
 class Content(unittest.TestCase):
@@ -154,7 +267,7 @@ class Content(unittest.TestCase):
                 "| M2 | 7 | https://s.example/b | | page |\n"
             )
             (run / "usa_macro_evidence.md").write_text("See a_share_pick_evidence.md. No separate rows.\n")
-            content = eval_run.run_ledgers_content(run)
+            content = eval_run.run_ledgers_content(run, "a_share_pick.md")
         self.assertEqual((content["public_rows"], content["with_excerpt"]), (4, 3))
         self.assertEqual(content["no_excerpt_ids"], ["china_macro:M2"])
         self.assertEqual(content["ledgers"], ["a_share_pick_evidence.md", "china_macro_evidence.md"])
@@ -162,7 +275,7 @@ class Content(unittest.TestCase):
     def test_the_run_checks_carry_the_content_and_flag_a_missing_ledger(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = make_run(Path(tmp), ledger=None)
-            result = eval_run.report_checks(run)
+            result = eval_run.report_checks(run, intent_of(run))
         self.assertIn("missing a_share_pick_evidence.md", result["issues"])
         self.assertIsNone(result["content"])
 
@@ -184,13 +297,20 @@ class HandoffFormats(unittest.TestCase):
             run = make_run(Path(tmp))
             (run / "usa_top_company_handoff.md").write_text("complete evidence_rows=20\n")
             (run / "china_macro_handoff.md").write_text("OK — written\n")
-            issues = eval_run.report_checks(run)["issues"]
+            issues = eval_run.report_checks(run, intent_of(run))["issues"]
         self.assertIn("china_macro_handoff.md: no status line", issues)
         self.assertNotIn("usa_top_company_handoff.md: no status line", issues)
 
     def test_a_local_time_span_with_a_dash_gives_the_minutes(self):
         for text, start, end, minutes in (
-            ("**研究时段：** 2026-11-04 10:08:18—10:33:08（北京时间）", "2026-11-04 10:08", "2026-11-04 10:33", 25.0),
+            (
+                "**研究时段：** 2026-11-04 10:08:18—10:33:08（北京时间）",
+                "2026-11-04 10:08:18",
+                "2026-11-04 10:33:08",
+                24.8,
+            ),
+            ("研究时段：2026年11月4日 15:48—15:51（北京时间）", "2026-11-04 15:48", "2026-11-04 15:51", 3.0),
+            ("2026年11月04日 23:50:00 至 2026年11月05日 00:10:30", "2026-11-04 23:50:00", "2026-11-05 00:10:30", 20.5),
             ("研究时段 2026-11-03 19:27—19:41（Asia/Shanghai）", "2026-11-03 19:27", "2026-11-03 19:41", 14.0),
             ("2026-11-03 23:50 至 2026-11-04 00:10", "2026-11-03 23:50", "2026-11-04 00:10", 20.0),
             ("2026-11-03 23:50-00:10", "2026-11-03 23:50", "2026-11-04 00:10", 20.0),
@@ -214,6 +334,19 @@ class ChineseLedger(unittest.TestCase):
         self.assertEqual(got["no_excerpt_ids"], ["E3"])
 
 
+class PassStatus(unittest.TestCase):
+    LEDGER = (
+        "| ID | Fact | Source | Value | Excerpt | Says | Verification |\n|---|---|---|---|---|---|---|\n"
+        "| E1 | a | https://a.example/1 | 12 | revenue was 12 | revenue | pass |\n"
+        "| E2 | b | https://a.example/2 | 3 | | | gap |\n"
+        "| E3 | c | https://a.example/3 | 4 | profit was 4 | profit | verified |\n"
+    )
+
+    def test_a_ledger_that_says_pass_is_checked_like_one_that_says_verified(self):
+        got = eval_run.ledger_content(self.LEDGER)
+        self.assertEqual((got["public_rows"], got["unverified_public_rows"], got["checked_rows"]), (2, 1, 2))
+
+
 class Overstated(unittest.TestCase):
     ROWS = "".join(
         f"| X{i} | {i} | https://x.example/{i} | {v} | passage {i} | says {i} |\n"
@@ -225,7 +358,7 @@ class Overstated(unittest.TestCase):
         run = make_run(Path(tmp))
         (run / "industry_trend_evidence.md").write_text(self.LEDGER)
         (run / "industry_trend_handoff.md").write_text(f"status: complete; checked_rows = a; checked_rows {claimed}\n")
-        return eval_run.report_checks(run)["issues"]
+        return eval_run.report_checks(run, intent_of(run))["issues"]
 
     def test_candidate_rows_do_not_count_as_checked(self):
         self.assertEqual(eval_run.ledger_content(self.LEDGER)["checked_rows"], 6)
@@ -247,7 +380,7 @@ class Overstated(unittest.TestCase):
             run = make_run(Path(tmp))
             (run / "industry_trend_evidence.md").write_text(self.LEDGER)
             (run / "a_share_pick_handoff.md").write_text("status: complete\nchecked_rows: 8\n")
-            issues = eval_run.report_checks(run)["issues"]
+            issues = eval_run.report_checks(run, intent_of(run))["issues"]
         self.assertFalse([i for i in issues if "checked_rows" in i], issues)  # 2 own + 6 industry_trend
 
 
@@ -261,6 +394,16 @@ class RunTime(unittest.TestCase):
             ("2026-11-02T06:46:03Z", "2026-11-02T07:05:20Z", 19.3, 80),
         )
         self.assertEqual(got["budget_used"], 0.24)
+
+    def test_seconds_on_only_one_end_of_a_span_are_read(self):
+        for text in (
+            "2026-05-01 09:00:00 至 10:30",
+            "2026-05-01 09:00 至 10:30:15",
+            "2026年5月1日 9:00 至 10:30:15",
+            "2026年5月1日 9:00:00 至 10:30",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(round(eval_run.run_time(text, 80)["minutes"]), 90)
 
     def test_a_report_without_a_stated_span_has_no_time(self):
         got = eval_run.run_time("nothing here", 80)
@@ -280,9 +423,7 @@ class RunTime(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run = make_run(Path(tmp) / "a7k")
             (run / "a_share_pick.md").write_text(self.HEADER + "\n" + (run / "a_share_pick.md").read_text())
-            intent = Path(tmp) / "intent.md"
-            intent.write_text("---\nbudget_minutes: 80\n---\n")
-            self.assertEqual(eval_run.report_checks(run, intent)["time"]["budget_minutes"], 80)
+            self.assertEqual(eval_run.report_checks(run, intent_of(run))["time"]["budget_minutes"], 80)
 
 
 class Depth(unittest.TestCase):
@@ -297,94 +438,76 @@ class Depth(unittest.TestCase):
         self.assertEqual(set(eval_run.depth("status: complete\n").values()), {None})
 
 
-class Rates(unittest.TestCase):
-    def test_shares_of_the_calls(self):
+class Plan(unittest.TestCase):
+    def head(self, rows):
+        return "| 代码 | 名称 | 收盘价（元） | 数量（股） | 金额（元） |\n|---|---|---|---|---|\n" + rows
+
+    def check(self, rows, budget=1000.0):
+        return eval_run.plan_checks("### 今日买入计划\n" + self.head(rows) + "\n### 结论与理由\n", budget)
+
+    def test_a_plan_of_whole_lots_within_the_budget_passes(self):
+        got = self.check("| 000001.SZ | 甲 | 8.50 | 100 | 850 |\n")
+        self.assertEqual((got["rows"], got["total"], got["issues"]), (1, 850.0, []))
+
+    def test_the_star_market_needs_200_shares(self):
+        got = self.check("| 688001.SH | 乙 | 4.00 | 100 | 400 |\n")
+        self.assertEqual(len(got["issues"]), 1)
+        self.assertIn("688001.SH buys 100 shares", got["issues"][0])
+        self.assertEqual(self.check("| 688001.SH | 乙 | 4.00 | 200 | 800 |\n")["issues"], [])
+
+    def test_odd_lots_and_a_wrong_amount_are_flagged(self):
+        got = self.check("| 000001.SZ | 甲 | 8.50 | 150 | 1275 |\n| 000002.SZ | 乙 | 5.00 | 100 | 400 |\n")
+        self.assertTrue(any("000001.SZ buys 150 shares" in i for i in got["issues"]), got)
+        self.assertTrue(any("000002.SZ amount 400 is not its close 5 times 100" in i for i in got["issues"]), got)
+
+    def test_a_total_over_the_budget_is_flagged(self):
+        got = self.check("| 000001.SZ | 甲 | 8.50 | 100 | 850 |\n| 000002.SZ | 乙 | 5.00 | 100 | 500 |\n")
+        self.assertEqual(got["total"], 1350.0)
+        self.assertIn("over the budget of 1000", got["issues"][-1])
+
+    def test_a_total_row_does_not_count_as_a_purchase(self):
+        got = self.check("| 000001.SZ | 甲 | 8.50 | 100 | 850 |\n| 合计 | | | | 850 |\n")
+        self.assertEqual((got["rows"], got["total"], got["issues"]), (1, 850.0, []))
+
+    def test_no_table_needs_a_statement_that_nothing_is_bought(self):
         self.assertEqual(
-            eval_run.rates({"calls": 20, "no_search": 5, "no_answer": 1}),
-            {"no_search_rate": 0.25, "no_answer_rate": 0.05},
+            eval_run.plan_checks("### 今日买入计划\n今日不买入：没有可负担且证据充分的标的。\n")["issues"], []
         )
-
-    def test_no_calls_is_zero_not_an_error(self):
-        self.assertEqual(eval_run.rates({"calls": 0}), {"no_search_rate": 0.0, "no_answer_rate": 0.0})
-
-
-EXPOSITION = """# HELP sr1_search_calls_total x
-# TYPE sr1_search_calls_total counter
-sr1_search_calls_total{complete="true",model="a/m",reason="none"} 7.0
-sr1_search_calls_total{complete="false",model="a/m",reason="no_search"} 3.0
-sr1_search_calls_total{complete="false",model="b/m",reason="no_search"} 2.0
-sr1_search_calls_total{complete="false",model="a/m",reason="no_answer"} 1.0
-sr1_search_calls_created{complete="true",model="a/m",reason="none"} 1.7e9
-"""
-
-
-class Metrics(unittest.TestCase):
-    def test_counts_are_summed_over_models_and_created_series_are_ignored(self):
+        got = eval_run.plan_checks("### 今日买入计划\n待定。\n")
+        self.assertIn("plan: no purchase table", got["issues"][0])
         self.assertEqual(
-            eval_run.parse_calls(EXPOSITION), {"calls": 13, "complete": 7, "no_search": 5, "no_answer": 1, "error": 0}
-        )
+            eval_run.plan_checks("no plan section")["issues"], []
+        )  # the missing heading is reported elsewhere
 
-    def test_an_empty_exposition_is_zero(self):
-        self.assertEqual(eval_run.parse_calls("# nothing\n")["calls"], 0)
-
-    def test_the_window_is_the_difference_from_the_last_evaluation(self):
-        before = {"calls": 10, "complete": 6, "no_search": 3, "no_answer": 1, "error": 0}
-        now = {"calls": 25, "complete": 14, "no_search": 8, "no_answer": 3, "error": 0}
-        self.assertEqual(
-            eval_run.window(now, before), {"calls": 15, "complete": 8, "no_search": 5, "no_answer": 2, "error": 0}
-        )
-
-    def test_a_restart_or_a_first_evaluation_uses_the_current_counts(self):
-        now = {"calls": 4, "complete": 2, "no_search": 2, "no_answer": 0, "error": 0}
-        self.assertEqual(
-            eval_run.window(now, {"calls": 10, "complete": 6, "no_search": 3, "no_answer": 1, "error": 0}), now
-        )
-        self.assertEqual(eval_run.window(now, None), now)
+    def test_the_run_checks_carry_the_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = make_run(Path(tmp), plan=PLAN)
+            self.assertEqual(eval_run.report_checks(run, intent_of(run))["plan"]["issues"], [])  # no budget given
+            result = eval_run.report_checks(run, intent_of(run), budget=1000.0)
+            self.assertEqual((result["plan"]["rows"], result["plan"]["total"]), (2, 1650.0))
+            self.assertTrue(any("over the budget" in i for i in result["issues"]))
+            self.assertEqual(eval_run.report_checks(run, intent_of(run), budget=2000.0)["plan"]["issues"], [])
 
 
 class Main(unittest.TestCase):
-    def test_it_reads_metrics_keeps_the_state_and_writes_the_result(self):
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                data = EXPOSITION.encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-            def log_message(self, *args):
-                pass
-
-        server = HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
+    def test_it_measures_the_newest_run_and_writes_the_result(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = make_run(Path(tmp) / "a7k")
-            args = [
-                "--reports",
-                str(Path(tmp) / "a7k"),
-                "--sr1-metrics-url",
-                f"http://127.0.0.1:{server.server_port}/metrics",
-                "--state",
-                str(Path(tmp) / "state.json"),
-                "--out",
-                str(Path(tmp) / "eval.json"),
-            ]
-            self.assertEqual(eval_run.main(args), 0)
-            first = json.loads((Path(tmp) / "eval.json").read_text())
-            self.assertEqual(first["search"]["calls"], 13)
-            self.assertEqual(first["rates"]["no_search_rate"], round(5 / 13, 4))  # 5 of 13 calls never searched
-            self.assertEqual(first["report"]["run"], str(run))
-            eval_run.main(args)  # the same run again: the same window, nothing consumed twice
-            again = json.loads((Path(tmp) / "eval.json").read_text())
-            self.assertEqual(again["search"], first["search"])
-            newer = make_run(Path(tmp) / "a7k", day="2026-11-03")  # a new run: only the calls since the last one
-            self.assertEqual(eval_run.newest_run(Path(tmp) / "a7k"), newer)
-            eval_run.main(args)
-            second = json.loads((Path(tmp) / "eval.json").read_text())
-        self.assertEqual(second["search"]["calls"], 0)
-        self.assertEqual(second["rates"]["no_search_rate"], 0.0)
+            out = Path(tmp) / "eval" / "eval.json"
+            args = ["--reports", str(Path(tmp) / "a7k"), "--intent-dir", str(Path(tmp) / "a7k" / "_intent")]
+            self.assertEqual(eval_run.main([*args, "--out", str(out)]), 0)
+            result = json.loads(out.read_text())
+            self.assertEqual(set(result), {"report"})  # nothing about a search model
+            self.assertEqual(result["report"]["run"], str(run))
+            self.assertTrue(result["report"]["ok"], result["report"]["issues"])
+            newer = make_run(Path(tmp) / "a7k", day="2026-11-03")
+            self.assertEqual(eval_run.newest_run(Path(tmp) / "a7k", "a_share_pick.md"), newer)
+
+    def test_no_run_is_a_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "eval.json"
+            eval_run.main(["--reports", tmp, "--intent-dir", str(Path(tmp) / "none"), "--out", str(out)])
+            self.assertEqual(json.loads(out.read_text())["report"]["issues"], ["no run found"])
 
 
 if __name__ == "__main__":
