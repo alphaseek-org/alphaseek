@@ -17,7 +17,7 @@ In `web` mode `search` also returns `sources`, the URLs the model read. Hermes s
 
 Every `search` call is appended to `<state dir>/sr1/search_calls.jsonl` (time, model, question, searches, turns, answer, sources, `complete`, `reason`, seconds), to read which questions failed. A call is `complete` when the model searched at least once and gave an answer; otherwise `reason` is `no_search` (it answered or gave up from memory), `no_answer` (it searched but never closed an `<answer>`) or `error`. The `search` result carries `complete` and `reason` too: an answer of a call that is not complete is not evidence.
 
-`/metrics` (no token; the NetworkPolicy limits who can connect) serves Prometheus metrics: `sr1_search_calls_total{model,complete,reason}`, `sr1_search_queries` and `sr1_search_duration_seconds` histograms, and `sr1_loaded_models`. The chart can create a ServiceMonitor for it (`mcp.sr1.metrics`). The cluster's Prometheus may run in agent mode, with no query API; `scripts/eval_run.py` therefore reads `/metrics` itself and keeps the counters of its last run to get a window.
+`/metrics` (no token; the NetworkPolicy limits who can connect) serves Prometheus metrics: `sr1_search_calls_total{model,complete,reason}`, `sr1_search_queries` and `sr1_search_duration_seconds` histograms, and `sr1_loaded_models`. The chart can create a ServiceMonitor for it (`mcp.sr1.metrics`). Report evaluation does not consume these metrics or trigger training.
 
 ## Layout
 
