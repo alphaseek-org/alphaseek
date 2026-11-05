@@ -63,4 +63,4 @@ platform_toolsets:
   cli: [terminal, file, skills, todo, flame]
 ```
 
-Environment: `FLAME_ENDPOINT`, `FLAME_CACHE_ENDPOINT`, TLS via `FLAME_CA_FILE`/`FLAME_CERT_FILE`/`FLAME_KEY_FILE`, `ALPHASEEK_FLAME_ID` (names the shared sandbox and session; the chart sets `<namespace>-<release>`, default `default`), `ALPHASEEK_PYLIBS` (a directory of extra packages such as flamepy, default `/opt/alphaseek/pylibs`; the plugin appends it to `sys.path` because Hermes overwrites `PYTHONPATH` at startup), `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`), `ALPHASEEK_MAX_INSTANCES` (parallel limit for `run_codes`).
+Environment: `FLAME_ENDPOINT`, `FLAME_CACHE_ENDPOINT`, TLS via `FLAME_CA_FILE`/`FLAME_CERT_FILE`/`FLAME_KEY_FILE`, `ALPHASEEK_FLAME_ID` (names the shared sandbox and session; the chart sets `<namespace>-<release>`, default `default`), `ALPHASEEK_PYLIBS` (a directory of extra packages such as flamepy, set by the image; the plugin appends it to `sys.path` because Hermes overwrites `PYTHONPATH` at startup), `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`), `ALPHASEEK_MAX_INSTANCES` (parallel limit for `run_codes`).

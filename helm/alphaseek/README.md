@@ -5,7 +5,7 @@ One chart for AlphaSeek, an investment research platform built on [Flame](https:
 | Path | Purpose |
 |---|---|
 | `values.yaml` | Images, Flame, the `mcp:` servers, and the `intents:` list with each intent's agent, model, resources and storage |
-| `templates/` | Per intent a Hermes config ConfigMap and a reports PVC; the a-share Argo CronWorkflow (and, when `workflows.a-share-cpu` is set, the same intent without GPU: no sr1, Hermes's own web tools, no eval or training) and the workflows' service account; per MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
+| `templates/` | Per intent a Hermes config ConfigMap and a reports PVC; the a-share Argo CronWorkflow (and, when `workflows.a-share-cpu` is set, the same intent without GPU: no sr1, Hermes's own web tools, no eval) and the workflows' service account; per MCP server a Deployment, Service and NetworkPolicy (and a PVC for sr1); the token Secret |
 | [`images/Dockerfile.hermes`](../../images/Dockerfile.hermes), [`images/Dockerfile.mcps`](../../images/Dockerfile.mcps) | Image builds: Hermes plus skills, intents, tools, Python packages; and every MCP server |
 
 ## Images
@@ -18,7 +18,7 @@ docker build -f images/Dockerfile.mcps -t REGISTRY/a7k-mcps:TAG .
 # then --set image.hermes=REGISTRY/a7k-hermes --set image.mcps=REGISTRY/a7k-mcps --set image.tag=TAG
 ```
 
-- Skills, intents, and tools are copied from `skills/`, `intents/`, and `tools/`. Hermes finds the skills through `skills.external_dirs` in the chart's config, so no GitHub token is needed at run time.
+- Skills, intents (with their practices and skills), and tools are copied from `skills/`, `intents/`, `a7k/`, and `tools/`. Hermes finds the skills through `skills.external_dirs` in the chart's config, so no GitHub token is needed at run time.
 - Python packages come from the `PYTHON_PACKAGES` build arg (default `flamepy`, the newest release at build time), installed into `/opt/alphaseek/pylibs` and exposed through `PYTHONPATH`. Change the set with `--build-arg PYTHON_PACKAGES="flamepy==X pkg==Y"`; pin versions for reproducible production builds.
 - Base image: `--build-arg HERMES_IMAGE=...` (default `nousresearch/hermes-agent:latest`; pin a tag or digest).
 
@@ -30,7 +30,7 @@ Each run installs the `alphaseek-flame` Hermes plugin from [`tools/flame`](../..
 
 ## Support email
 
-`support.email` is who to contact about this deployment, for the outside services that ask for it. The `usa-top-company` skill reads SEC EDGAR from the Flame sandbox, and SEC refuses clients that do not name a contact, so it defaults to `support@xflops.io`; set your own when you deploy this for others. The chart gives it to the runs as `ALPHASEEK_SUPPORT_EMAIL` and the Flame tools pass it into the sandbox. Set to empty, that skill's filing steps stop with a message and its packet is `failed`.
+`support.email` is who to contact about this deployment, for the outside services that ask for it. A skill that reads SEC EDGAR from the Flame sandbox, and SEC refuses clients that do not name a contact, so it defaults to `support@xflops.io`; set your own when you deploy this for others. The chart gives it to the runs as `ALPHASEEK_SUPPORT_EMAIL` and the Flame tools pass it into the sandbox. Set to empty, that skill's filing steps stop with a message and its packet is `failed`.
 
 ## MCP servers
 
@@ -103,15 +103,14 @@ helm upgrade --install alphaseek helm/alphaseek -n alphaseek-system \
 argo -n alphaseek-system submit --from cronwf/alphaseek-a-share   # test run
 ```
 
-Reports land on the intent's PVC (`<release>-<intent>-data`, sized by `intents.<intent>.storage`) as `/opt/data/reports/<intent>/YYYY-MM-DD/report-YYYYMMDD-HHMMSSZ-<pod>.md`. The name carries the UTC date, the time, and the pod, and a file is never overwritten (a clash in the same second gets `-2`, `-3`, ...), so runs of an intent can share the volume. The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.
+Reports land on the intent's PVC (`<release>-<intent>-data`, sized by `intents.<intent>.storage`) in the run's workspace, `/opt/data/workspace/report/<intent>/<run>/`: one directory for each run, named with the UTC date, the time and the pod, and never reused (a clash in the same second gets `-2`, `-3`, ...), so runs of an intent can share the volume. The agent works in that workspace, so the intents, skills and reports are relative paths for it (`intents/`, `skills/`, `report/`). The a-share schedule is 16:30 Asia/Shanghai on weekdays; it does not know exchange holidays, so a holiday run reports the previous closed session.
 
-## The a-share workflow: run, evaluate, retrain
+## The a-share workflow: run, evaluate
 
-The chart needs Argo Workflows and its CRDs (the [platform installer](../../scripts/install-platform.sh) installs them). [`templates/workflows/a-share.yaml`](templates/workflows/a-share.yaml) is an Argo CronWorkflow named `<release>-a-share`, scheduled by `workflows.a-share` in the values, and it is specific to a-share: it runs the `a-share` intent, then the `eval` intent, then training, and mounts the run's reports into the eval step. Another workflow gets its own template file. The chart also creates the service account the workflows run as, `argo-workflow` (the name Argo's own chart binds its workflow role to). The steps:
+The chart needs Argo Workflows and its CRDs (the [platform installer](../../scripts/install-platform.sh) installs them). [`templates/workflows/a-share.yaml`](templates/workflows/a-share.yaml) is an Argo CronWorkflow named `<release>-a-share`, scheduled by `workflows.a-share` in the values, and it is specific to a-share: it runs the `a-share` intent, then the `eval` intent, and mounts the run's reports into the eval step. Another workflow gets its own template file. The chart also creates the service account the workflows run as, `argo-workflow` (the name Argo's own chart binds its workflow role to). The steps:
 
 1. **run**: the intent, in the Hermes container. A failed run is still evaluated (`continueOn`). 
-2. **eval**: the `eval` intent (with its own `model`, like every intent). It measures with `evaluation/scripts/eval_run.py`, which checks the run's files and reads sr1's `/metrics`, keeping the counters of the previous evaluation in `/opt/data/eval/state.json` to get a window (running it again for the same run returns the same window). It reads the run's reports (the run intent's volume, `reports` directory, mounted read-only at `/opt/inputs/<intent>` by the workflow), writes `eval.md` (findings, likely causes, the search model's health) and decides whether the search model should be retrained, by the rule in the skill: it writes `true` or `false` to `/opt/data/eval/train`.
-3. **train**: a workflow condition, `when` the eval's output parameter `train` is `true` (a missing file reads as `false`). `evaluation/scripts/sr1_train.py` starts a `train` job on sr1 (`workflows.a-share.train.steps` steps) under a dated name, `<model>-YYYYMMDD`, so the model in use is not replaced unseen, and waits for it to publish. The run uses sr1's configured training data.
+2. **eval**: the `a7k/eval` intent (with its own `model`, like every intent). It measures with `evaluation/scripts/eval_run.py`, which checks the run's files, ledgers, buy plan and time, then reads the whole report: the final report and its plan, and every sub-report with its evidence and handoff. It works in the run's report directory (the run intent's volume, `report/<intent>/`, mounted read-write at the same place in its workspace by the workflow) and writes `eval.json`, `eval.md` (the overall assessment, findings with their likely causes, the checks, recommendations), `eval_evidence.md` and `eval_handoff.md` next to the run it evaluated, where the improvement step reads them. It reads nothing from sr1 and starts nothing.
 
 The reports volume of the intent is ReadWriteOnce: the eval step mounts it after the run's pod has ended, which the sequential steps guarantee. The eval intent keeps its own volume (`/opt/data`: `eval/`, its reports and Hermes state).
 
@@ -121,7 +120,7 @@ Every run of a release shares one Flame sandbox and one session, named `alphasee
 
 ## Add an intent
 
-Add `intents/<name>/intent.md` and `practice.md` (start from `intents/_template/`), rebuild and push the image, and add an entry under `intents:` in `values.yaml`. To schedule it, write a workflow template for it in `templates/` (see `workflows/a-share.yaml`) and give it a schedule under `workflows:`:
+Add `intents/<name>/intent.md` and `practice.md` (start from `intents/_template/`; the skills of the intent go in `intents/<name>/skills/`), rebuild and push the image, and add an entry under `intents:` in `values.yaml`. To schedule it, write a workflow template for it in `templates/` (see `workflows/a-share.yaml`) and give it a schedule under `workflows:`:
 
 ```yaml
 intents:

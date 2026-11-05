@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# AlphaSeek Hermes image: upstream Hermes plus the skills, intents, tools,
+# AlphaSeek Hermes image: upstream Hermes plus the skills, intents, a7k (practices and the system's own intents), tools,
 # and extra Python packages (flamepy). Build from the repository root:
 #   docker build -f images/Dockerfile.hermes -t REGISTRY/a7k-hermes:TAG .
 ARG HERMES_IMAGE=nousresearch/hermes-agent:latest
@@ -18,10 +18,11 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
  && ls /opt/alphaseek/pylibs | grep -i '\.dist-info$'
 
 COPY skills /opt/alphaseek/skills
-COPY intents /opt/alphaseek/intents
+# The intents belong to the Hermes user: the apply step of a7k/workflow.sh improves them in the container
+COPY --chown=10000:10000 intents /opt/alphaseek/intents
+COPY a7k /opt/alphaseek/a7k
 COPY tools /opt/alphaseek/tools
-COPY scripts/run-intent.sh /opt/alphaseek/bin/run-intent
-RUN chmod 0755 /opt/alphaseek/bin/run-intent
+RUN chmod 0755 /opt/alphaseek/a7k/scripts/run.sh /opt/alphaseek/a7k/exec/run.sh /opt/alphaseek/a7k/eval/run.sh /opt/alphaseek/a7k/improve/run.sh /opt/alphaseek/a7k/workflow.sh
 
 ENV ALPHASEEK_ROOT=/opt/alphaseek \
     PYTHONPATH=/opt/alphaseek/pylibs

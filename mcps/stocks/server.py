@@ -60,13 +60,25 @@ def check_codes(codes: Any) -> list[str]:
     return codes
 
 
-async def universe(top_x: int = 100, as_of: str | None = None, industries: list[str] | None = None) -> dict[str, Any]:
+def check_max_price(max_price: Any) -> float | None:
+    if max_price is None:
+        return None
+    if isinstance(max_price, bool) or not isinstance(max_price, (int, float)) or not 0 < max_price <= 100000:
+        raise ToolError("max_price must be a number of CNY per share, above 0 and at most 100000")
+    return float(max_price)
+
+
+async def universe(
+    top_x: int = 100, as_of: str | None = None, industries: list[str] | None = None, max_price: float | None = None
+) -> dict[str, Any]:
     """The `top_x` largest A-shares by market cap in the cache, as of a date.
 
     Returns quote_date (the latest trading day with quotes on or before as_of), final (false when that day's session was
     still open when the quotes were read), and rows: code, name, market, industry, industry_sw, listed, close, pe, pb,
     mktcap (CNY), amount (CNY traded), turnover (percent). `industries` keeps names whose industry (Shenwan level 2, for
-    example 半导体 or 通信设备) contains any of the given words. Reads only the cache; use `refresh` to update it.
+    example 半导体 or 通信设备) contains any of the given words. `max_price` (CNY per share) keeps names whose close on
+    quote_date is at most that, before the `top_x` cut: use it to find what a small budget can buy. Reads only the
+    cache; use `refresh` to update it.
     """
     if isinstance(top_x, bool) or not isinstance(top_x, int) or not 1 <= top_x <= 1000:
         raise ToolError("top_x must be an integer from 1 to 1000")
@@ -74,7 +86,9 @@ async def universe(top_x: int = 100, as_of: str | None = None, industries: list[
         not isinstance(industries, list) or not all(isinstance(i, str) and i for i in industries)
     ):
         raise ToolError("industries must be a list of words")
-    return await asyncio.to_thread(get_service().store.universe, check_date(as_of), top_x, industries)
+    return await asyncio.to_thread(
+        get_service().store.universe, check_date(as_of), top_x, industries, check_max_price(max_price)
+    )
 
 
 async def quotes(codes: list[str], as_of: str | None = None) -> list[dict[str, Any]]:
@@ -93,10 +107,15 @@ async def financials(codes: list[str], as_of: str | None = None, periods: int = 
 
 
 async def screen(
-    top_x: int = 100, list_size: int = 10, as_of: str | None = None, industries: list[str] | None = None
+    top_x: int = 100,
+    list_size: int = 10,
+    as_of: str | None = None,
+    industries: list[str] | None = None,
+    max_price: float | None = None,
 ) -> dict[str, Any]:
     """The stage-1 screen of the a-share intent on the cached data, deterministic. Takes the `top_x` largest A-shares
-    (optionally only the given industries) as of a date, uses the latest financial period that at least 70% of them had
+    (optionally only the given industries, and only those whose close is at most `max_price` CNY per share) as of a
+    date, uses the latest financial period that at least 70% of them had
     announced by then, scores quality (ROE, net and gross margin, liability ratio), growth (net profit and revenue growth),
     valuation (P/E, P/B) and liquidity (traded value, turnover) as percentiles, with the fixed weights 40, 25, 20 and 15
     (financials ranked among themselves), and returns the top `2 x list_size` names with their component scores and metrics,
@@ -111,7 +130,13 @@ async def screen(
     ):
         raise ToolError("industries must be a list of words")
     return await asyncio.to_thread(
-        screen_module.run_screen, get_service().store, check_date(as_of), top_x, list_size, industries
+        screen_module.run_screen,
+        get_service().store,
+        check_date(as_of),
+        top_x,
+        list_size,
+        industries,
+        check_max_price(max_price),
     )
 
 

@@ -283,7 +283,7 @@ Used only when the benchmark says sr1 is the weak part (the `general` arm beats 
 
 - Issue [#36](https://github.com/alphaseek-org/alphaseek/issues/36)
 - [Design template](../templates.md) (from xflops/flame)
-- Evidence ledger format: `skills/*/references/research-and-sourcing.md`
+- Evidence ledger format: `intents/a-share/skills/*/references/research-and-sourcing.md`
 
 **External References:**
 
@@ -293,6 +293,6 @@ Used only when the benchmark says sr1 is the weak part (the `general` arm beats 
 **Implementation References:**
 
 - sr1 call log and metrics: `mcps/sr1/calls.py`, `mcps/sr1/metrics.py` (#28)
-- Evaluation skill and `eval` intent; the a-share workflow: `skills/evaluation`, `intents/eval`, `helm/alphaseek/templates/workflows/a-share.yaml` (#29)
+- Evaluation skill and `eval` intent; the a-share workflow: `skills/evaluation`, `a7k/eval`, `helm/alphaseek/templates/workflows/a-share.yaml` (#29)
 - sr1 training data and format: `mcps/sr1/src/data.py`, `mcps/sr1/src/engine.py`
 - The paced fetcher pattern: `mcps/stocks/sources.py`

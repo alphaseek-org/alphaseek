@@ -153,9 +153,14 @@ METRIC_FIELDS = (
 
 
 def run_screen(
-    store: Store, as_of: str | None, top_x: int, list_size: int, industries: list[str] | None
+    store: Store,
+    as_of: str | None,
+    top_x: int,
+    list_size: int,
+    industries: list[str] | None,
+    max_price: float | None = None,
 ) -> dict[str, Any]:
-    universe = store.universe(as_of, top_x, industries)
+    universe = store.universe(as_of, top_x, industries, max_price)
     if not universe["rows"]:
         raise ToolError("the cache has no quotes on or before that date; check `status` and wait for a refresh")
     codes = [r["code"] for r in universe["rows"]]

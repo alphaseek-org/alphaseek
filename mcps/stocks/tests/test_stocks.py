@@ -250,6 +250,20 @@ class StoreTests(unittest.TestCase):
         self.store.upsert_quotes([quote("A.SH", "2026-10-30", mktcap=10), quote("B.SZ", "2026-10-30", mktcap=30)])
         self.assertEqual([r["code"] for r in self.store.universe(None, 5, ["电子"])["rows"]], ["A.SH"])
 
+    def test_max_price_keeps_what_a_buyer_can_afford_before_the_top_cut(self):
+        self.store.upsert_quotes(
+            [
+                quote("A.SH", "2026-10-30", mktcap=30, close=120.0),
+                quote("B.SZ", "2026-10-30", mktcap=20, close=9.5),
+                quote("C.SZ", "2026-10-30", mktcap=10, close=10.0),
+            ]
+        )
+        self.assertEqual([r["code"] for r in self.store.universe(None, 5, None, 10.0)["rows"]], ["B.SZ", "C.SZ"])
+        # the cap comes first: the one largest name under it is B.SZ, not nothing (A.SH is the largest overall)
+        self.assertEqual([r["code"] for r in self.store.universe(None, 1, None, 10.0)["rows"]], ["B.SZ"])
+        self.assertEqual(len(self.store.universe(None, 5, None)["rows"]), 3)
+        self.assertEqual(self.store.universe(None, 5, None, 1.0)["rows"], [])
+
     def test_a_day_is_final_only_when_every_quote_of_it_is(self):
         self.store.upsert_quotes(
             [quote("A.SH", "2026-10-30", mktcap=10), quote("B.SZ", "2026-10-30", mktcap=5, final=0)]
@@ -464,6 +478,9 @@ class ToolTests(unittest.TestCase):
             lambda: server.universe(top_x=0),
             lambda: server.universe(as_of="10/30"),
             lambda: server.universe(industries="x"),
+            lambda: server.universe(max_price=0),
+            lambda: server.universe(max_price="10"),
+            lambda: server.screen(max_price=True),
             lambda: server.quotes(["300308"]),
             lambda: server.quotes([]),
             lambda: server.financials(["300308.SZ"], periods=99),

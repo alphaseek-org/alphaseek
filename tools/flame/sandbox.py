@@ -37,7 +37,7 @@ RUN_CODE_SCHEMA = {
     "description": (
         "Run a Python or shell script in the same remote stateful sandbox as `run`, so it sees the "
         "files and packages earlier calls left under /tmp. Give either `code`, or `script` (a skill's script, "
-        "such as `usa-macro/scripts/fred_series.py`) with its `args`. It runs one call at a time: for several "
+        "such as `<skill>/scripts/fetch.py`) with its `args`. It runs one call at a time: for several "
         "independent scripts or snippets use `run_codes`, which runs them in parallel. " + RESULT_NOTE
     ),
     "parameters": {

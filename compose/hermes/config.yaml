@@ -10,8 +10,6 @@ fallback_providers: []
 # what a run does stays what the repository says. A person promotes a staged write into skills/ with a pull request.
 skills:
   write_approval: true
-  external_dirs:
-    - /opt/alphaseek/skills
 memory:
   write_approval: true
 plugins:

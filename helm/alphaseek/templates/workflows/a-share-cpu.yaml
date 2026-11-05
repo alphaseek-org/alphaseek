@@ -1,4 +1,4 @@
-{{- /* The a-share workflow without GPU, an Argo CronWorkflow: the a-share intent alone, on the -cpu Hermes config (workflows.a-share-cpu.mcp: no sr1, Hermes's own web tools). No eval and no training: both read sr1's counters. Off unless workflows.a-share-cpu is set. */ -}}
+{{- /* The a-share workflow without GPU, an Argo CronWorkflow: the a-share intent alone, on the -cpu Hermes config (workflows.a-share-cpu.mcp: no sr1, Hermes's own web tools). No eval step. Off unless workflows.a-share-cpu is set. */ -}}
 {{- $w := index .Values.workflows "a-share-cpu" }}
 {{- if $w }}
 {{- $run := "a-share" }}

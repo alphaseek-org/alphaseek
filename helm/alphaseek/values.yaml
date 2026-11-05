@@ -19,7 +19,7 @@ flame:
   config: ""
 
 # Who to contact about this deployment, for the outside services that ask for it. SEC EDGAR refuses clients that do
-# not name one, and the usa-top-company skill reads EDGAR from the sandbox. Change it to your own address when you
+# not name one, and a skill that reads EDGAR from the sandbox. Change it to your own address when you
 # deploy this for others; empty leaves the SEC filings of that skill unavailable.
 support:
   email: support@xflops.io
@@ -89,17 +89,15 @@ models:
     apiKey: "" # required
 
 # The a-share workflow (templates/workflows/a-share.yaml, an Argo CronWorkflow; Argo Workflows and its CRDs must be
-# installed): the a-share intent, then the eval intent, which decides whether the search model is retrained; a training
-# run starts when the eval wrote `true` to its decision file. Another workflow gets its own template and its own entry.
+# installed): the a-share intent, then the eval intent, which evaluates the whole report. Another workflow gets its own
+# template and its own entry.
 workflows:
   a-share:
     schedule: "30 16 * * 1-5" # after the A-share close
     timeZone: Asia/Shanghai
-    train:
-      steps: 50 # steps of the training run the eval can start
 
-  # The a-share intent on a cluster without GPUs: no sr1 (so no deep search and no training), Hermes's own web tools
-  # instead, and no eval step (it reads sr1's counters). Off unless set. It writes to the same reports volume as `a-share`,
+  # The a-share intent on a cluster without GPUs: no sr1 (so no deep search), Hermes's own web tools
+  # instead, and no eval step. Off unless set. It writes to the same reports volume as `a-share`,
   # so give it another schedule: both ReadWriteOnce volumes are mounted by one run at a time.
   #   a-share-cpu:
   #     schedule: "30 18 * * 1-5"
@@ -137,7 +135,7 @@ workflows:
     tolerations: []
 
 # Every intent listed here is installed (a ConfigMap, a volume and a Secret key), and a workflow runs it; to leave one
-# out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ baked into the image. Each intent
+# out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ (or a7k/<name>/) baked into the image. Each intent
 # names its agent, the models it uses (keys of `models`; the first is the primary, the rest are fallbacks), and the
 # resources and storage of its runs.
 intents:

@@ -23,6 +23,7 @@ on:
       - images/**
       - skills/**
       - intents/**
+      - a7k/**
       - scripts/**
       - .github/workflows/ci.yaml
   pull_request:
@@ -69,11 +70,13 @@ jobs:
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
       - name: Test the skills' scripts
         run: |
-          for skill in usa-macro usa-top-company industry-trend evaluation; do
-            python -m unittest discover -s "skills/$skill/scripts" -p 'test_*.py' -v
+          for dir in skills/evaluation; do
+            python -m unittest discover -s "$dir/scripts" -p 'test_*.py' -v
           done
       - name: Test the intent runner and the intents' skills
-        run: python -m unittest discover -s scripts -p 'test_*.py' -v
+        run: |
+          python -m unittest discover -s a7k/scripts -p 'test_*.py' -v
+          python -m unittest discover -s scripts -p 'test_*.py' -v
 
   mcps:
     name: test mcps

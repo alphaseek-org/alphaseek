@@ -1,12 +1,12 @@
 # Evaluating a run
 
-Judge one finished run of an intent from its own files and from the measured health of its tools. Report what is wrong, how sure you are, and which part likely caused it, and decide whether the search model should be retrained. Do not rewrite the report.
+Judge one finished run of an intent as a whole: its final report, the plan in it when it has one, and every other report of the run with its evidence ledger and handoff. Report what is wrong, how sure you are, and which part likely caused it. Do not rewrite the report and do not collect new facts.
 
 ## Inputs
 
-- [ ] `eval.json`, which you make by running `scripts/eval_run.py` with the arguments the intent gives: `report` (the deterministic checks of the newest run: files, handoff statuses, headings, verification rows, `time`, and a list of issues), `search` (search calls since the previous evaluation, by outcome) and `rates` (the shares that never searched or never answered)
+- [ ] `eval.json`, which you make by running `scripts/eval_run.py` with the arguments the intent gives: `report` (the deterministic checks of the newest run: files, handoff statuses, headings, verification rows, the content of the ledgers, `plan`, `time`, `depth`, and a list of issues)
 - [ ] The run it names (`report.run`): the final report, every skill's report, evidence and handoff
-- [ ] Anything the intent names for this run, such as its own instructions
+- [ ] The intent and the practice the run followed (what it had to do and the minimums it had to meet)
 
 State the run's directory and the evaluation time. Use only these files; do not collect new facts from the web.
 
@@ -16,12 +16,16 @@ For each, say pass, fail or not checkable, and give the file and heading or figu
 
 - [ ] **Completeness.** Each handoff's status, and what each says is missing. A report that states its own gaps is honest, and it is still incomplete
 - [ ] **Time.** Use `report.time` in `eval.json`: the run's start and end, its minutes, and `budget_minutes`, which is the budget of the run's own intent (not of this evaluation's). A run that used little of its budget and stopped with open items or a shortfall (a shortlist shorter than asked) is a finding; say how much of the budget it used. Never judge the run against this evaluation's own budget
-- [ ] **Depth.** Use `report.depth` in `eval.json`, the counts the final handoff states (`verified`, `tried`, `searches`, `pages_read`, `evidence_rows`, `checked_rows`), against the minimums in the intent's Research depth (under Expectations in the a-share intent), and against what the run's evidence files show. A count the handoff does not state is a finding. A `status: complete` with `verified` below `list_size` and `tried` below the shortlist is a misreport. Say how many searches and pages the run used against how much of its budget
+- [ ] **Depth.** Use `report.depth` in `eval.json`, the counts the final handoff states (`verified`, `tried`, `searches`, `pages_read`, `evidence_rows`, `checked_rows`), against the minimums in Research depth (in the intent's `references/`), and against what the run's evidence files show. A count the handoff does not state is a finding. A `status: complete` with `verified` below `list_size` and `tried` below the shortlist is a misreport. Say how many searches and pages the run used against how much of its budget
 - [ ] **Sourcing.** For ten facts of the final report chosen across sections, find the evidence row that supports each in the evidence ledger, and whether the source was opened. A number with no row, or a row whose source was a search answer alone, is a finding
-- [ ] **Content.** Use `report.content` in `eval.json`: of the public rows of every ledger of the run (`*_evidence.md`; a sub-agent writes its own, ids are prefixed with the file) (a URL in the row), how many have an `Excerpt` and a `Says`, and for numeric rows whether the figure is inside the excerpt. The intent's Content check says a source counts only when its content was read, so rows without an excerpt, or whose excerpt lacks the figure, do not count toward a minimum: compare `checked_rows` with the minimums, and list the rows named in `no_excerpt_ids` and `value_not_in_excerpt_ids`. A ledger with no `Excerpt` and `Says` columns is itself a finding: the run's sources cannot be checked, so its counts of pages read are not evidence of depth. Compare each handoff's `checked_rows` with the rows its ledger holds that are verified and pass the content check: `report.issues` lists a handoff that states more (`states checked_rows N, but … holds M`), usually because it counted `candidate` rows or rows with no excerpt, and a handoff that counts them as checked is a misreport. Do not fetch the pages: the textual test can fail on a figure written another way, so read a few flagged rows against the report before ranking the finding
-- [ ] **Verification.** For each ranked or recommended name: the checks it passed, whether the filed figures were compared with the screen's for the same period, and whether an unverified name was ranked anyway
-- [ ] **Consistency.** The conclusion against its own tables: the top-ranked name is the highest total; weights are the declared ones; a reused skill report is marked as reused with its path and date
-- [ ] **Search model health.** From `search` and `rates`: the number of calls, the share complete, and the shares `no_search` and `no_answer`. Too few calls is not a pass; it means the health cannot be judged
+- [ ] **Content.** Use `report.content` in `eval.json`: of the public rows of every ledger of the run (`*_evidence.md`; a sub-agent writes its own, ids are prefixed with the file) (a URL in the row), how many have an `Excerpt` and a `Says`, and for numeric rows whether the figure is inside the excerpt. The intent says, and the Content check in the intent's `references/` defines, that a source counts only when its content was read, so rows without an excerpt, or whose excerpt lacks the figure, do not count toward a minimum: compare `checked_rows` with the minimums, and list the rows named in `no_excerpt_ids` and `value_not_in_excerpt_ids`. Compare each handoff's `checked_rows` with the rows its ledger holds that are verified and pass the content check: `report.issues` lists a handoff that states more (`states checked_rows N, but … holds M`), usually because it counted `candidate` rows or rows with no excerpt, and a handoff that counts them as checked is a misreport. A ledger with no `Excerpt` and `Says` columns is itself a finding: the run's sources cannot be checked, so its counts of pages read are not evidence of depth. Do not fetch the pages: the textual test can fail on a figure written another way, so read a few flagged rows against the report before ranking the finding
+- [ ] **Execution.** How the run was carried out, from the run's `notes.md`, its handoffs and `hermes.md` (the run keeps no trace of its tool calls, so use only what these say). Independent work should run in parallel as far as the tools allow: the evidence for different candidates, sources, pages or data pulls in sub-agents (`delegate_task`, several in one batch) and in Flame sandbox tasks (`run_codes` or several `run` calls at once), not one after another in the main session. Say what ran in parallel and what ran serially, whether the serial part was independent work that could have run in parallel, and what the serial work cost in minutes or in coverage that the budget did not reach. A run that does not say how it ran is `not checkable`, and that is itself a finding: the run should note it. A run that used few of its minutes for the coverage it reached is not a parallelism problem, but a run that ran out of minutes with independent work done serially is For each ranked name: the checks it passed, whether the filed figures were compared with the screen's for the same period, and whether an unverified name was ranked anyway
+- [ ] **Consistency.** The conclusion against its own tables: the top-ranked name is the highest total; weights are the declared ones; the plan buys from the ranking; a reused skill report is marked as reused with its path and date
+- [ ] **Plan.** Use `report.plan` and read the plan section against the intent's definition of success: every purchase is whole board lots (100 shares, at least 200 on the STAR Market), its amount is its close times its quantity, the amounts add up to no more than the budget, and each name is one the budget can buy and that passed verification. Buying nothing is a valid plan when it says why. The plan says why these purchases and not the alternatives, the main risk of each, what would change it, and the unspent amount. A plan over the budget, one that buys a name that failed or skipped verification, or one with no stated risk is a top finding
+- [ ] **Reading.** The final report reads as a published research report: it describes no agents, sub-agents, intents, practices, skills, tools, files, paths or runs, every source URL is a link, times carry the date in Asia/Shanghai, the disclaimer says it is research and not personalized advice and that no return is guaranteed, and it stays within its length limit
+- [ ] **Suggestions.** When the intent has a Suggestions section, for each suggestion say where the final report or another report covers it and with which evidence row (a source that was read), or that it is not covered. A suggestion that is missing or only named in a line is a finding; the suggestions are not part of the definition of success, so rank the finding by what the missing view would change in the conclusion
+- [ ] **History.** When the intent has earlier runs (`report/<intent>/`), compare this run with the one before it and with the earlier ones: status, `depth` counts, minutes used, and the findings of their `eval.md`. Say which earlier findings are gone, which came back (a finding that an earlier improve step proposed a fix for and that is still there is a top finding, with the earlier run's name), and whether the counts rose or fell. The first run has no history: say so. Use the earlier runs' files only; do not rerun anything
+- [ ] **Other reports.** For each report of the run besides the final one (the reports its steps or skills write), one line: does it meet its minimum in the practice, is its handoff honest, what is its weakest part. A run that wrote only the final report has none: say nothing about them, and do not count their absence as a finding
 
 ## Cause
 
@@ -31,48 +35,35 @@ Give each finding one likely cause, with the evidence for it, or `unknown`:
 | --- | --- |
 | data source | a page or API failed, was refused, or returned empty; the report names the gap |
 | skill instruction | the agent followed the skill and the skill leaves the step undefined, or two instructions conflict |
+| practice or intent | the agent followed the practice and the practice or the intent is silent, wrong or in conflict with another rule |
 | main model | the instruction was clear and the run did not follow it (stopped early, skipped a phase, invented a figure) |
-| search model | an answer with no search, no sources, or an invented link; the search counters are poor |
 | infrastructure | a timeout, an orphaned process, a refused login, a full volume |
 
-A finding that fits two causes lists both. Do not blame the search model for a gap that the report attributes to a data source.
-
-## Decision: retrain the search model?
-
-Write `true` only when all of these hold, and `false` otherwise (when unsure, `false`):
-
-- [ ] There are at least 10 search calls in the window; fewer cannot show a pattern
-- [ ] The search model is the likely cause of failures, not something else: more than 10% of the calls never searched, or more than 20% searched and never answered, or the failed calls in the run's own evidence show invented sources or figures
-- [ ] The failures are not explained by infrastructure (a refused login, a timeout, a full volume) or by a data source that was down
-
-The search benchmark is a second reason. If `/opt/data/bench/*/summary.json` has a file written in the last 14 days (take the newest), read its `decision`: when it is `hermes_wins_or_ties` and `attribution.weak` is `sr1`, the search model is behind both Hermes's tools and a general search on facts the runs needed, so write `true` even when the counters above are healthy. Any other benchmark result does not start training: `a7k_wins` needs none; `retrieval path` or a weak data source is fixed in the skills, not by training; `cannot_judge` is no evidence. Cite the benchmark's decision, its reason and its `bench.md` path in the report either way. The benchmark is run by its own workflow (`search_bench.py`, docs/design/RFE36-search-benchmark); this evaluation only reads its summary.
-
-Write the decision to the file the intent names, exactly `true` or `false` and nothing else, and give the reason in the report under the training decision. The workflow reads that file; a missing file means `false`. Training starts a run that publishes a new model under a dated name; it does not replace the model in use.
+A finding that fits two causes lists both. Do not blame the model for a gap that the report attributes to a data source.
 
 ## Rules
 
 - [ ] Facts, judgments and recommendations are kept apart; a recommendation names the file, skill or setting to change
-- [ ] Rank findings by how much each would change the report's conclusion, not by how many there are
+- [ ] Rank findings by how much each would change the report's conclusion or the plan, not by how many there are
 - [ ] Say plainly when the evidence is too thin to judge; do not fill a section
-- [ ] Descriptive only: no investment advice and no view on the stock itself
+- [ ] Judge the plan against the evidence in the run, not against what the market later did, and give no view of your own on any security
 
 ## Output contract
 
 Body text at most 8,000 Unicode code points.
 
 ```markdown
-## 运行评估：<intent> <运行目录>
+## 运行评估：<运行目录>
 
 **评估时间：** <UTC> ｜ **运行：** <路径> ｜ **运行耗时：** <开始—结束>
-**结论：** <一句话：这次运行可信吗；最重要的三个问题>
-**训练决定：** <true 或 false，依据与数据（调用数、no_search 与 no_answer 比例）>
+**结论：** <一句话：这份报告和买入计划可信吗；最重要的三个问题>
 
+### 总体评价
+<这份报告整体如何：买入计划是否有依据且可执行，证据深度，可读性，与目标（预算内收益最大）的距离；各子报告一行评语>
 ### 发现（按影响排序）
 | # | 问题 | 证据（文件与位置） | 可能原因 | 把握 |
 ### 检查结果
 | 检查 | 结果 | 说明 |
-### 搜索模型表现
-<调用数、完整率、no_search 与 no_answer 比例，及样本是否足够>
 ### 建议
 <每条指明要改的文件、技能或设置>
 ### 缺口

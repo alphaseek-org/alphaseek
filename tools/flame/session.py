@@ -19,7 +19,7 @@ RUN_CODES_SCHEMA = {
     "description": (
         "Run 1-64 independent Python or shell snippets, or skill scripts, concurrently, each on its own "
         "remote executor, and wait for all of them. Give either `codes` (snippets) or `scripts` (a skill's "
-        "script with its `args`, one entry per run, such as `usa-macro/scripts/fred_series.py`). Runs are "
+        "script with its `args`, one entry per run, such as `<skill>/scripts/fetch.py`). Runs are "
         "stateless: they share no files, `/tmp`, or ordering with each other or with the `run` sandbox, so "
         "each must be self-contained (install and import within the same snippet). Use it for fan-out work "
         "such as one run per company, series or data partition, where each run is independent. Do not "
