@@ -48,7 +48,7 @@ data:
       provider: custom
       base_url: {{ $model.baseUrl | quote }}
       key_env: ALPHASEEK_LLM_API_KEY
-      api_mode: chat_completions
+      api_mode: {{ $model.apiMode | default "chat_completions" | quote }}
     # the first model is the primary; the others are tried in order when it fails (rate limit, overload, connection)
     fallback_providers:
       {{- range rest $intent.models }}
@@ -57,7 +57,7 @@ data:
         model: {{ $fallback.name | quote }}
         base_url: {{ $fallback.baseUrl | quote }}
         key_env: {{ include "alphaseek.modelKeyEnv" . }}
-        api_mode: chat_completions
+        api_mode: {{ $fallback.apiMode | default "chat_completions" | quote }}
       {{- else }} []
       {{- end }}
     # Skills and memory the agent writes are staged for review (under $HERMES_HOME/pending/) and never applied by the run:

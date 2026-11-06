@@ -89,6 +89,7 @@ models:
   default:
     name: replace-me
     baseUrl: https://llm.example.com/v1
+    apiMode: chat_completions # or codex_responses (the /v1/responses API) or anthropic_messages
     apiKey: "" # required
 
 # The a-share workflow (templates/workflows/a-share.yaml, an Argo CronWorkflow; Argo Workflows and its CRDs must be

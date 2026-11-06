@@ -249,7 +249,10 @@ class RunIntentTests(Harness):
         """local.sh with the container of each step replaced by the step's script run in place, one after another."""
         runner = self.tmp / "runner.sh"
         runner.write_text(
-            '#!/bin/sh\ncase "$1" in\n'
+            "#!/bin/sh\n"
+            'if [ -n "$A7K_STEP_REPORTS" ]; then h="$(mktemp -d)"; mkdir -p "$h/workspace"; '
+            'ln -s "$A7K_STEP_REPORTS" "$h/workspace/report"; export HERMES_HOME="$h"; fi\n'
+            'case "$1" in\n'
             f'  apply) exec "{runtime}/scripts/apply.sh" --partial "$HERMES_HOME/workspace/report/$2/$ALPHASEEK_RUN" ;;\n'
             f'  *) exec "{runtime}/$1/run.sh" "$2" ;;\nesac\n'
         )
@@ -390,8 +393,8 @@ class RunIntentTests(Harness):
 
     def test_each_step_has_a_home_and_a_sandbox_of_its_own_and_all_share_the_reports_and_the_intents(self):
         text = (REPO / "a7k" / "local.sh").read_text()
-        self.assertIn('A7K_HOME_VOLUME="a7k_home_$step"', text)
-        self.assertIn('ALPHASEEK_FLAME_ID="a7k-local-$step"', text)
+        self.assertIn('A7K_HOME_VOLUME="a7k_home_$name"', text)
+        self.assertIn('ALPHASEEK_FLAME_ID="a7k-local-$name"', text)
         self.assertIn('-v "$intents:/opt/alphaseek/intents"', text)
         compose = (REPO / "compose.yaml").read_text()
         self.assertIn("name: ${A7K_HOME_VOLUME:-a7k_data}", compose)
@@ -399,6 +402,105 @@ class RunIntentTests(Harness):
             "${A7K_REPORTS:-./work/data}:/opt/data/workspace/report", compose
         )  # the reports every step shares
         self.assertIn('STEP" = apply', compose)
+
+    def models_workflow(self, models, fail=None, parallel=None):
+        """local.sh with a runner that notes each step's model settings and writes <step>.md where it is given reports."""
+        runtime = self.tmp / "runtime"
+        runtime.mkdir()
+        shutil.copy(REPO / "a7k" / "local.sh", runtime / "local.sh")
+        events = self.tmp / "events.log"
+        reports = self.tmp / "reports"
+        runner = self.tmp / "runner.sh"
+        runner.write_text(
+            "#!/bin/sh\n"
+            f'echo "$1 model=$ALPHASEEK_LLM_MODEL mode=$ALPHASEEK_LLM_API_MODE url=$ALPHASEEK_LLM_BASE_URL variant=$A7K_VARIANT" >> "{events}"\n'
+            f'dir="${{A7K_STEP_REPORTS:-{reports}}}/$2/$ALPHASEEK_RUN"\n'
+            'mkdir -p "$dir"\n'
+            '[ -n "$A7K_STEP_REPORTS" ] && ls "$A7K_STEP_REPORTS/$2/$ALPHASEEK_RUN" > "$dir/saw-$1.txt"\n'
+            'echo "$1 by $ALPHASEEK_LLM_MODEL" > "$dir/$1.md"\n'
+            f'[ "$1 $A7K_VARIANT" = "{fail}" ] && exit 3\n'
+            f'[ "$1" != improve ] || mkdir -p "{reports}/$2/$ALPHASEEK_RUN/proposals"\n'
+            "exit 0\n"
+        )
+        runner.chmod(0o755)
+        path = self.tmp / "models.json"
+        path.write_text(json.dumps(models))
+        env = {
+            **os.environ,
+            "A7K_LOCAL_RUNNER": str(runner),
+            "A7K_REPORTS": str(reports),
+            "A7K_TMP": str(self.tmp / "scratch"),
+            "A7K_MODELS": str(path),
+            "ALPHASEEK_LLM_MODEL": "main",
+        }
+        if parallel:
+            env["A7K_PARALLEL"] = str(parallel)
+        done = subprocess.run(
+            [str(runtime / "local.sh"), "a-share"], cwd=self.tmp, env=env, capture_output=True, text=True
+        )
+        runs = sorted((reports / "a-share").glob("*"))
+        return done, events.read_text().splitlines() if events.exists() else [], runs[0] if runs else None
+
+    MODELS = [
+        {"name": "alpha", "model": "p/alpha-1", "api_mode": "chat_completions"},
+        {"name": "beta", "model": "q/beta.2", "api_mode": "codex_responses", "base_url": "https://beta.example/v1"},
+        {"name": "off", "model": "x/off", "enabled": False},
+    ]
+
+    def test_each_model_runs_eval_oppo_and_epsilon_once_with_its_own_settings_and_reports(self):
+        done, events, run = self.models_workflow(self.MODELS)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            sorted(events),
+            sorted(
+                [
+                    "exec model=main mode= url= variant=",
+                    "improve model=main mode= url= variant=",
+                    "apply model=main mode= url= variant=",
+                ]
+                + [
+                    f"{step} model={model} mode={mode} url={url} variant={name}"
+                    for step in ("eval", "oppo", "epsilon")
+                    for name, model, mode, url in (
+                        ("alpha", "p/alpha-1", "chat_completions", ""),
+                        ("beta", "q/beta.2", "codex_responses", "https://beta.example/v1"),
+                    )
+                ]
+            ),
+        )
+        # what a variant wrote is in the run under its own name; it saw a private copy, never another variant's files
+        for step in ("eval", "oppo", "epsilon"):
+            for name, model in (("alpha", "p/alpha-1"), ("beta", "q/beta.2")):
+                self.assertEqual((run / f"{step}-{name}" / f"{step}.md").read_text(), f"{step} by {model}\n")
+        self.assertNotIn("eval.md", [path.name for path in run.iterdir()])  # the shared run holds no variant's own name
+        self.assertEqual((run / "exec.md").read_text(), "exec by main\n")
+        self.assertFalse((run / "eval-alpha" / "eval-beta").exists())
+        self.assertNotIn("eval.md", (run / "eval-alpha" / "saw-eval.txt").read_text())
+        self.assertFalse((self.tmp / "scratch" / run.name).exists())  # the private copies are removed
+
+    def test_a_variant_that_fails_does_not_stop_the_others_or_the_next_stage(self):
+        done, events, run = self.models_workflow(self.MODELS, fail="eval alpha")
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertIn("workflow a-share: eval-alpha failed with status 3", done.stderr)
+        self.assertTrue((run / "eval-alpha" / "eval.md").exists())  # what it wrote is kept
+        self.assertTrue((run / "eval-beta" / "eval.md").exists())
+        self.assertTrue(any(line.startswith("improve") for line in events))
+        self.assertIn("workflow a-share: apply\n", done.stderr + "\n")  # one evaluation completed
+
+    def test_a_models_file_that_is_not_valid_stops_before_any_step(self):
+        done, events, _ = self.models_workflow([{"name": "Bad Name", "model": "m"}])
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertEqual(events, [])
+
+    def test_the_models_of_the_repository_are_valid_and_name_their_api(self):
+        rows = json.loads((REPO / "a7k" / "models.json").read_text())["models"]
+        names = [row["name"] for row in rows]
+        self.assertEqual(len(names), len(set(names)))
+        modes = {row["api_mode"] for row in rows}
+        self.assertEqual(modes, {"chat_completions", "codex_responses"})
+        done, events, _ = self.models_workflow(rows)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sum(line.startswith("eval ") for line in events), len(rows))
 
     def test_the_stages_run_exec_with_epsilon_then_eval_with_oppo_then_improve(self):
         runtime = self.tmp / "runtime"

@@ -44,6 +44,7 @@ The steps share one directory per run, `report/<intent>/<run>/`:
 - **Shared:** the reports, `./work/data/<intent>/<run>/` (the history of the runs), and the intents, `./work/intents`, copied from the checkout's `intents/` the first time an intent is run and then kept, so the improvements last across runs.
 - **One run per round:** the round names it up front (`ALPHASEEK_RUN`); the steps do not read each other's reports.
 - **Apply** is a container too (`STEP=apply`): `scripts/apply.sh --partial` puts the improve step's proposals into `work/intents`, so the next round runs on the improved intent. The checkout is not changed. `diff -r intents work/intents` shows what the improvements changed; `rm -rf work/intents/<intent>` starts over.
+- **Several models:** `A7K_MODELS=a7k/models.json` runs eval, oppo and epsilon once per model in the file (`name`, `model`, `api_mode` (`chat_completions` or `codex_responses` for the `/v1/responses` API), optional `base_url`, `enabled`), each with its own home, sandbox and private copy of the reports. What a variant writes lands in the run as `<step>-<name>/`; improve reads all of them. `A7K_PARALLEL` (default 4) caps the steps that run at once.
 - **A failed step does not stop the next** (a run that stopped early is still evaluated); the exit status is the first failure's.
 - **Options:** `A7K_SEQUENTIAL=1` runs a stage's steps one after another. Each step's output is prefixed with its name.
 

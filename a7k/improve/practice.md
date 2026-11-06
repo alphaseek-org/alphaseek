@@ -12,7 +12,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 
 | Input | Required | Default or example | Meaning |
 |---|---|---|---|
-| The run | yes | `report/<intent>/<run>/` | The final report, evidence, handoffs, `notes.md`, and `eval.md`, `oppo.md`, `epsilon.md` when they exist |
+| The run | yes | `report/<intent>/<run>/` | The final report, evidence, handoffs, `notes.md`, and `eval.md`, `oppo.md`, `epsilon.md` when they exist; with several models, the same files of each `<step>-<model>/` folder in the run |
 | Earlier runs | no | other directories in `report/<intent>/` | Their `notes.md`, handoffs, `eval.md` and `improve.md`, for repeats |
 | The intent's own files | yes | `intents/<intent>/` (read-only) | The practice, references, scripts and skills the proposals may change |
 | Language | no | Simplified Chinese | Language of the improvement note |
@@ -40,7 +40,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 - **Input:** the run, the earlier runs, `intents/$ALPHASEEK_INTENT/`. The run is `report/$ALPHASEEK_INTENT/$ALPHASEEK_RUN` when `ALPHASEEK_RUN` is set, else the newest run.
 - **Do:**
   - Read the intent, its practice, and its scripts and skills (run or open the relevant ones).
-  - Read the handoffs, ledgers (refused or retried sources), `eval.md`, `oppo.md` and `epsilon.md` with their evidence. Mark each challenge supported, disputed or unresolved. Name any missing report.
+  - Read the handoffs, ledgers (refused or retried sources), `eval.md`, `oppo.md` and `epsilon.md` with their evidence (of every model, when the run has `<step>-<model>/` folders). Mark each challenge supported, disputed or unresolved, and say which models raised it: a point several models raise on their own evidence is stronger, one only a model raises is weighed on its evidence, and models that differ leave it unresolved; never settle it by counting models. Name any missing report.
   - Split independent reviews (source coverage, candidate coverage, method and concurrency) across workers when possible; otherwise do them in turn and say so.
   - List each problem with its file and line. Mark repeats (earlier runs, work done by hand twice) and each Suggestion of the intent the run did not cover, as "Which problems to act on" says.
 - **Output:** a problem list with file and line, the existing scripts and skills, coverage and concurrency gaps, and occurrence positions per research responsibility (distinct events only).
