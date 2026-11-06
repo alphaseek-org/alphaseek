@@ -17,11 +17,11 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
       --target /opt/alphaseek/pylibs ${PYTHON_PACKAGES} \
  && ls /opt/alphaseek/pylibs | grep -i '\.dist-info$'
 
-# The intents belong to the Hermes user: the apply step of a7k/local.sh improves them in a container
+# The intents belong to the Hermes user: the apply step of the workflow improves them in a container
 COPY --chown=10000:10000 intents /opt/alphaseek/intents
 COPY a7k /opt/alphaseek/a7k
 COPY tools /opt/alphaseek/tools
-RUN chmod 0755 /opt/alphaseek/a7k/scripts/run.sh /opt/alphaseek/a7k/exec/run.sh /opt/alphaseek/a7k/eval/run.sh /opt/alphaseek/a7k/oppo/run.sh /opt/alphaseek/a7k/epsilon/run.sh /opt/alphaseek/a7k/improve/run.sh /opt/alphaseek/a7k/local.sh
+RUN chmod 0755 /opt/alphaseek/a7k/scripts/run.sh /opt/alphaseek/a7k/exec/run.sh /opt/alphaseek/a7k/eval/run.sh /opt/alphaseek/a7k/oppo/run.sh /opt/alphaseek/a7k/epsilon/run.sh /opt/alphaseek/a7k/improve/run.sh
 
 ENV ALPHASEEK_ROOT=/opt/alphaseek \
     PYTHONPATH=/opt/alphaseek/pylibs

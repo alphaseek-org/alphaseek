@@ -3,7 +3,7 @@ model:
   provider: custom
   base_url: "${ALPHASEEK_LLM_BASE_URL}"
   key_env: ALPHASEEK_LLM_API_KEY
-  api_mode: chat_completions
+  api_mode: "${ALPHASEEK_LLM_API_MODE}"
 # the first model is the primary; the others are tried in order when it fails (rate limit, overload, connection)
 fallback_providers: []
 # Skills and memory the agent writes are staged for review (under $HERMES_HOME/pending/) and never applied by the run:

@@ -1,0 +1,20 @@
+{
+  "base_url": "https://inference-api.nvidia.com/v1",
+  "models": [
+    {"name": "deepseek-v4-1-flash", "model": "nvidia/deepseek-ai/deepseek-v4.1-flash-1017", "api_mode": "chat_completions"},
+    {"name": "kimi-k3", "model": "nvidia/moonshotai/kimi-k3", "api_mode": "chat_completions"},
+    {"name": "claude-opus-5", "model": "azure/anthropic/claude-opus-5", "api_mode": "chat_completions"},
+    {"name": "bedrock-claude-opus-5", "model": "aws/anthropic/bedrock-claude-opus-5", "api_mode": "chat_completions"},
+    {"name": "gpt-6-1-sol", "model": "azure/openai/gpt-6.1-sol", "api_mode": "codex_responses"},
+    {"name": "openai-gpt-6-1-sol", "model": "openai/openai/gpt-6.1-sol", "api_mode": "codex_responses"},
+    {"name": "gemini-3-6-flash", "model": "gcp/google/gemini-3.6-flash", "api_mode": "chat_completions"},
+    {"name": "gemini-3-1-flash-lite", "model": "gcp/google/gemini-3.1-flash-lite", "api_mode": "chat_completions"}
+  ],
+  "workflow": {
+    "exec": ["openai-gpt-6-1-sol"],
+    "epsilon": ["kimi-k3", "gemini-3-6-flash", "deepseek-v4-1-flash"],
+    "eval": ["claude-opus-5", "gpt-6-1-sol", "kimi-k3", "gemini-3-6-flash"],
+    "oppo": ["bedrock-claude-opus-5", "openai-gpt-6-1-sol", "deepseek-v4-1-flash", "gemini-3-1-flash-lite"],
+    "improve": ["openai-gpt-6-1-sol"]
+  }
+}

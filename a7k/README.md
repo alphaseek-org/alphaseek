@@ -38,14 +38,14 @@ The steps share one directory per run, `report/<intent>/<run>/`:
 
 ## Local workflow
 
-`a7k/local.sh INTENT [ROUNDS]` (ROUNDS default 1) runs from the host: exec with epsilon, then eval with oppo, then improve, then apply. The Helm workflow has the same stages (the CPU-only schedule runs exec alone).
+[Dagu](https://dagu.sh) (`brew install dagu`) runs [`workflow.yaml`](workflow.yaml) on one machine: `dagu start a7k/workflow.yaml -- INTENT=a-share ROUNDS="1 2 3"` (ROUNDS default `1`; `DAGU_HOME=work/dagu` keeps the history under `work/`). Each round is exec with epsilon, then eval with oppo, then improve, then apply. The Helm workflow has the same stages (the CPU-only schedule runs exec alone).
 
-- **One container per step** (`podman compose run`, from `compose.yaml`), each with a Hermes home (`a7k_home_<step>`) and a Flame sandbox (`a7k-local-<step>`) of its own, because two Hermes processes cannot share a home.
+- **One container per step** ([`scripts/step.sh`](scripts/step.sh): `podman compose run`, from `compose.yaml`), each with a Hermes home (`a7k_home_<step>`) and a Flame sandbox (`a7k-local-<step>`) of its own, because two Hermes processes cannot share a home.
 - **Shared:** the reports, `./work/data/<intent>/<run>/` (the history of the runs), and the intents, `./work/intents`, copied from the checkout's `intents/` the first time an intent is run and then kept, so the improvements last across runs.
 - **One run per round:** the round names it up front (`ALPHASEEK_RUN`); the steps do not read each other's reports.
-- **Apply** is a container too (`STEP=apply`): `scripts/apply.sh --partial` puts the improve step's proposals into `work/intents`, so the next round runs on the improved intent. The checkout is not changed. `diff -r intents work/intents` shows what the improvements changed; `rm -rf work/intents/<intent>` starts over.
-- **A failed step does not stop the next** (a run that stopped early is still evaluated); the exit status is the first failure's.
-- **Options:** `A7K_SEQUENTIAL=1` runs a stage's steps one after another. Each step's output is prefixed with its name.
+- **Apply** is a container too (`STEP=apply`): `scripts/apply.sh --partial` puts the improve step's proposals into `work/intents`, so the next round runs on the improved intent. The checkout is not changed. `diff -r intents work/intents` shows what the improvements changed; `rm -rf work/intents/<intent>` starts over. It runs only when an evaluation and the improve step both succeeded and left proposals.
+- **Models and steps:** [`config.json`](config.json) lists the `models` (`name`, `model`, `api_mode` (`chat_completions`, or `codex_responses` for the `/v1/responses` API), `enabled`; `base_url` for all or per model) and the `workflow`: the model each step runs on. exec and improve name one; eval, oppo and epsilon name any number and run once per model, side by side (at most four at once), each with its own home, sandbox and private copy of the reports. What a variant writes lands in the run as `<step>-<name>/`; improve reads all of them. A step the file does not list runs on `ALPHASEEK_LLM_MODEL`; `CONFIG=none` ignores the file, `CONFIG=path` uses another. The only setting `.env` needs is `ALPHASEEK_LLM_API_KEY`.
+- **A failed step does not stop the next stage** (a run that stopped early is still evaluated); the workflow ends failed with the first failure's status. Dagu shows each step's output and history.
 
 ## The common runner
 
@@ -63,4 +63,4 @@ The steps share one directory per run, `report/<intent>/<run>/`:
 - Only `proposals/intents/` is applied: its files are copied to the same paths, and patches that change only files under `intents/` (and that no copied file covers) go through `git apply`. Anything outside `intents/` (the steps, the runner, the evaluation, shared instructions, tools) is a finding for development: it is skipped and said so.
 - The improve step proposes whole changed files, which cannot be malformed; a patch is only an extra.
 - Nothing is committed or pushed; `git diff` shows what changed.
-- It stops without changing anything when a file it would overwrite has uncommitted changes (`--force` overwrites) or a patch does not apply. `--partial` (what `local.sh` uses) applies what it can and says what it left. `--dry-run` only lists what it would do.
+- It stops without changing anything when a file it would overwrite has uncommitted changes (`--force` overwrites) or a patch does not apply. `--partial` (what the workflow uses) applies what it can and says what it left. `--dry-run` only lists what it would do.

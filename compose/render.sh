@@ -10,6 +10,7 @@ helm template a7k helm/alphaseek --namespace local --show-only templates/configm
   --set models.default.name='${ALPHASEEK_LLM_MODEL}' \
   --set models.default.baseUrl='${ALPHASEEK_LLM_BASE_URL}' \
   --set models.default.apiKey=unused \
+  --set models.default.apiMode='${ALPHASEEK_LLM_API_MODE}' \
   --set 'workflows.a-share-cpu.schedule=0 0 * * *' |
 python3 -c '
 import re, sys, yaml
