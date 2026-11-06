@@ -1,0 +1,187 @@
+# The workflow of an intent on one machine, run by Dagu (https://dagu.sh):
+#   dagu start a7k/workflow.yaml -- INTENT=a-share [ROUNDS="1 2 3"] [CONFIG=path|none]
+# Each round: exec with epsilon (side by side), then eval with oppo (side by side), then improve, then apply. The steps do not
+# read each other's reports; all of them work on the run the round names. A step that fails does not stop the next stage (a run
+# that stopped early is still evaluated); the workflow fails at the end if any step did. eval, oppo and epsilon run once per model
+# that a7k/config.json lists for them, at most four at once. Each step is a container (a7k/scripts/step.sh). `DAGU_HOME=work/dagu`
+# keeps the history of the runs under work/.
+working_dir: ..
+params:
+  - INTENT: a-share
+  - ROUNDS: "1" # the rounds, in order: "1 2 3" runs three
+  - CONFIG: "" # the models and the workflow's models: a path, none, or empty for a7k/config.json
+  - RUNNER: "" # a command that runs a step in place of its container (the tests)
+steps:
+  - id: rounds
+    action: dag.run
+    with:
+      dag: round
+      params:
+        INTENT: ${INTENT}
+        N: ${ITEM}
+        ROOT: ${DAG_RUN_ID}
+        CONFIG: ${CONFIG}
+        RUNNER: ${RUNNER}
+    parallel:
+      items: ${ROUNDS}
+      max_concurrent: 1
+    continue_on:
+      failure: true
+  - id: verdict
+    depends: rounds
+    command: a7k/scripts/verdict.sh ${DAG_RUN_ID}
+---
+name: round
+working_dir: ..
+params:
+  - INTENT: a-share
+  - N: "1"
+  - ROOT: ""
+  - CONFIG: ""
+  - RUNNER: ""
+steps:
+  - id: where
+    command: pwd
+    output: HERE # the repository: a child of a child does not start in it, so the step is given its path
+  - id: init
+    depends: where
+    command: a7k/scripts/init.sh ${INTENT} ${N} ${RUNNER}
+    output: RUN
+  - id: names_exec
+    depends: init
+    command: a7k/scripts/plan.py names exec ${CONFIG}
+    output: EXEC_NAMES
+  - id: names_epsilon
+    depends: init
+    command: a7k/scripts/plan.py names epsilon ${CONFIG}
+    output: EPSILON_NAMES
+  - id: names_eval
+    depends: init
+    command: a7k/scripts/plan.py names eval ${CONFIG}
+    output: EVAL_NAMES
+  - id: names_oppo
+    depends: init
+    command: a7k/scripts/plan.py names oppo ${CONFIG}
+    output: OPPO_NAMES
+  - id: names_improve
+    depends: init
+    command: a7k/scripts/plan.py names improve ${CONFIG}
+    output: IMPROVE_NAMES
+  - id: exec
+    depends: [names_exec]
+    action: dag.run
+    with:
+      dag: step
+      params:
+        INTENT: ${INTENT}
+        RUN: ${RUN}
+        ROOT: ${ROOT}
+        HERE: ${HERE}
+        CONFIG: ${CONFIG}
+        RUNNER: ${RUNNER}
+        STEP: exec
+        NAME: ${ITEM}
+    parallel:
+      items: ${EXEC_NAMES}
+      max_concurrent: 4
+    continue_on:
+      failure: true
+  - id: epsilon
+    depends: [names_epsilon]
+    action: dag.run
+    with:
+      dag: step
+      params:
+        INTENT: ${INTENT}
+        RUN: ${RUN}
+        ROOT: ${ROOT}
+        HERE: ${HERE}
+        CONFIG: ${CONFIG}
+        RUNNER: ${RUNNER}
+        STEP: epsilon
+        NAME: ${ITEM}
+    parallel:
+      items: ${EPSILON_NAMES}
+      max_concurrent: 4
+    continue_on:
+      failure: true
+  - id: eval
+    depends: [exec, epsilon, names_eval]
+    action: dag.run
+    with:
+      dag: step
+      params:
+        INTENT: ${INTENT}
+        RUN: ${RUN}
+        ROOT: ${ROOT}
+        HERE: ${HERE}
+        CONFIG: ${CONFIG}
+        RUNNER: ${RUNNER}
+        STEP: eval
+        NAME: ${ITEM}
+    parallel:
+      items: ${EVAL_NAMES}
+      max_concurrent: 4
+    continue_on:
+      failure: true
+  - id: oppo
+    depends: [exec, epsilon, names_oppo]
+    action: dag.run
+    with:
+      dag: step
+      params:
+        INTENT: ${INTENT}
+        RUN: ${RUN}
+        ROOT: ${ROOT}
+        HERE: ${HERE}
+        CONFIG: ${CONFIG}
+        RUNNER: ${RUNNER}
+        STEP: oppo
+        NAME: ${ITEM}
+    parallel:
+      items: ${OPPO_NAMES}
+      max_concurrent: 4
+    continue_on:
+      failure: true
+  - id: improve
+    depends: [eval, oppo, names_improve]
+    action: dag.run
+    with:
+      dag: step
+      params:
+        INTENT: ${INTENT}
+        RUN: ${RUN}
+        ROOT: ${ROOT}
+        HERE: ${HERE}
+        CONFIG: ${CONFIG}
+        RUNNER: ${RUNNER}
+        STEP: improve
+        NAME: ${ITEM}
+    parallel:
+      items: ${IMPROVE_NAMES}
+      max_concurrent: 4
+    continue_on:
+      failure: true
+  - id: apply
+    depends: improve
+    command: a7k/scripts/step.sh apply
+    env:
+      - INTENT: ${INTENT}
+      - RUN: ${RUN}
+      - ROOT: ${ROOT}
+      - CONFIG: ${CONFIG}
+      - RUNNER: ${RUNNER}
+---
+name: step
+params:
+  - INTENT: a-share
+  - RUN: ""
+  - ROOT: ""
+  - HERE: ""
+  - CONFIG: ""
+  - RUNNER: ""
+  - STEP: exec
+  - NAME: "-"
+steps:
+  - id: step
+    command: ${HERE}/a7k/scripts/step.sh ${STEP} ${NAME}

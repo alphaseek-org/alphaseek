@@ -39,6 +39,7 @@ concurrency:
 env:
   IMAGE_REGISTRY: docker.io/xflops
   RUFF_VERSION: "0.17.3"
+  DAGU_VERSION: "2.25.8"
 
 jobs:
   format:
@@ -65,6 +66,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Install Dagu (runs a7k/workflow.yaml in its test)
+        run: |
+          curl -fsSL "https://github.com/dagucloud/dagu/releases/download/v${DAGU_VERSION}/dagu_${DAGU_VERSION}_linux_amd64.tar.gz" | tar -xz dagu
+          sudo mv dagu /usr/local/bin/dagu
+          dagu version
       - name: Test the Flame plugin
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
       - name: Test report evaluation

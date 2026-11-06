@@ -15,7 +15,7 @@ The target of the run and what counts as success.
 | Input | Where | Meaning |
 |---|---|---|
 | `intent` | the environment variable `ALPHASEEK_INTENT` | The name of the intent whose latest run is improved from |
-| The run | `report/<intent>/<run>/`, the run named in `ALPHASEEK_RUN` when it is set, else the newest run of the intent | The final report and everything else the run wrote: evidence, handoffs, `notes.md`, and `eval.md`, `oppo.md` and `epsilon.md` with their evidence and handoffs when available |
+| The run | `report/<intent>/<run>/`, the run named in `ALPHASEEK_RUN` when it is set, else the newest run of the intent | The final report and everything else the run wrote: evidence, handoffs, `notes.md`, and `eval.md`, `oppo.md` and `epsilon.md` with their evidence and handoffs when available (when the steps ran on several models, each model's reports are in `<step>-<model>/` in the run) |
 | The intent's own | `intents/<intent>/` (read-only) | The only place the proposals change: its practice, references and instructions. What the run was built on beyond that (the steps, the runner, the evaluation, the shared instructions and descriptions) is read, never changed |
 
 ## Outputs

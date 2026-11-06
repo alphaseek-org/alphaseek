@@ -11,7 +11,7 @@ An intent need not have a practice. It then runs on its target alone: the agent 
 
 ## How an intent runs
 
-`a7k/exec/run.sh <name>` runs an intent, and [`a7k/local.sh <name>`](../a7k/README.md) runs it on one machine (exec with epsilon, eval with oppo, then improve and apply). The common script `a7k/scripts/run.sh` does the work:
+`a7k/exec/run.sh <name>` runs an intent, and [`dagu start a7k/workflow.yaml -- INTENT=<name>`](../a7k/README.md) runs it on one machine (exec with epsilon, eval with oppo, then improve and apply). The common script `a7k/scripts/run.sh` does the work:
 
 - The intent's body is the system prompt, followed by the deployment's tool list; the practice's body is the prompt (a start text when there is no practice). The runner writes no prompt of its own.
 - The agent works in a workspace: `a7k/` and `intents/` are the repository's and the reports go to `report/<intent>/<run>/`, whose name is in the environment variable `ALPHASEEK_RUN`. Every path in an intent, a practice or a skill is relative to it.

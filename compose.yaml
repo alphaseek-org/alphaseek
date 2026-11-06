@@ -4,7 +4,7 @@
 #   cp .env.example .env     # the Flame cluster, the LLM and the token
 #   docker compose up -d     # flmweb and the stocks server
 #   docker compose run --rm run                  # one a-share run; the reports go to ./work/data/a-share/<run>/
-#   a7k/local.sh a-share 3                       # the whole workflow, 3 rounds: each step its own container, in parallel stages
+#   dagu start a7k/workflow.yaml -- INTENT=a-share ROUNDS="1 2 3"   # the whole workflow, 3 rounds: each step its own container
 #
 # `compose/hermes/` holds the chart's a-share-cpu Hermes config; `compose/render.sh` regenerates it from the chart.
 # The images are the chart's: docker.io/xflops/a7k-mcps and a7k-hermes (IMAGE_TAG, default latest), for amd64 and arm64.
@@ -53,15 +53,16 @@ services:
       ALPHASEEK_CRAWLER_WARMUP: "1"
       ALPHASEEK_CRAWLER_RESREQ: "cpu=1,mem=1g"
 
-  run: # one run of a step (exec of the a-share intent or STEP=eval|oppo|epsilon|improve; a7k/local.sh runs them all, with STEP=apply), on the a-share-cpu config; `docker compose run --rm run`
+  run: # one run of a step (exec of the a-share intent or STEP=eval|oppo|epsilon|improve; the Dagu workflow a7k/workflow.yaml runs them all, with STEP=apply), on the a-share-cpu config; `docker compose run --rm run`
     image: docker.io/xflops/a7k-hermes:${IMAGE_TAG:-latest}
     profiles: ["run"]
     depends_on: [flmweb, stocks]
     environment:
       <<: [*flame, *noproxy]
       ALPHASEEK_LLM_API_KEY: ${ALPHASEEK_LLM_API_KEY:?set it in .env}
-      ALPHASEEK_LLM_MODEL: ${ALPHASEEK_LLM_MODEL:?set it in .env}
-      ALPHASEEK_LLM_BASE_URL: ${ALPHASEEK_LLM_BASE_URL:?set it in .env}
+      ALPHASEEK_LLM_MODEL: ${ALPHASEEK_LLM_MODEL:-} # a7k/scripts/step.sh sets it from a7k/config.json
+      ALPHASEEK_LLM_BASE_URL: ${ALPHASEEK_LLM_BASE_URL:-} # a7k/scripts/step.sh sets it from a7k/config.json
+      ALPHASEEK_LLM_API_MODE: ${ALPHASEEK_LLM_API_MODE:-chat_completions} # chat_completions, codex_responses (/v1/responses) or anthropic_messages
       ALPHASEEK_MCP_TOKEN: ${ALPHASEEK_MCP_TOKEN:?set it in .env}
       ALPHASEEK_FLAME_ID: ${ALPHASEEK_FLAME_ID:-a7k-compose}
       STEP: ${STEP:-exec}
@@ -79,12 +80,12 @@ services:
       - |
         set -e
         mkdir -p /tmp/hermes && cp /etc/alphaseek/hermes-src/tools.md /tmp/hermes/
-        sed -e "s|\$${ALPHASEEK_LLM_MODEL}|$$ALPHASEEK_LLM_MODEL|" -e "s|\$${ALPHASEEK_LLM_BASE_URL}|$$ALPHASEEK_LLM_BASE_URL|" \
+        sed -e "s|\$${ALPHASEEK_LLM_MODEL}|$$ALPHASEEK_LLM_MODEL|" -e "s|\$${ALPHASEEK_LLM_BASE_URL}|$$ALPHASEEK_LLM_BASE_URL|" -e "s|\$${ALPHASEEK_LLM_API_MODE}|$$ALPHASEEK_LLM_API_MODE|" \
           /etc/alphaseek/hermes-src/config.yaml > /tmp/hermes/config.yaml
         export ALPHASEEK_CONFIG=/tmp/hermes/config.yaml
         if [ "$$STEP" = apply ]; then exec /opt/alphaseek/a7k/scripts/apply.sh --partial /opt/data/workspace/report/"$$INTENT"/"$$ALPHASEEK_RUN"; fi
         exec /opt/alphaseek/a7k/"$$STEP"/run.sh "$$INTENT"
 
 volumes:
-  data: # the Hermes home; a7k/local.sh gives each step its own (A7K_HOME_VOLUME), as two Hermes cannot share one
+  data: # the Hermes home; the Dagu workflow gives each step its own (A7K_HOME_VOLUME), as two Hermes cannot share one
     name: ${A7K_HOME_VOLUME:-a7k_data}
