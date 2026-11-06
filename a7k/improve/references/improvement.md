@@ -22,8 +22,9 @@ Write `improve_phases.json` in the run's directory on every run. The effective p
 
 A **research phase** is an analytical responsibility (discovery, source gathering, comparison, verification, synthesis), even when buried in a broad step. A split step becomes several rows. A research phase with stable inputs and outputs and at least two evidenced occurrences **must** use a reusable artifact:
 
-- A **script** (`scripts/<name>.py` or `.sh` of the intent) by default: the agent runs it and reads a short output instead of loading a method into its context and redoing the work in turns.
-- A **skill** (`skills/<name>/SKILL.md`) only for judgment code cannot carry (weighing prose evidence, choosing between sources), with `why_not_script`.
+- A **script** (`scripts/<name>.py` or `.sh` of the intent) for deterministic work on files or data: the agent runs it and reads a short output instead of loading a method into its context and redoing the work in turns.
+- A **skill** (`skills/<name>/SKILL.md`) for judgment and a procedure to follow (weighing prose evidence, choosing between sources). It is loaded into the context each time, so keep it short.
+- Either is accepted; the row's `reason` says why this one.
 - Practice prose, a validator or a planned artifact does not count.
 
 Coordination and validation may be `inline` with a reason. Research without two occurrences may be `inline` with an evidence-based reason; document unknown recurrence, never invent it.
@@ -54,7 +55,7 @@ Coordination and validation may be `inline` with a reason. Research without two 
 ```
 
 - `kind`: `research`, `coordination` or `validation`. `action`: `create`, `extend`, `reuse` or `inline`. `inputs`, `outputs` and `reason` state the real contract and decision.
-- A phase that is not `inline` names exactly one artifact: `script` (path) or `skill` (portable name: lowercase letters, digits, hyphens; same as its directory and front matter, with `why_not_script`). The key `skill` is always present (`null` for a script or an inline phase). `inline` has neither.
+- A phase that is not `inline` names exactly one artifact: `script` (path) or `skill` (portable name: lowercase letters, digits, hyphens; same as its directory and front matter). The key `skill` is always present (`null` for a script or an inline phase). `inline` has neither.
 - `create`: the whole file is under `proposals/intents/<intent>/` and not live. `extend`: live and proposed. `reuse`: live and not proposed. A script is named in the effective practice step that runs it; a skill is declared in its `skills:`. A manifest entry or intended filename alone does not count. Reuse or extend before creating a duplicate; artifacts follow demonstrated responsibilities, not a quota.
 - `occurrences`: at least one, distinct, each `file` relative to `report/<intent>/` starting with the current or an earlier run directory and naming a real file, `line` an existing one-based line that shows the work occurred (not a source-code definition or an inventory's claim). Two independent events in one run, or one in each of two runs, qualify. Check that the lines support the responsibility, not just that they exist.
 - `capability` is what the phase needs from the deployment:
@@ -95,7 +96,7 @@ Write what is missing from the run's evidence and its supported gaps, not just a
 - [ ] **One per problem**: the problem and its run file, the cause, the file to change, the change, the check that shows it worked
 - [ ] **Whole files.** A change or addition is the whole file at its own path under `proposals/intents/<intent>/` in the run's directory; the apply step copies it. Read the intent's file first and keep what you do not mean to change. A hand-typed patch fails (hunks need real line numbers); if you add one, make it with `diff -u` or `git diff` and check it with `git apply --check`
 - [ ] **Script.** Write `scripts/<name>.py` and `scripts/test_<name>.py`, run both in the sandbox on the run's inputs, and give the command and what it printed in the note. Keep the printed result short (a count, a table, a list of failures, not the data). One that cannot be tested is marked untested
-- [ ] **Skill.** Only with `why_not_script`. A skill states what to do, not which tool does it (tool advice belongs in the tool's description). It is standalone: front matter (`name`, `description`, `license`, `metadata`), then Purpose, Inputs (with a `report directory`), Preconditions, Outputs, Expectations, Procedure, Failure handling and Limits. It never mentions the intent, and a script it needs is in its own `scripts/` with a test
+- [ ] **Skill.** A skill states what to do, not which tool does it (tool advice belongs in the tool's description). It is standalone: front matter (`name`, `description`, `license`, `metadata`), then Purpose, Inputs (with a `report directory`), Preconditions, Outputs, Expectations, Procedure, Failure handling and Limits. It never mentions the intent, and a script it needs is in its own `scripts/` with a test
 - [ ] **Practice** (`practice.md`):
   - Front matter `skills: [name, ...]` and, when steps write reports besides the final one, `reports: [file.md, ...]`.
   - Body in order: `# Practice: <name>`; `## Preconditions` (tools and access, how to check each, references to open first); `## Procedure` (numbered substantive steps in dependency order, each with a budget, Input, Do, Output, Done when and, for a standard response, If it fails; each output has a path in the run's directory and one writer); `## Failure handling` (situation and action).

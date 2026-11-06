@@ -20,7 +20,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 ## Preconditions
 
 - Read the run directory, the intent and `a7k/improve/references/improvement.md`.
-- Write only under `report/<intent>/<run>/`. The Flame sandbox ([`tools/flame.md`](../../tools/flame.md)) runs proposed scripts on the run's inputs.
+- Write only under `report/<intent>/<run>/`. Try to run each proposed script remotely through Flame ([`tools/flame.md`](../../tools/flame.md)): `run_code` with the script, and `run_codes` to test several at once. The executor cannot see the run's files, so give it the inputs inline (or let the script fetch its own data). A script that reads the run's files runs locally instead, and the note says which way each ran.
 - Delegate independent read-only reviews when sub-agents are available. Each worker gets the target, cutoff, scope, input paths and a 2,000-character limit; the coordinator alone writes proposals.
 
 ## Outputs
@@ -65,7 +65,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 - **Do:**
   - Write each proposal as a whole file under `report/$ALPHASEEK_INTENT/<run>/proposals/intents/$ALPHASEEK_INTENT/` at its own path.
   - Write a changed or new practice with its steps, artifacts, work units and serial fallback as "Design" says.
-  - Run each script and its test in the sandbox on the run's inputs; keep what it printed.
+  - Run each script and its test on the run's inputs, remotely through Flame first (inputs inline; independent scripts together with `run_codes`) and locally when it needs the run's files or Flame is unavailable; keep what it printed and where it ran. Record the outcome in the phase's `capability` (availability, evidence, fallback).
   - Write `improve_phases.json` with a row for every Step heading of the effective practice.
   - Declare every used skill in the practice's `skills:` and make a step use it.
 - **Output:** the proposals, `improve_phases.json` and the test results.

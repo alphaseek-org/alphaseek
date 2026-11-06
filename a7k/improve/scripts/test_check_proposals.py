@@ -84,7 +84,7 @@ class Proposals(unittest.TestCase):
         self.assertTrue(any(fragment in issue for issue in issues), issues)
 
     def use_skill(self, action="create", name="source-check"):
-        self.phase.update(action=action, skill=name, why_not_script="The method is a judgment no script can make.")
+        self.phase.update(action=action, skill=name)
         self.practice([name], proposed=True)
         self.manifest()
 
@@ -325,16 +325,10 @@ class Proposals(unittest.TestCase):
                 self.use_script("create", bad)
                 self.assert_issue("script must be a path like")
 
-    def test_a_skill_needs_the_reason_no_script_can_do_the_phase(self):
+    def test_a_skill_is_accepted_for_a_recurring_phase_like_a_script(self):
         self.use_skill()
         self.skill(proposed=True)
         self.assertEqual(self.check(), [])
-        del self.phase["why_not_script"]
-        self.manifest()
-        self.assert_issue("why_not_script")
-        self.phase.update(why_not_script=" ")
-        self.manifest()
-        self.assert_issue("why_not_script")
 
     def test_a_phase_names_a_script_or_a_skill_not_both_and_inline_names_neither(self):
         self.use_script("create")

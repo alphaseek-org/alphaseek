@@ -305,10 +305,7 @@ def validate(run: Path, intent_dir: Path) -> list[str]:
             if skill is not None or script is not None:
                 issues.append(f"{label}: inline phases must have null skill and no script")
             if kind == "research" and len(valid_occurrences) >= 2:
-                issues.append(
-                    f"{label}: repeated research must create, extend or reuse a script "
-                    "(or a skill, with why_not_script)"
-                )
+                issues.append(f"{label}: repeated research must create, extend or reuse a script or a skill")
         elif script is not None and skill is not None:
             issues.append(f"{label}: name a script or a skill, not both")
         elif isinstance(script, str):
@@ -316,9 +313,6 @@ def validate(run: Path, intent_dir: Path) -> list[str]:
             check_script(script, action, label)
         elif isinstance(skill, str) and NAME.fullmatch(skill):
             used_skills.add(skill)
-            why = phase.get("why_not_script")
-            if not isinstance(why, str) or not why.strip():
-                issues.append(f"{label}: a skill needs why_not_script: why code cannot carry this phase")
             if skill not in declarations:
                 issues.append(f"{label}: skill {skill} is not declared in effective practice")
             check_skill(skill)
