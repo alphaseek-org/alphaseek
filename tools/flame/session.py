@@ -17,9 +17,10 @@ MAX_CODES = 64
 RUN_CODES_SCHEMA = {
     "name": "run_codes",
     "description": (
-        "Run 1-64 independent Python or shell snippets, or skill scripts, concurrently, each on its own "
-        "remote executor, and wait for all of them. Give either `codes` (snippets) or `scripts` (a skill's "
-        "script with its `args`, one entry per run, such as `<skill>/scripts/fetch.py`). Runs are "
+        "Run 1-64 independent Python or shell snippets concurrently, each on its own "
+        "remote executor, and wait for all of them. Supply source snippets in `codes`, or "
+        "absolute host paths to self-contained Python `scripts` with their arguments. "
+        "Script sources are copied into the remote /tmp before execution. Runs are "
         "stateless: they share no files, `/tmp`, or ordering with each other or with the `run` sandbox, so "
         "each must be self-contained (install and import within the same snippet). Use it for fan-out work "
         "such as one run per company, series or data partition, where each run is independent. Do not "
@@ -36,7 +37,7 @@ RUN_CODES_SCHEMA = {
                 "minItems": 1,
                 "maxItems": MAX_CODES,
                 "items": {"type": "string"},
-                "description": "Snippets to run, one per task. Give this or `scripts`, not both.",
+                "description": "Source snippets to run, one per task.",
             },
             "scripts": {
                 "type": "array",
@@ -45,17 +46,24 @@ RUN_CODES_SCHEMA = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "script": {"type": "string", "description": "A skill script: <skill>/scripts/<name>.py."},
-                        "args": {"type": "array", "items": {"type": "string"}, "description": "Its arguments."},
+                        "script": {
+                            "type": "string",
+                            "description": (
+                                "Absolute host path to a UTF-8 Python script; a regular file of at most "
+                                f"{common.MAX_SCRIPT_BYTES} bytes."
+                            ),
+                        },
+                        "args": {"type": "array", "items": {"type": "string"}},
                     },
                     "required": ["script"],
                     "additionalProperties": False,
                 },
-                "description": "Skill scripts to run (Python), one per task. Give this or `codes`, not both.",
+                "description": "Self-contained Python scripts to copy and run, one per task.",
             },
             "language": common.language_property("Runtime for every snippet."),
             "timeout": common.timeout_property(),
         },
+        "oneOf": [{"required": ["codes"]}, {"required": ["scripts"]}],
         "additionalProperties": False,
     },
 }
@@ -122,23 +130,21 @@ def run_codes(args: Mapping[str, Any], *, open_session: Any = None, state_of: An
     codes, scripts = args.get("codes"), args.get("scripts")
     if (codes is None) == (scripts is None):
         raise common.ToolError("give either codes or scripts")
+    language = common.language(args)
     if scripts is not None:
         if not isinstance(scripts, list) or not 1 <= len(scripts) <= MAX_CODES:
             raise common.ToolError(f"scripts must be a list of 1-{MAX_CODES} entries")
-        if args.get("language", "python") != "python":
+        if language != "python":
             raise common.ToolError("scripts run as python")
-        codes = [
-            common.script_source(
-                entry.get("script") if isinstance(entry, Mapping) else None, (entry or {}).get("args") or []
-            )
-            for entry in scripts
-        ]
-        language = "python"
+        codes = []
+        for entry in scripts:
+            if not isinstance(entry, Mapping):
+                raise common.ToolError("each script entry must be an object with script and optional args")
+            codes.append(common.script_source(entry.get("script"), entry.get("args", [])))
     else:
         if not isinstance(codes, list) or not 1 <= len(codes) <= MAX_CODES:
             raise common.ToolError(f"codes must be a list of 1-{MAX_CODES} snippets")
         codes = [common.text(code, f"codes[{i}]") for i, code in enumerate(codes)]
-        language = common.language(args)
     timeout = args.get("timeout")
 
     def submit_all() -> list:

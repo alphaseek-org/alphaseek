@@ -17,8 +17,8 @@ plugins:
     - alphaseek-flame
 # Hermes reads the toolsets of a run from platform_toolsets (a top-level `toolsets` key is ignored).
 # No browser or code_execution: the agent searches with deep search (mcp__sr1__search), reads pages
-# with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on. Without sr1 among
-# the servers there is no deep search, so Hermes's own web tools (web_search, web_extract) come back.
+# with crawl, and runs code in the Flame sandbox. MCP tools are not toolsets and stay on. Without sr1 and
+# flmweb among the servers there is no search, so Hermes's own web tools (web_search, web_extract) come back.
 platform_toolsets:
   cli:
     - terminal
@@ -26,7 +26,6 @@ platform_toolsets:
     - skills
     - todo
     - flame
-    - web
     - delegation
 # Sub-agents (delegate_task): how many run at once is the limit. A one-shot run, which is how the runner calls
 # Hermes, is also charged for every sub-agent it ever starts (default 2 in all), so that total is lifted (0).
@@ -37,8 +36,8 @@ agent:
   max_turns: 90
   reasoning_effort: medium
 mcp_servers:
-  crawler:
-    url: "http://crawler:8080/mcp"
+  flmweb:
+    url: "http://flmweb:8080/mcp"
     headers:
       Authorization: "Bearer ${ALPHASEEK_MCP_TOKEN}"
     connect_timeout: 60

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code Review"
+  short_description: "Review designs and code, then fix safe findings"
+  default_prompt: "Use $code-review to review this design or implementation and remediate authorized findings."

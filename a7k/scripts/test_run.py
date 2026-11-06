@@ -3,6 +3,7 @@
 python3 -m unittest discover -s a7k/scripts -p 'test_*.py' -v
 """
 
+import json
 import os
 import re
 import shutil
@@ -101,10 +102,11 @@ class RunIntentTests(Harness):
 
     def test_what_the_agent_reads_gives_no_absolute_path_to_the_reports_or_the_repository(self):
         absolute = re.compile(r"/opt/|reports/a7k|/home/|/Users/")
-        files = [*(REPO / "intents").rglob("*.md"), *(REPO / "skills").rglob("*.md"), (REPO / "tools" / "flame.md")]
+        files = [*(REPO / "intents").rglob("*.md"), (REPO / "tools" / "flame.md")]
         files += [
             *(REPO / "a7k").glob("*/intent.md"),
             *(REPO / "a7k").glob("*/practice.md"),
+            *(REPO / "a7k").glob("*/references/*.md"),
             *(REPO / "tools").glob("*.md"),
         ]
         self.assertTrue(files)
@@ -117,10 +119,10 @@ class RunIntentTests(Harness):
         names = re.compile(r"run\.sh|resume\.md|tools\.md|a7k/exec")
         files = [
             *(REPO / "intents").rglob("*.md"),
-            *(REPO / "skills").rglob("*.md"),
+            *(REPO / "a7k").glob("*/references/*.md"),
             *(REPO / "a7k").glob("*/intent.md"),
         ]
-        files += [*(REPO / "a7k").glob("*/practice.md"), *(REPO / "skills").rglob("*.py")]
+        files += [*(REPO / "a7k").glob("*/practice.md"), *(REPO / "a7k").glob("*/scripts/*.py")]
         self.assertTrue(files)
         for path in files:
             if "__pycache__" in path.parts or path.name.startswith("test_") or path.name == "README.md":
@@ -140,6 +142,8 @@ class RunIntentTests(Harness):
         for path in (
             REPO / "intents" / "a-share" / "intent.md",
             REPO / "a7k" / "eval" / "intent.md",
+            REPO / "a7k" / "oppo" / "intent.md",
+            REPO / "a7k" / "epsilon" / "intent.md",
             REPO / "a7k" / "improve" / "intent.md",
         ):
             self.assertNotIn(
@@ -150,14 +154,14 @@ class RunIntentTests(Harness):
         text = (self.tmp / "home" / "config.yaml").read_text()
         return [line.strip()[2:] for line in text.splitlines() if line.startswith("    - ")]
 
-    def test_the_intents_own_skills_and_the_systems_are_added_to_the_config(self):
+    def test_only_the_intents_own_skills_are_added_to_the_config(self):
         self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n")
         (self.root / "intents" / "demo" / "skills" / "a7k").mkdir(parents=True)
         (self.root / "skills").mkdir()
         (self.tmp / "config.yaml").write_text("model: {}\nskills:\n  write_approval: true\nplugins: {}\n")
         done, _ = self.run_intent("demo")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.skill_dirs(), [str(self.root / "intents" / "demo" / "skills"), str(self.root / "skills")])
+        self.assertEqual(self.skill_dirs(), [str(self.root / "intents" / "demo" / "skills")])
         self.assertIn("write_approval: true", (self.tmp / "home" / "config.yaml").read_text())
 
     def test_a_config_without_a_skills_block_gets_one(self):
@@ -175,15 +179,37 @@ class RunIntentTests(Harness):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.skill_dirs(), ["/mine"])
 
-    def test_the_real_a_share_run_gets_the_systems_skills_and_none_of_its_own(self):
+    def test_the_real_a_share_run_has_no_external_skills_without_an_own_skills_directory(self):
         done, _ = self.run_intent("a-share", root=REPO, extra_env={"ALPHASEEK_MAX_RESUMES": "0"})
-        self.assertEqual(self.skill_dirs(), [str(REPO / "skills")], done.stderr)
+        self.assertEqual(self.skill_dirs(), [], done.stderr)
+
+    def test_the_evaluation_command_and_step_references_are_readable_from_the_workspace(self):
+        fake = self.tmp / "bin" / "hermes"
+        fake.write_text(
+            FAKE_HERMES.replace(
+                "echo report\n",
+                "python3 a7k/eval/scripts/eval_run.py --help || exit $?\n"
+                "cat a7k/eval/references/evaluation.md || exit $?\n"
+                "cat a7k/improve/references/improvement.md || exit $?\n",
+            )
+        )
+        done, _ = self.run_intent(
+            "eval", root=REPO, extra_env={"ALPHASEEK_INTENT": "a-share", "ALPHASEEK_MAX_RESUMES": "0"}
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (report,) = (self.tmp / "home" / "log").glob("eval-*.md")
+        output = report.read_text()
+        self.assertIn("usage: eval_run", output)
+        self.assertIn("# Evaluating a run", output)
+        self.assertIn("# Improving from a run", output)
 
     def test_each_step_runs_its_intent_through_the_common_script_from_anywhere(self):
         for step, args, intent, skill in (
             ("exec", ["a-share"], "a-share", None),  # a-share has no practice: no skills are preloaded
-            ("eval", ["a-share"], "eval", "evaluation"),
-            ("improve", ["memo"], "improve", "improvement"),
+            ("eval", ["a-share"], "eval", None),
+            ("oppo", ["memo"], "oppo", None),
+            ("epsilon", ["memo"], "epsilon", None),
+            ("improve", ["memo"], "improve", "code-review"),  # the step reviews its proposals with it
         ):
             script = REPO / "a7k" / step / "run.sh"
             self.assertTrue(os.access(script, os.X_OK), f"{script} is not executable")
@@ -201,9 +227,14 @@ class RunIntentTests(Harness):
             done = subprocess.run([str(script), *args], cwd=self.tmp, env=env, capture_output=True, text=True)
             hermes_args = (self.tmp / "args.txt").read_text().splitlines()
             self.assertIn(f"# Intent: {intent}", self.system_prompt(), done.stderr)
-            # the steps eval and improve work on the intent they are given, whichever it is
+            # the assessment steps work on the intent they are given, whichever it is
             subject = (self.tmp / "args.txt.intent").read_text()
             self.assertEqual(subject, args[0] if step != "exec" else "", done.stderr)
+            if step == "improve":
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("[improve.md]", done.stderr)
+            else:
+                self.assertEqual(done.returncode, 0, done.stderr)
             if skill is None:
                 self.assertNotIn("--skills", hermes_args)
             else:
@@ -214,8 +245,29 @@ class RunIntentTests(Harness):
         self.assertNotEqual(usage.returncode, 0)
         self.assertIn("usage: a7k/exec/run.sh INTENT", usage.stderr)
 
-    def workflow(self, extra_env=None, rounds=None, proposals=None, once=False):
-        """Run a7k/workflow.sh on the real a-share intent with a fake hermes that logs the first non-empty line of its system prompt."""
+    def local_runner(self, runtime):
+        """local.sh with the container of each step replaced by the step's script run in place, one after another."""
+        runner = self.tmp / "runner.sh"
+        runner.write_text(
+            '#!/bin/sh\ncase "$1" in\n'
+            f'  apply) exec "{runtime}/scripts/apply.sh" --partial "$HERMES_HOME/workspace/report/$2/$ALPHASEEK_RUN" ;;\n'
+            f'  *) exec "{runtime}/$1/run.sh" "$2" ;;\nesac\n'
+        )
+        runner.chmod(0o755)
+        return {
+            "A7K_LOCAL_RUNNER": str(runner),
+            "A7K_SEQUENTIAL": "1",
+            "A7K_REPORTS": str(self.tmp / "home" / "workspace" / "report"),
+        }
+
+    def workflow(self, extra_env=None, rounds=None, proposals=None, once=False, checked=False):
+        """Exercise orchestration in a copied runtime; checked=True retains the real improvement gate."""
+        runtime = self.tmp / "runtime" / "a7k"
+        shutil.copytree(REPO / "a7k", runtime, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(REPO / "intents", runtime.parent / "intents", ignore=shutil.ignore_patterns("__pycache__"))
+        if not checked:
+            practice = runtime / "improve" / "practice.md"
+            practice.write_text(re.sub(r"^completion_check:.*\n", "", practice.read_text(), flags=re.MULTILINE))
         log = self.tmp / "steps.log"
         fake = self.tmp / "bin" / "hermes"
         fake.write_text(
@@ -225,8 +277,17 @@ class RunIntentTests(Harness):
             'if [ -d "$FAKE_PROPOSALS" ] && [ "$(tail -n 2 "$FAKE_STEPS" | head -n 1)" = "# Intent: improve" ]; then\n'
             '  run="$(ls -dt "$HERMES_HOME/workspace/report/$ALPHASEEK_INTENT"/*/ | head -n 1)"\n'
             '  mkdir -p "$run/proposals" && cp -R "$FAKE_PROPOSALS"/. "$run/proposals/"\n'
+            '  if [ -n "$FAKE_IMPROVE_BODY" ]; then\n'
+            '    cat "$FAKE_IMPROVE_BODY" > "$run/improve.md"\n'
+            '    echo "status: complete" > "$run/improve_handoff.md"\n'
+            "  fi\n"
             '  [ -z "$FAKE_PROPOSALS_ONCE" ] || rm -rf "$FAKE_PROPOSALS"\n'
-            'fi\nexit "${FAKE_HERMES_EXIT:-0}"\n'
+            "fi\n"
+            "for step in $FAKE_FAIL_STEPS; do\n"
+            '  if [ "$(tail -n 2 "$FAKE_STEPS" | head -n 1)" = "# Intent: $step" ]; then\n'
+            '    case "$step" in eval) exit 5 ;; oppo) exit 7 ;; epsilon) exit 9 ;; improve) exit 11 ;; esac\n'
+            "  fi\n"
+            'done\nexit "${FAKE_HERMES_EXIT:-0}"\n'
         )
         env = {
             **os.environ,
@@ -251,10 +312,17 @@ class RunIntentTests(Harness):
             target.write_text(text)
         if proposals:
             env["FAKE_PROPOSALS"] = str(left)
+        if checked:
+            improve_intent = (runtime / "improve" / "intent.md").read_text()
+            headings = re.search(r"^sections: \[(.*)\]", improve_intent, re.MULTILINE).group(1).split(",")
+            body = self.tmp / "improve-body.md"
+            body.write_text("\n".join(h.strip() for h in headings) + "\n")
+            env["FAKE_IMPROVE_BODY"] = str(body)
         if once:
             env["FAKE_PROPOSALS_ONCE"] = "1"
+        env.update(self.local_runner(runtime))
         done = subprocess.run(
-            [str(REPO / "a7k" / "workflow.sh"), "a-share", *([str(rounds)] if rounds else [])],
+            [str(runtime / "local.sh"), "a-share", *([str(rounds)] if rounds else [])],
             cwd=self.tmp,
             env=env,
             capture_output=True,
@@ -265,16 +333,32 @@ class RunIntentTests(Harness):
     def workflow_lines(self, done):
         return [line for line in done.stderr.splitlines() if line.startswith("workflow ")]
 
-    def test_the_workflow_runs_exec_then_eval_then_improve_then_apply_on_the_intent(self):
+    def test_the_workflow_runs_exec_epsilon_eval_oppo_improve_then_apply_on_the_intent(self):
         done, seen = self.workflow()
         self.assertEqual(done.returncode, 0, done.stderr)
         # the first line of each system prompt, and the intent the step was given (none for exec, which runs it)
-        self.assertEqual(seen, ["# Intent: a-share", "", "# Intent: eval", "a-share", "# Intent: improve", "a-share"])
+        self.assertEqual(
+            seen,
+            [
+                "# Intent: a-share",
+                "",
+                "# Intent: epsilon",
+                "a-share",
+                "# Intent: eval",
+                "a-share",
+                "# Intent: oppo",
+                "a-share",
+                "# Intent: improve",
+                "a-share",
+            ],
+        )
         self.assertEqual(
             self.workflow_lines(done),
             [
                 "workflow a-share: exec",
+                "workflow a-share: epsilon",
                 "workflow a-share: eval",
+                "workflow a-share: oppo",
                 "workflow a-share: improve",
                 "workflow a-share: apply skipped (the improve step left no proposals)",
             ],
@@ -290,7 +374,7 @@ class RunIntentTests(Harness):
     def test_a_workflow_of_several_rounds_applies_after_each_improve(self):
         done, seen = self.workflow(rounds=2, proposals={"intents/a-share/practice.md": "# Practice\n"})
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(len(seen), 12)  # exec, eval and improve twice
+        self.assertEqual(len(seen), 20)  # all five steps twice
         lines = self.workflow_lines(done)
         self.assertEqual(lines.count("workflow a-share: exec"), 2)
         self.assertIn("workflow a-share: round 2 of 2", lines)
@@ -304,17 +388,44 @@ class RunIntentTests(Harness):
         self.assertEqual(sum(line == "workflow a-share: apply" for line in lines), 1, lines)
         self.assertIn("workflow a-share: apply skipped (the improve step left no proposals)", lines)
 
-    def test_the_steps_and_the_apply_step_read_and_write_the_same_tree(self):
-        text = (REPO / "a7k" / "workflow.sh").read_text()
-        self.assertIn('ALPHASEEK_REPO="${ALPHASEEK_REPO:-$ALPHASEEK_ROOT}"', text)
-        self.assertIn('export ALPHASEEK_ROOT="${ALPHASEEK_ROOT:-', text)
+    def test_each_step_has_a_home_and_a_sandbox_of_its_own_and_all_share_the_reports_and_the_intents(self):
+        text = (REPO / "a7k" / "local.sh").read_text()
+        self.assertIn('A7K_HOME_VOLUME="a7k_home_$step"', text)
+        self.assertIn('ALPHASEEK_FLAME_ID="a7k-local-$step"', text)
+        self.assertIn('-v "$intents:/opt/alphaseek/intents"', text)
+        compose = (REPO / "compose.yaml").read_text()
+        self.assertIn("name: ${A7K_HOME_VOLUME:-a7k_data}", compose)
+        self.assertIn("${A7K_REPORTS:-./work/data}:/opt/data/workspace/report", compose)  # the reports every step shares
+        self.assertIn("STEP\" = apply", compose)
+
+    def test_the_stages_run_exec_with_epsilon_then_eval_with_oppo_then_improve(self):
+        runtime = self.tmp / "runtime"
+        runtime.mkdir()
+        shutil.copy(REPO / "a7k" / "local.sh", runtime / "local.sh")
+        events = self.tmp / "events.log"
+        runner = self.tmp / "runner.sh"
+        # each step notes its start, takes a moment and notes its end: side by side, the starts come before the ends
+        runner.write_text(
+            f'#!/bin/sh\necho "start $1" >> "{events}"\nsleep 1\necho "end $1" >> "{events}"\n'
+            f'mkdir -p "{self.tmp}/reports/$2/$ALPHASEEK_RUN/proposals"\n'
+        )
+        runner.chmod(0o755)
+        env = {**os.environ, "A7K_LOCAL_RUNNER": str(runner), "A7K_REPORTS": str(self.tmp / "reports")}
+        done = subprocess.run([str(runtime / "local.sh"), "a-share"], cwd=self.tmp, env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        seen = events.read_text().splitlines()
+        self.assertEqual({seen[0], seen[1]}, {"start exec", "start epsilon"}, seen)
+        self.assertEqual({seen[2], seen[3]}, {"end exec", "end epsilon"}, seen)
+        self.assertEqual({seen[4], seen[5]}, {"start eval", "start oppo"}, seen)
+        self.assertEqual({seen[6], seen[7]}, {"end eval", "end oppo"}, seen)
+        self.assertEqual(seen[8:], ["start improve", "end improve", "start apply", "end apply"], seen)
 
     def test_a_bad_patch_does_not_cost_the_good_files_of_the_proposal(self):
         bad = "--- a/intents/a-share/practice.md\n+++ b/intents/a-share/practice.md\n@@ -1 +1 @@\n-nothing\n+x\n"
         done, seen = self.workflow(proposals={"bad.patch": bad, "intents/a-share/plan.md": "# Plan\n"})
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((self.repo / "intents/a-share/plan.md").read_text(), "# Plan\n")
-        self.assertEqual(len(seen), 6)
+        self.assertEqual(len(seen), 10)
 
     def test_a_failed_apply_sets_the_exit_status_and_the_workflow_goes_on(self):
         done, seen = self.workflow(
@@ -322,31 +433,104 @@ class RunIntentTests(Harness):
         )
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("workflow a-share: apply failed with status", done.stderr)
-        self.assertEqual(len(seen), 6)
+        self.assertEqual(len(seen), 10)
 
     def test_a_failed_step_does_not_stop_the_next_and_its_status_is_the_exit_status(self):
         done, seen = self.workflow({"FAKE_HERMES_EXIT": "3"})
         self.assertEqual(done.returncode, 3, done.stderr)
-        self.assertEqual(len(seen), 6)  # eval and improve still ran
+        self.assertEqual(len(seen), 10)  # all assessment and improvement steps still ran
         self.assertIn("workflow a-share: exec failed with status 3", done.stderr)
+
+    def test_a_failed_oppo_still_explores_improves_and_applies(self):
+        done, seen = self.workflow({"FAKE_FAIL_STEPS": "oppo"}, proposals={"intents/a-share/plan.md": "# Plan\n"})
+        self.assertEqual(done.returncode, 7, done.stderr)
+        self.assertEqual(len(seen), 10)
+        self.assertIn("workflow a-share: oppo failed with status 7", done.stderr)
+        self.assertIn("workflow a-share: epsilon", done.stderr)
+        self.assertIn("workflow a-share: improve", done.stderr)
+        self.assertEqual((self.repo / "intents/a-share/plan.md").read_text(), "# Plan\n")
+
+    def test_a_failed_epsilon_still_improves_and_applies(self):
+        done, seen = self.workflow({"FAKE_FAIL_STEPS": "epsilon"}, proposals={"intents/a-share/plan.md": "# Plan\n"})
+        self.assertEqual(done.returncode, 9, done.stderr)
+        self.assertEqual(len(seen), 10)
+        self.assertIn("workflow a-share: epsilon failed with status 9", done.stderr)
+        self.assertIn("workflow a-share: improve", done.stderr)
+        self.assertEqual((self.repo / "intents/a-share/plan.md").read_text(), "# Plan\n")
+
+    def test_the_first_failure_remains_the_status_when_a_later_step_also_fails(self):
+        done, seen = self.workflow({"FAKE_FAIL_STEPS": "oppo epsilon"})
+        self.assertEqual(done.returncode, 9, done.stderr)  # epsilon runs before oppo
+        self.assertEqual(len(seen), 10)
+        self.assertIn("workflow a-share: oppo failed with status 7", done.stderr)
+        self.assertIn("workflow a-share: epsilon failed with status 9", done.stderr)
+        self.assertIn("workflow a-share: improve", done.stderr)
+
+    def test_a_failed_improve_leaves_its_proposals_unapplied(self):
+        done, seen = self.workflow({"FAKE_FAIL_STEPS": "improve"}, proposals={"intents/a-share/plan.md": "# Plan\n"})
+        self.assertEqual(done.returncode, 11, done.stderr)
+        self.assertEqual(len(seen), 10)
+        self.assertIn("workflow a-share: improve failed with status 11", done.stderr)
+        self.assertTrue(any("apply skipped" in line for line in self.workflow_lines(done)), done.stderr)
+        self.assertFalse((self.repo / "intents/a-share/plan.md").exists())
+        self.assertTrue(list((self.tmp / "home/workspace/report/a-share").glob("*/proposals/intents/a-share/plan.md")))
+
+    def test_every_step_of_a_round_works_on_the_run_the_round_named_and_a_round_names_a_new_one(self):
+        done, _ = self.workflow(rounds=2, proposals={"intents/a-share/practice.md": "# Practice\n"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        runs = sorted(p.name for p in (self.tmp / "home/workspace/report/a-share").iterdir())
+        self.assertEqual(len(runs), 2, runs)  # nothing made a directory of its own
+        self.assertTrue(all(run.endswith(("-1", "-2")) for run in runs), runs)
+        self.assertTrue(all((self.tmp / "home/workspace/report/a-share" / run / "proposals").is_dir() for run in runs))
+
+    def test_a_failed_eval_leaves_the_proposals_unapplied(self):
+        done, _ = self.workflow({"FAKE_FAIL_STEPS": "eval"}, proposals={"intents/a-share/plan.md": "# Plan\n"})
+        self.assertEqual(done.returncode, 5, done.stderr)
+        self.assertIn("apply skipped (the evaluation did not complete)", done.stderr)
+        self.assertFalse((self.repo / "intents/a-share/plan.md").exists())
+
+    def test_a_completion_check_that_is_not_a_file_is_refused_before_the_run(self):
+        folder = self.root / "intents/demo"
+        self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n")
+        (folder / "practice.md").write_text("---\ncompletion_check: scripts/missing.py\n---\n# Practice\n")
+        done, _ = self.run_intent("demo")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("completion_check", done.stderr)
+
+    def test_an_earlier_failure_is_preserved_when_improve_also_fails(self):
+        done, _ = self.workflow({"FAKE_FAIL_STEPS": "oppo improve"}, proposals={"intents/a-share/plan.md": "# Plan\n"})
+        self.assertEqual(done.returncode, 7, done.stderr)
+        self.assertIn("workflow a-share: improve failed with status 11", done.stderr)
+        self.assertFalse((self.repo / "intents/a-share/plan.md").exists())
+
+    def test_the_real_improvement_checker_blocks_unvalidated_proposals_before_apply(self):
+        done, seen = self.workflow(proposals={"intents/a-share/practice.md": "# Practice\n"}, checked=True)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual(len(seen), 10)
+        self.assertIn("[completion check failed]", done.stderr)
+        self.assertIn("workflow a-share: apply skipped (improvement did not complete)", done.stderr)
+        self.assertFalse((self.repo / "intents/a-share/practice.md").exists())
+        (validation,) = (self.tmp / "home/workspace/report/a-share").glob("*/improve_validation.json")
+        self.assertTrue(json.loads(validation.read_text())["issues"])
+        self.assertTrue((validation.parent / "proposals/intents/a-share/practice.md").is_file())
 
     def test_the_rounds_must_be_a_number(self):
         for rounds in ("0", "two", "-1"):
             done = subprocess.run(
-                [str(REPO / "a7k" / "workflow.sh"), "a-share", rounds], cwd=self.tmp, capture_output=True, text=True
+                [str(REPO / "a7k" / "local.sh"), "a-share", rounds], cwd=self.tmp, capture_output=True, text=True
             )
             self.assertEqual(done.returncode, 2, rounds)
             self.assertIn("ROUNDS is a number", done.stderr)
 
     def test_the_workflow_needs_an_intent(self):
-        done = subprocess.run([str(REPO / "a7k" / "workflow.sh")], cwd=self.tmp, capture_output=True, text=True)
+        done = subprocess.run([str(REPO / "a7k" / "local.sh")], cwd=self.tmp, capture_output=True, text=True)
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn("usage: a7k/workflow.sh INTENT", done.stderr)
+        self.assertIn("usage: a7k/local.sh INTENT", done.stderr)
 
     def test_the_steps_do_not_refer_to_each_other(self):
-        for step in ("exec", "eval", "improve"):
+        for step in ("exec", "eval", "oppo", "epsilon", "improve"):
             text = (REPO / "a7k" / step / "run.sh").read_text()
-            for other in {"exec", "eval", "improve"} - {step}:
+            for other in {"exec", "eval", "oppo", "epsilon", "improve"} - {step}:
                 self.assertNotIn(f"/{other}/", text, f"a7k/{step}/run.sh refers to the {other} step")
             self.assertIn("scripts/run.sh", text)
 
@@ -404,6 +588,14 @@ class RunIntentTests(Harness):
         self.run_intent("demo")
         self.assertEqual((self.tmp / "home" / "config.yaml").read_text().count("client_env_passthrough"), 1)
 
+    def test_quoted_skill_names_are_loaded_without_quotes(self):
+        for names in ("'source-check'", '"source-check"', '"\\u0073ource-check"'):
+            with self.subTest(names=names):
+                self.intent("demo", f"---\nskills: [{names}, 'second-method']\n---\n")
+                done, args = self.run_intent("demo")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(args[args.index("--skills") + 1], "source-check,second-method")
+
     def test_bad_skill_names_are_refused(self):
         for names in ("A7K", "a7k;rm -rf", "a7k,,b", ",a7k", "a7k,", "a b"):
             self.intent("demo", f"---\nskills: [{names}]\n---\n")
@@ -425,14 +617,16 @@ class RunIntentTests(Harness):
         )
         self.assertTrue((run / "hermes.md").is_file())
 
-    def test_the_workspace_holds_the_repositorys_intents_and_skills_and_the_reports(self):
+    def test_the_workspace_holds_intents_steps_and_reports_without_global_skills(self):
         self.intent("demo", "---\nskills: [a7k]\n---\n")
-        (self.root / "skills").mkdir()
+        (self.root / "a7k").mkdir()
         done, _ = self.run_intent("demo")
         self.assertEqual(done.returncode, 0, done.stderr)
         ws = self.tmp / "home" / "workspace"
         self.assertEqual((ws / "intents").resolve(), (self.root / "intents").resolve())
-        self.assertEqual((ws / "skills").resolve(), (self.root / "skills").resolve())
+        self.assertEqual((ws / "a7k").resolve(), (self.root / "a7k").resolve())
+        self.assertFalse((ws / "skills").is_symlink())
+        self.assertFalse((ws / "skills").exists())
         self.assertTrue((ws / "report" / "demo").is_dir())
 
     def test_a_step_given_an_intent_works_in_that_intents_runs_and_makes_no_run_of_its_own(self):
@@ -509,22 +703,17 @@ class RepositoryTests(unittest.TestCase):
         for path in practices:
             skills = self.declared(path)  # a practice may run on none
             for skill in skills:
-                where = [path.parent / "skills" / skill / "SKILL.md", REPO / "skills" / skill / "SKILL.md"]
-                self.assertTrue(any(w.is_file() for w in where), f"{path}: no skill {skill} beside it or in skills/")
+                where = path.parent / "skills" / skill / "SKILL.md"
+                self.assertTrue(where.is_file(), f"{path}: no skill {skill} beside it")
 
-    def test_the_system_skills_are_the_only_skills_in_skills_and_a_share_has_only_its_target(self):
-        self.assertEqual(
-            sorted(p.name for p in (REPO / "skills").iterdir() if p.is_dir()), ["evaluation", "improvement"]
-        )
+    def test_system_steps_are_self_contained_and_a_share_has_only_its_target(self):
+        self.assertFalse((REPO / "skills").exists())
         self.assertTrue((REPO / "intents" / "a-share" / "intent.md").is_file())
-
-    def test_the_improve_intent_runs_on_the_improvement_skill(self):
-        self.assertEqual(self.declared(REPO / "a7k" / "improve" / "practice.md"), ["improvement"])
-
-    def test_the_eval_intent_runs_on_the_evaluation_skill_and_its_script_exists(self):
-        self.assertEqual(self.declared(REPO / "a7k" / "eval" / "practice.md"), ["evaluation"])
-        for script in ("eval_run.py",):
-            self.assertTrue((REPO / "skills" / "evaluation" / "scripts" / script).is_file())
+        for step, reference in (("eval", "evaluation.md"), ("improve", "improvement.md")):
+            practice = REPO / "a7k" / step / "practice.md"
+            self.assertEqual(self.declared(practice), ["code-review"] if step == "improve" else [])
+            self.assertTrue((practice.parent / "references" / reference).is_file())
+        self.assertTrue((REPO / "a7k" / "eval" / "scripts" / "eval_run.py").is_file())
 
 
 # Writes the report files named in FAKE_HERMES_WRITE_ON_RESUME only when resumed (--continue), and logs every call.
@@ -606,6 +795,50 @@ class CompletionTests(Harness):
         )
         self.assertIn("[final.md] [step_one.md] [step_two.md]", done.stderr)
 
+    def test_new_step_reports_resume_until_their_evidence_and_handoff_exist(self):
+        for step in ("oppo", "epsilon"):
+            with self.subTest(step=step):
+                source = REPO / "a7k" / step
+                target = self.root / "a7k" / step
+                target.mkdir(parents=True)
+                for name in ("intent.md", "practice.md"):
+                    shutil.copyfile(source / name, target / name)
+                intent = (source / "intent.md").read_text()
+                headings = re.search(r"^sections: \[(.*)\]", intent, re.MULTILINE).group(1).split(",")
+                body = self.tmp / "report-body.md"
+                body.write_text("\n".join(h.strip() for h in headings) + "\n")
+                self.calls.write_text("")
+                directory = self.tmp / "home" / "workspace" / "report" / "subject" / step
+                directory.mkdir(parents=True)
+                fake = self.tmp / "bin" / "hermes"
+                fake.write_text(
+                    "#!/bin/sh\n"
+                    'echo "$*" | tr "\\n" " " >> "$FAKE_HERMES_CALLS"; echo >> "$FAKE_HERMES_CALLS"\n'
+                    'cat "$FAKE_REPORT_BODY" > "$FAKE_REPORT_DIR/$FAKE_STAGE.md"\n'
+                    'case "$*" in *--continue*)\n'
+                    '  echo evidence > "$FAKE_REPORT_DIR/${FAKE_STAGE}_evidence.md"\n'
+                    '  echo "status: complete" > "$FAKE_REPORT_DIR/${FAKE_STAGE}_handoff.md" ;;\n'
+                    "esac\n"
+                )
+                done, _ = self.run_intent(
+                    step,
+                    extra_env={
+                        **self.env,
+                        "ALPHASEEK_INTENT": "subject",
+                        "ALPHASEEK_MAX_RESUMES": "1",
+                        "FAKE_STAGE": step,
+                        "FAKE_REPORT_BODY": str(body),
+                        "FAKE_REPORT_DIR": str(directory),
+                    },
+                )
+                self.assertEqual(done.returncode, 0, done.stderr)
+                calls = self.call_lines()
+                self.assertEqual(len(calls), 2, done.stderr)
+                self.assertIn(f"[{step}_evidence.md]", calls[1])
+                self.assertIn(f"[{step}_handoff.md]", calls[1])
+                self.assertNotIn("incomplete after", done.stderr)
+                self.assertFalse((self.tmp / "home" / "workspace" / "report" / step).exists())
+
     def test_no_resume_when_the_budget_is_nearly_spent(self):
         self.intent("demo", COMPLETE_INTENT % "budget_minutes: 20\n")
         done, _ = self.run_intent("demo", extra_env=self.env)
@@ -630,6 +863,59 @@ class CompletionTests(Harness):
         self.assertEqual(len(calls), 2)
         self.assertIn("[final.md is not complete]", calls[1])
         self.assertNotIn("incomplete after", done.stderr)
+
+    def checked_run(self, *, repair):
+        self.intent("demo", "---\nreports: [final.md]\nsections: [## Done]\n---\n# Intent: demo\n")
+        folder = self.root / "intents" / "demo"
+        (folder / "practice.md").write_text("---\ncompletion_check: scripts/check_result.py\n---\n# Practice\n")
+        script = folder / "scripts" / "check_result.py"
+        script.parent.mkdir()
+        script.write_text(
+            "import argparse, json\n"
+            "from pathlib import Path\n"
+            "p = argparse.ArgumentParser()\n"
+            "p.add_argument('--run', type=Path, required=True)\n"
+            "p.add_argument('--intent-dir', type=Path, required=True)\n"
+            "args = p.parse_args()\n"
+            "errors = [] if 'repaired' in (args.run / 'final.md').read_text() else ['result needs repair']\n"
+            "(args.run / 'check.json').write_text(json.dumps({'errors': errors, 'intent_dir': str(args.intent_dir)}))\n"
+            "raise SystemExit(bool(errors))\n"
+        )
+        fake = self.tmp / "bin" / "hermes"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'echo "$*" | tr "\\n" " " >> "$FAKE_HERMES_CALLS"; echo >> "$FAKE_HERMES_CALLS"\n'
+            'd="$HERMES_HOME/workspace/report/demo/checked"\n'
+            'mkdir -p "$d"\n'
+            'printf "## Done\\ninvalid result\\n" > "$d/final.md"\n'
+            'case "$*" in *--continue*)\n'
+            '  if [ "$FAKE_REPAIR" = yes ]; then printf "## Done\\nrepaired\\n" > "$d/final.md"; fi ;;\n'
+            "esac\n"
+        )
+        done, _ = self.run_intent(
+            "demo", extra_env={**self.env, "FAKE_REPAIR": "yes" if repair else "no", "ALPHASEEK_MAX_RESUMES": "1"}
+        )
+        result = self.tmp / "home/workspace/report/demo/checked"
+        return done, result
+
+    def test_a_completion_check_failure_resumes_until_the_result_is_repaired(self):
+        done, result = self.checked_run(repair=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        calls = self.call_lines()
+        self.assertEqual(len(calls), 2, done.stderr)
+        self.assertIn("[completion check failed]", calls[1])
+        checked = json.loads((result / "check.json").read_text())
+        self.assertEqual(checked["errors"], [])
+        self.assertEqual(checked["intent_dir"], str(self.root / "intents/demo"))
+        self.assertNotIn("incomplete after", done.stderr)
+
+    def test_an_unrepaired_completion_check_fails_after_the_resume_limit(self):
+        done, result = self.checked_run(repair=False)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual(len(self.call_lines()), 2)
+        self.assertIn("incomplete after", done.stderr)
+        self.assertIn("[completion check failed]", done.stderr)
+        self.assertEqual(json.loads((result / "check.json").read_text())["errors"], ["result needs repair"])
 
     def test_an_intent_without_completion_rules_runs_once(self):
         self.intent("demo", "---\nskills: [a7k]\n---\n\n# Intent: demo\n")

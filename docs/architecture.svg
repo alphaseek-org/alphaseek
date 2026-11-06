@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 626" width="1040" height="626" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
   <title id="t">AlphaSeek architecture</title>
-  <desc id="d">An Argo CronWorkflow starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the crawler and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.</desc>
+  <desc id="d">An Argo CronWorkflow starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the flmweb and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.</desc>
   <defs>
     <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#16345F"/>
@@ -37,8 +37,8 @@
   <rect x="564" y="24" width="452" height="236" rx="14" fill="none" stroke="#7B8FB0" stroke-width="1.3" stroke-dasharray="6 5"/>
   <text x="580" y="48" font-size="12.5" font-weight="600" fill="#51617E" letter-spacing="0.3">helm/alphaseek  ·  long-lived MCP servers</text>
   <rect x="584" y="76" width="196" height="86" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="682.0" y="115.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">crawler MCP</text>
-  <text x="682.0" y="133.0" text-anchor="middle" font-size="12.5" fill="#51617E">crawl</text>
+  <text x="682.0" y="115.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">flmweb MCP</text>
+  <text x="682.0" y="133.0" text-anchor="middle" font-size="12.5" fill="#51617E">crawl · search</text>
   <text x="682.0" y="149.0" text-anchor="middle" font-size="12.5" fill="#51617E">pages to markdown</text>
   <rect x="800" y="76" width="196" height="86" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
   <text x="898.0" y="115.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">sr1 MCP</text>

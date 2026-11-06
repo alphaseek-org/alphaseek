@@ -1,7 +1,6 @@
-# Used only by Dockerfile.hermes (BuildKit prefers <Dockerfile>.dockerignore). Allowlist: skills, intents, a7k,
+# Used only by Dockerfile.hermes (BuildKit prefers <Dockerfile>.dockerignore). Allowlist: intents, a7k,
 # tools, and the intent runner are the only things this image copies.
 *
-!skills/
 !intents/
 !a7k/
 !tools/

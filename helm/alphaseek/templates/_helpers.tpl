@@ -84,3 +84,12 @@ volumeMounts:
 {{- define "alphaseek.modelKeyEnv" -}}
 ALPHASEEK_LLM_API_KEY_{{ regexReplaceAll "[^A-Za-z0-9]" . "_" | upper }}
 {{- end -}}
+{{- /* The steps of one stage of the workflow run side by side and mount the same ReadWriteOnce reports volume, which can only be done from one node: this puts a pod on the node of the other pods of its workflow. The first pod of a stage matches its own label, so it is placed freely. */ -}}
+{{- define "alphaseek.sameNodeAsWorkflow" -}}
+podAffinity:
+  requiredDuringSchedulingIgnoredDuringExecution:
+    - topologyKey: kubernetes.io/hostname
+      labelSelector:
+        matchLabels:
+          workflows.argoproj.io/workflow: {{ "{{workflow.name}}" | quote }}
+{{- end -}}

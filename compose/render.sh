@@ -1,6 +1,6 @@
 #!/bin/sh
 # Renders the Hermes config and the tool list of the a-share-cpu workflow from the Helm chart into compose/hermes/,
-# so compose.yaml runs the same config as the chart: no sr1, Hermes's own web tools, the crawler and the stocks server.
+# so compose.yaml runs the same config as the chart: no sr1, flmweb for search and pages and the stocks server.
 # Usage: compose/render.sh   (needs helm and python3 with PyYAML)
 set -eu
 cd "$(dirname "$0")/.."

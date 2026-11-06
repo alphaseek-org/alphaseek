@@ -67,12 +67,15 @@ mcp:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {cpu: "1", memory: 1Gi}
 
-  crawler:
+  flmweb:
     port: 8080
-    toolTimeout: 300 # seconds; crawl waits for the slowest page
+    toolTimeout: 300 # seconds; crawl waits for the slowest page, search for the search and then its pages
     maxUrls: 20 # URLs per crawl call
     maxInflight: 32 # pages fetched at once across calls
     timeoutSeconds: 120 # per page
+    searchTimeoutSeconds: 90 # for the search itself, which tries several engines when one rate limits
+    maxConcurrentSearches: 3 # searches at once across calls; the free engines rate limit a burst
+    maxSearchResults: 10 # the most results (and pages read) of one search call
     warmup: 1 # crawler executors up front; Flame autoscales from there
     executorResources: "cpu=1,mem=1g"
     resources:
@@ -89,8 +92,8 @@ models:
     apiKey: "" # required
 
 # The a-share workflow (templates/workflows/a-share.yaml, an Argo CronWorkflow; Argo Workflows and its CRDs must be
-# installed): the a-share intent, then the eval intent, which evaluates the whole report. Another workflow gets its own
-# template and its own entry.
+# installed): a-share, then eval (whole-report evaluation), oppo (challenge research and evaluation), and epsilon
+# (explore overlooked candidates). Another workflow gets its own template and its own entry.
 workflows:
   a-share:
     schedule: "30 16 * * 1-5" # after the A-share close
@@ -102,7 +105,7 @@ workflows:
   #   a-share-cpu:
   #     schedule: "30 18 * * 1-5"
   #     timeZone: Asia/Shanghai
-  #     mcp: [crawler, stocks] # the servers its config points Hermes at
+  #     mcp: [flmweb, stocks] # the servers its config points Hermes at
 
 # Every intent listed here is installed (a ConfigMap, a volume and a Secret key), and a workflow runs it; to leave one
 # out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ (or a7k/<name>/) baked into the image. Each intent
@@ -112,7 +115,7 @@ intents:
   a-share:
     agent: hermes # the agent that runs the intent; only hermes for now
     models: [default] # keys of `models`: the first is the primary, the others are fallbacks tried in order
-    mcp: [sr1, crawler, stocks] # the servers Hermes uses; without sr1 it gets its own web tools (web_search, web_extract) instead
+    mcp: [sr1, flmweb, stocks] # the servers Hermes uses; without sr1 or flmweb it gets its own web tools (web_search, web_extract) instead
     subAgents: 4 # sub-agents that may run at once (Hermes `delegate_task`; no limit on how many a run starts in all); 0 or unset: none
     resources: # ephemeral-storage: a pod with no request is the first evicted when the node runs low on disk
       requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 1Gi}
@@ -121,10 +124,44 @@ intents:
       size: 5Gi
       storageClassName: ""
 
-  eval: # evaluates the latest a-share run: the a-share workflow runs it after a-share and mounts a-share's reports
+  eval: # evaluates the a-share run: the a-share workflow runs it with oppo, after a-share and epsilon, and mounts a-share's reports
     agent: hermes
     models: [default]
-    mcp: [sr1, crawler, stocks]
+    mcp: [sr1, flmweb, stocks]
+    resources:
+      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
+    storage:
+      size: 1Gi
+      storageClassName: ""
+
+  oppo: # challenges the a-share result (not its evaluation: they run side by side), writing beside the original reports
+    agent: hermes
+    models: [default]
+    mcp: [sr1, flmweb, stocks]
+    resources:
+      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
+    storage:
+      size: 1Gi
+      storageClassName: ""
+
+  epsilon: # explores overlooked candidates, including ones that may not fit the intent's requirements; runs side by side with a-share
+    agent: hermes
+    models: [default]
+    mcp: [sr1, flmweb, stocks]
+    resources:
+      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
+    storage:
+      size: 1Gi
+      storageClassName: ""
+
+  improve: # turns what the reports of the run show into proposals for the intent; the last stage, writing beside the reports
+    agent: hermes
+    models: [default]
+    mcp: [sr1, flmweb, stocks]
+    subAgents: 4
     resources:
       requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
       limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}

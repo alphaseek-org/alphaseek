@@ -20,7 +20,7 @@ spec:
     ttlStrategy: {secondsAfterCompletion: 604800}
     templates:
       - name: run
-        activeDeadlineSeconds: 5400
+        activeDeadlineSeconds: 7800
         retryStrategy: {limit: 1, retryPolicy: OnError}
         container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main") | nindent 10 }}
         volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run "configSuffix" "-cpu") | nindent 10 }}
