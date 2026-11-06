@@ -15,7 +15,7 @@ Skills and practices are instructions an agent follows without being able to ask
 9. **Keep reasoning out of the steps.** One line of why is fine; the long reasoning goes in a reference or a design document and the step links to it.
 10. **Do not repeat yourself.** A rule lives in one place; other places link to it.
 
-## Skill (`SKILL.md`, in `intents/<name>/skills/<skill>/`, or `skills/<skill>/` for the system's own)
+## Skill (`SKILL.md`, in `intents/<name>/skills/<skill>/`)
 
 Keep the front matter. The body, in this order:
 
@@ -59,9 +59,9 @@ Keep the front matter. The body, in this order:
 
 Reference files (`references/*.md`) stay as the detailed rules for one topic; a step names the reference it needs and the section.
 
-## Intent and practice (`intent.md` and `practice.md`, in `intents/<name>/`)
+## Intent and practice (`intent.md` and `practice.md`, in `intents/<name>/` or `a7k/<step>/`)
 
-An intent is two files, and only one is a runbook.
+An intent requires `intent.md` and may have `practice.md`; only the practice is a runbook. The assessment steps in `a7k/` each keep a practice, their detailed rules under `references/`, and any executable helpers under `scripts/`. Evaluation and improvement use those files directly rather than loading standalone skills.
 
 The **intent** is the target: the final target of the run and what counts as success. It is not a runbook: it has no phases, no steps and no procedure, and it is not written in the step form above. It does not know of any skill or tool, and it says nothing of how to get there. Every line of it is a target or a mark of success a reviewer or a script can check (rule 7), and the rules on testable wording, numbers and naming (rules 4, 5, 6 and 7) apply to it.
 
@@ -92,7 +92,7 @@ The target of the run and what counts as success.
 |---|---|
 ```
 
-`practice.md` keeps the front matter `skills: [...]`, the skills of its intent (`skills/` beside it) or of the system (`skills/` at the root), and may list `reports: [...]`, the reports its steps produce besides the final one: the runner resumes the session until they exist. The body, in the same order as a skill's:
+`practice.md` may keep the front matter `skills: [...]` for the intent-local skills (`skills/` beside it); omit it or use `skills: []` when the practice is self-contained. It may also list `reports: [...]`, the reports its steps produce besides the final one: the runner resumes the session until they exist. The body, in the same order as a skill's:
 
 ```markdown
 # Practice: <name>
@@ -110,3 +110,5 @@ The target of the run and what counts as success.
 ```
 
 A practice's phases are its steps; sub-steps are numbered `1.1`, `1.2`.
+
+A self-contained step may declare `completion_check: scripts/check_proposals.py` in its practice front matter. The path is relative to the step directory. The shared runner invokes the Python check with `--run <subject run>` and `--intent-dir <subject intent>`, resumes after a failed check, and returns failure if checked work remains incomplete after its resume/time limit. The practice must explain how to inspect the check's diagnostics and repair its artifacts. The improvement workflow applies proposals only after improvement succeeds.

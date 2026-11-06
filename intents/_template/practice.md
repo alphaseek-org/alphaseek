@@ -1,5 +1,5 @@
 ---
-skills: [a-skill]  # the skills this practice runs on, from skills/ or this intent's skills/; the runner preloads them
+skills: [a-skill]  # the skills this practice runs on, from this intent's skills/; the runner preloads them
 ---
 
 # Practice: <name>

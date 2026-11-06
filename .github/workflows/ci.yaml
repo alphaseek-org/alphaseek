@@ -21,7 +21,6 @@ on:
       - tools/**
       - mcps/**
       - images/**
-      - skills/**
       - intents/**
       - a7k/**
       - scripts/**
@@ -68,11 +67,10 @@ jobs:
           python-version: "3.12"
       - name: Test the Flame plugin
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
-      - name: Test the skills' scripts
-        run: |
-          for dir in skills/evaluation; do
-            python -m unittest discover -s "$dir/scripts" -p 'test_*.py' -v
-          done
+      - name: Test report evaluation
+        run: python -m unittest discover -s a7k/eval/scripts -p 'test_*.py' -v
+      - name: Test improvement proposal checks
+        run: python -m unittest discover -s a7k/improve/scripts -p 'test_*.py' -v
       - name: Test the intent runner and the intents' skills
         run: |
           python -m unittest discover -s a7k/scripts -p 'test_*.py' -v
@@ -95,8 +93,8 @@ jobs:
       - name: Test mcps/sr1
         working-directory: mcps/sr1
         run: python -m unittest discover -s tests -v
-      - name: Test mcps/crawler
-        working-directory: mcps/crawler
+      - name: Test mcps/flmweb
+        working-directory: mcps/flmweb
         run: python -m unittest discover -s tests -v
       - name: Test mcps/stocks
         working-directory: mcps/stocks

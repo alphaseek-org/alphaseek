@@ -15,7 +15,7 @@ The target of the run and what counts as success.
 | Input | Where | Meaning |
 |---|---|---|
 | `intent` | the environment variable `ALPHASEEK_INTENT` | The name of the intent whose latest run is evaluated |
-| The run's reports | `report/<intent>/<run>/`, the newest run of the intent | The run to evaluate: everything it wrote, the final report first |
+| The run's reports | `report/<intent>/<run>/`, the run named in `ALPHASEEK_RUN` when it is set, else the newest run of the intent | The run to evaluate: everything it wrote, the final report first |
 | The intent and its practice | `intents/<intent>/` (`intent.md`, `practice.md`, `references/`) | Source of the run's `budget_minutes`, of what the report had to state, and of the minimums and checks the run followed |
 
 ## Outputs
@@ -23,7 +23,7 @@ The target of the run and what counts as success.
 | Output | Where | Form |
 |---|---|---|
 | Measurements | `report/<intent>/<run>/eval.json` | JSON of measurements: `report` (checks, `plan`, `time`, `depth`, `content`, issues) |
-| Evaluation | `report/<intent>/<run>/eval.md` (the evaluated run's directory) | The template in `evaluation.md`; headings `### 总体评价`, `### 发现`, `### 检查结果`, `### 建议` |
+| Evaluation | `report/<intent>/<run>/eval.md` (the evaluated run's directory) | The template in `a7k/eval/references/evaluation.md`; headings `### 总体评价`, `### 发现`, `### 检查结果`, `### 建议` |
 | Evidence | `eval_evidence.md` (same directory) | Every finding with the file, heading or figure it rests on |
 | Handoff | `eval_handoff.md` (same directory) | First line `status: complete`, `status: incomplete` or `status: failed`; then the findings in order of weight, gaps, paths |
 

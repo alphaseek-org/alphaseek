@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Any, Mapping
 
 LANGUAGES = ("python", "shell")
 DEFAULT_IMAGE = "python:3.12-slim"
+MAX_SCRIPT_BYTES = 1024 * 1024
 
 # The sandbox root filesystem is read-only and only /tmp is writable: point pip at /tmp so
 # `pip install pkg` works and the package imports in later calls.
@@ -85,33 +87,54 @@ def dumps(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
-def scripts_dir() -> str:
-    """Where skills are installed; a skill's scripts are run from there."""
-    return os.environ.get("ALPHASEEK_SKILLS_DIR", "/opt/alphaseek/skills")
+def script_roots() -> list[Path]:
+    """The host directories a script may be read from: ALPHASEEK_SCRIPT_ROOTS (os.pathsep-separated) when set; else
+    ALPHASEEK_ROOT (the deployment's repository, where a step's own scripts are) and the agent's workspace,
+    $HERMES_HOME/workspace (where a run writes its reports and the scripts it proposes, and tests them)."""
+    configured = os.environ.get("ALPHASEEK_SCRIPT_ROOTS")
+    if not configured:
+        home = os.environ.get("HERMES_HOME") or "/opt/data"
+        configured = os.pathsep.join(
+            [os.environ.get("ALPHASEEK_ROOT") or "/opt/alphaseek", os.path.join(home, "workspace")]
+        )
+    return [Path(root).resolve() for root in configured.split(os.pathsep) if root]
 
 
 def script_source(script: Any, argv: Any) -> str:
-    """Python that writes a skill's script into the sandbox's /tmp and runs it with argv, so it can start itself again.
-
-    The script is `<skill>/scripts/<name>.py` under the skills directory.
-    """
-    root = os.path.realpath(scripts_dir())
-    path = os.path.realpath(os.path.join(root, text(script, "script")))
-    parts = os.path.relpath(path, root).split(os.sep)
-    if not path.startswith(root + os.sep) or not path.endswith(".py") or len(parts) != 3 or parts[1] != "scripts":
-        raise ToolError(f"script must be <skill>/scripts/<name>.py under the skills directory: {script}")
-    if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
+    """Copy an absolute host Python script under a script root into the remote /tmp and execute it with arguments."""
+    path = Path(text(script, "script"))
+    if not path.is_absolute():
+        raise ToolError("script must be an absolute host path")
+    path = path.resolve()
+    if not any(path.is_relative_to(root) for root in script_roots()):
+        raise ToolError("script must be under a script directory of this deployment")
+    if argv is None:
+        argv = []
+    if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
         raise ToolError("args must be a list of strings")
     try:
-        source = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        raise ToolError(f"no such script: {script}") from None
-    name = os.path.relpath(path, root)
+        flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode):
+                raise ToolError(f"script must be a regular file: {path}")
+            if info.st_size > MAX_SCRIPT_BYTES:
+                raise ToolError(f"script exceeds {MAX_SCRIPT_BYTES} bytes: {path}")
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                contents = stream.read(MAX_SCRIPT_BYTES + 1)
+            if len(contents) > MAX_SCRIPT_BYTES:
+                raise ToolError(f"script exceeds {MAX_SCRIPT_BYTES} bytes: {path}")
+            source = contents.decode("utf-8")
+        finally:
+            os.close(descriptor)
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise ToolError(f"cannot read script {path}: {exc}") from None
     return (
-        "import os, runpy, sys\n"
-        f"target = os.path.join('/tmp/alphaseek', {name!r})\n"
-        "os.makedirs(os.path.dirname(target), exist_ok=True)\n"
-        f"open(target, 'w', encoding='utf-8').write({source!r})\n"
+        "import os, runpy, sys, tempfile\n"
+        "folder = tempfile.mkdtemp(prefix='alphaseek-script-', dir='/tmp')\n"
+        f"target = os.path.join(folder, {path.name!r})\n"
+        f"with open(target, 'w', encoding='utf-8') as f: f.write({source!r})\n"
         f"sys.argv = [target] + {argv!r}\n"
         "runpy.run_path(target, run_name='__main__')\n"
     )

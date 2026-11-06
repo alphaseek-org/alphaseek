@@ -1,56 +1,125 @@
 ---
-skills: [improvement]
+skills: [code-review]
+reports: [improve_handoff.md]
+completion_check: scripts/check_proposals.py
 ---
 
 # Practice: improve
 
-A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when every mark of success in the intent holds. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when every mark of success in the intent holds. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md). The rules (what to act on, the inventory, simplifying, proposals, concurrency design, the note) are in [`references/improvement.md`](references/improvement.md); the steps say when to apply them.
+
+## Inputs
+
+| Input | Required | Default or example | Meaning |
+|---|---|---|---|
+| The run | yes | `report/<intent>/<run>/` | The final report, evidence, handoffs, `notes.md`, and `eval.md`, `oppo.md`, `epsilon.md` when they exist |
+| Earlier runs | no | other directories in `report/<intent>/` | Their `notes.md`, handoffs, `eval.md` and `improve.md`, for repeats |
+| The intent's own files | yes | `intents/<intent>/` (read-only) | The practice, references, scripts and skills the proposals may change |
+| Language | no | Simplified Chinese | Language of the improvement note |
 
 ## Preconditions
 
-- The skill `improvement` is preloaded; open `references/improvement.md` before step 2.
-- Tools: the terminal and file tools to read the run and the repository, and the Flame sandbox ([`tools/flame.md`](../../tools/flame.md)) to test a script.
+- Read the run directory, the intent and `a7k/improve/references/improvement.md`.
+- Write only under `report/<intent>/<run>/`. The Flame sandbox ([`tools/flame.md`](../../tools/flame.md)) runs proposed scripts on the run's inputs.
+- Delegate independent read-only reviews when sub-agents are available. Each worker gets the target, cutoff, scope, input paths and a 2,000-character limit; the coordinator alone writes proposals.
+
+## Outputs
+
+| Output | Where | Limit |
+|---|---|---|
+| Improvement note | `improve.md` | Template in the reference; at most 8,000 Unicode code points |
+| Proposals | `proposals/intents/<intent>/` | Whole changed files, one proposal per problem |
+| Phase inventory | `improve_phases.json` | Schema in the reference |
+| Validation result | `improve_validation.json` | Written by the checker, never by hand |
+| Handoff | `improve_handoff.md` | First line `status: complete`, `incomplete` or `failed`; then proposals, review passes, gaps, paths |
 
 ## Procedure
 
-### Step 1: Read the run (7 minutes)
+### Step 1: Review the run and its methods (6 minutes)
 
-- **Input:** `$ALPHASEEK_INTENT`, the name of the intent; the newest run directory in `report/$ALPHASEEK_INTENT/`, with its `eval.md` when it exists, and the earlier run directories there (each one's `notes.md`, handoffs, `eval.md` and `improve.md`).
-- **Do:** read the handoffs for gaps and failures, the ledgers for refused or retried sources, and the evaluation's findings; list each problem with its file and line, and mark the ones that also occurred in an earlier run (and the work done by hand in more than one run) as "Repeats" in `improvement.md` says. Read the intent's Suggestions section (`intents/$ALPHASEEK_INTENT/intent.md`) and check each suggestion against the reports as "Suggestions not followed" in `improvement.md` says; a suggestion the run did not cover is a problem too.
-- **Output:** the problem list.
-- **Done when:** every problem has a file and a position.
+- **Input:** the run, the earlier runs, `intents/$ALPHASEEK_INTENT/`. The run is `report/$ALPHASEEK_INTENT/$ALPHASEEK_RUN` when `ALPHASEEK_RUN` is set, else the newest run.
+- **Do:**
+  - Read the intent, its practice, and its scripts and skills (run or open the relevant ones).
+  - Read the handoffs, ledgers (refused or retried sources), `eval.md`, `oppo.md` and `epsilon.md` with their evidence. Mark each challenge supported, disputed or unresolved. Name any missing report.
+  - Split independent reviews (source coverage, candidate coverage, method and concurrency) across workers when possible; otherwise do them in turn and say so.
+  - List each problem with its file and line. Mark repeats (earlier runs, work done by hand twice) and each Suggestion of the intent the run did not cover, as "Which problems to act on" says.
+- **Output:** a problem list with file and line, the existing scripts and skills, coverage and concurrency gaps, and occurrence positions per research responsibility (distinct events only).
+- **Done when:** every problem has a file and a line, and the missing reports and any serial fallback are recorded.
 - **If it fails:** a file is missing: record it as a problem and go on.
 
-### Step 2: Choose what to fix (5 minutes)
+### Step 2: Choose what to fix (4 minutes)
 
-- **Input:** the problem list, and `intents/$ALPHASEEK_INTENT/`: its practice, references and instructions.
-- **Do:** apply "Which problems to act on" in `improvement.md`: only a problem whose fix lies in `intents/$ALPHASEEK_INTENT/` gets a proposal; one in the system (the steps, the runner, the evaluation, the shared instructions and descriptions) is listed with the problems that get none. If `intents/$ALPHASEEK_INTENT/practice.md` does not exist, the first thing to add is the practice. Whether or not there is one, look for what is missing: a reusable method the run needed and does not exist, or work the run did by hand and repeated, which a skill of its own would do better. Plan what to add with "Generating what is missing" in `improvement.md`, from `notes.md`, the reports and the handoffs of the run, and look first at the skills of the intent that already exist: extend one before adding another.
-- **Output:** the problems worth a proposal, each with its cause and target file.
-- **Done when:** the rest are listed under the note's heading for problems with no proposal, each with its reason.
+- **Input:** the problem list and `intents/$ALPHASEEK_INTENT/`.
+- **Do:**
+  - Keep a problem only when its fix lies in `intents/$ALPHASEEK_INTENT/`; list system, data-source, rate-limit and model problems with the ones that get no proposal, each with its reason.
+  - If the intent has no practice, plan one first.
+  - Classify each phase of the effective practice and draft its inventory row, including its script, skill or inline decision, as "Phase inventory" says.
+  - Apply "Simplify" to what exists and to what you plan to add.
+  - Plan what is missing (phases, methods, independent work) as "Proposals" and "Design" say.
+- **Output:** the problems worth a proposal, each with its cause, target file, artifact action and design, and the draft inventory rows.
+- **Done when:** each added phase answers an evidenced gap and names its dependency, work unit, output, join and check.
 
-### Step 3: Write and test the proposals (13 minutes)
+### Step 3: Write and test the proposals (10 minutes)
 
 - **Input:** the chosen problems.
-- **Do:** for a missing practice, a missing skill or other missing instructions, generate them as "Generating what is missing" in `improvement.md` says, under `report/$ALPHASEEK_INTENT/<run>/proposals/intents/$ALPHASEEK_INTENT/`. For each other problem, write the smallest change: the whole changed file (a skill's too), or a script, under `report/$ALPHASEEK_INTENT/<run>/proposals/intents/$ALPHASEEK_INTENT/` at its own path; run each script in the sandbox on the run's inputs.
-- **Output:** the proposals and their test results.
-- **Done when:** each proposal has its test result or says why it has none.
-- **If it fails:** a test fails: keep the proposal, mark it untested, and give the error.
+- **Do:**
+  - Write each proposal as a whole file under `report/$ALPHASEEK_INTENT/<run>/proposals/intents/$ALPHASEEK_INTENT/` at its own path.
+  - Write a changed or new practice with its steps, artifacts, work units and serial fallback as "Design" says.
+  - Run each script and its test in the sandbox on the run's inputs; keep what it printed.
+  - Write `improve_phases.json` with a row for every Step heading of the effective practice.
+  - Declare every used skill in the practice's `skills:` and make a step use it.
+- **Output:** the proposals, `improve_phases.json` and the test results.
+- **Done when:** each proposal has its test result or says why it has none, every phase has a row, and every artifact exists or is proposed and has a consumer.
+- **If it fails:** a test fails: keep the proposal, mark it untested, give the error.
 
-### Step 4: Write the outputs (5 minutes)
+### Step 4: Review and fix the proposals (6 minutes)
+
+- **Input:** the proposals and the run files they answer.
+- **Do:**
+  - Simplify first: apply "Simplify" to the proposed files and to the intent's existing scripts and skills, proposing whole shortened or merged files. List each file that can be deleted in the note (the apply step deletes nothing).
+  - Review the proposals as a set with the `code-review` skill, as a feature (new script, skill or step) or a fix (a changed file).
+  - You may edit the proposals: they are this step's own output and nothing is applied until a person reviews. Fix every Blocker, High and Medium finding, rerun the script tests, and review again.
+  - Stop when a pass finds no Blocker, High or Medium issue, after four passes, or when the time is used. Keep finding IDs across passes. List Low findings without fixing them.
+  - Never fix a finding by lowering a minimum, skipping a check or hiding a gap. A finding that needs the reviewing person's decision stays open with its options.
+  - Do not edit the repository.
+- **Output:** the revised proposals; each pass's findings by ID and severity, and what was done, for the handoff.
+- **Done when:** the last pass has no Blocker, High or Medium finding; otherwise each one left is listed with its ID and reason and the handoff is `incomplete`.
+- **If it fails:** the skill cannot be read or run: review the proposals yourself against its severities and say so in the handoff.
+
+### Step 5: Write the outputs (4 minutes)
 
 - **Input:** everything above.
-- **Do:** write `improve.md` and `improve_handoff.md` to the run's directory.
-- **Output:** the two files.
-- **Done when:** the four headings are in `improve.md` and the handoff's first line is the status.
+- **Do:**
+  - Run the checker, read `improve_validation.json`, fix every issue, and rerun until `ok` is true; rerun after any change to a proposal:
+
+    ```sh
+    python3 a7k/improve/scripts/check_proposals.py --run "report/$ALPHASEEK_INTENT/<run>" --intent-dir "intents/$ALPHASEEK_INTENT"
+    ```
+
+  - Never edit or fake the validation result. If the checker cannot run, mark the handoff `failed`; if issues remain or time runs out, mark it `incomplete` and keep the issues.
+  - Write `improve.md` (template in the reference, with `### 步骤与并发设计`) and `improve_handoff.md`.
+  - Read the outputs back and check each proposal path and test result.
+- **Output:** the note, the inventory, the validation result and the handoff, beside the proposals.
+- **Done when:** the five headings are in `improve.md`, the inventory covers every phase, the checker says `ok: true` for the current proposals, and the handoff status matches the remaining gaps.
 - **If it fails:** a file cannot be written: return its content in the reply and say so.
 
 ## Failure handling
 
 | Situation | Action |
 |---|---|
+| The reference cannot be read | Name it and stop with `status: failed` |
 | The run has no final report | Record it as the top problem; work from what exists |
-| Nothing is fixable in the repository | Write the note with no proposal |
-| A script test fails | Mark the proposal untested; give the error |
-| An output file cannot be written | Return its content in the reply |
+| Nothing is fixable in the repository | Write the inventory for the existing practice and the note with no proposal; the checks still run |
+| A review pass still finds a Blocker, High or Medium issue after four passes or at the time limit | List each by ID and reason in the note's gaps and the handoff; `incomplete` |
+| The inventory, a script or skill file or the practice mapping is invalid | Read the checker's issues, fix and rerun; unresolved issues leave `incomplete` and block application |
+| A deployment capability is unavailable or unknown | Record the evidence or the uncertainty and a fallback; a blocked phase is a gap or a system finding, never assumed available |
+| The checker cannot run | Keep its error; `failed` |
+| A capability call fails | Retry up to three attempts in all; keep accepted work and report the gaps; `incomplete` |
+| An output cannot be written | Return its content in the reply; `incomplete` |
 
 The status each situation leaves is in the intent's Failure statuses.
+
+## Limits
+
+- The repository stays read-only. Missing shared capabilities (tools, Flame, servers, the runner, deployment configuration) are findings for development, never proposals.
+- Workers return bounded findings; the coordinator alone writes and validates one consistent proposal set. Do not delegate shared proposal writes or dependent work as if it were independent.

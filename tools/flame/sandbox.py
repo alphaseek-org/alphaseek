@@ -36,8 +36,10 @@ RUN_CODE_SCHEMA = {
     "name": "run_code",
     "description": (
         "Run a Python or shell script in the same remote stateful sandbox as `run`, so it sees the "
-        "files and packages earlier calls left under /tmp. Give either `code`, or `script` (a skill's script, "
-        "such as `<skill>/scripts/fetch.py`) with its `args`. It runs one call at a time: for several "
+        "files and packages earlier calls left under /tmp. Supply source in `code`, or an absolute "
+        "host path to a self-contained Python `script` with its `args`. The script is copied into "
+        "the remote /tmp before execution. "
+        "It runs one call at a time: for several "
         "independent scripts or snippets use `run_codes`, which runs them in parallel. " + RESULT_NOTE
     ),
     "parameters": {
@@ -46,13 +48,17 @@ RUN_CODE_SCHEMA = {
             "code": {"type": "string", "description": "Script source. Only /tmp is writable."},
             "script": {
                 "type": "string",
-                "description": "A skill script: <skill>/scripts/<name>.py, as the skill's documentation names it.",
+                "description": (
+                    "Absolute host path to a self-contained UTF-8 Python script; a regular file of at most "
+                    f"{common.MAX_SCRIPT_BYTES} bytes."
+                ),
             },
-            "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments for `script`."},
+            "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments for script."},
             "language": common.language_property("Runtime for the script."),
             "cwd": {"type": "string", "description": "Optional working directory."},
             "timeout": common.timeout_property(),
         },
+        "oneOf": [{"required": ["code"]}, {"required": ["script"]}],
         "additionalProperties": False,
     },
 }
@@ -135,12 +141,16 @@ def run(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
 
 
 def run_code(args: Mapping[str, Any], *, sandbox_cls: Any = None) -> str:
-    if args.get("script"):
-        if args.get("code"):
-            raise common.ToolError("give either code or script, not both")
-        code, language = common.script_source(args["script"], args.get("args") or []), "python"
+    code, script = args.get("code") or None, args.get("script") or None  # an empty one counts as absent
+    if (code is None) == (script is None):
+        raise common.ToolError("give either code or script")
+    language = common.language(args)
+    if script is not None:
+        if language != "python":
+            raise common.ToolError("scripts run as python")
+        code = common.script_source(script, args.get("args", []))
     else:
-        code, language = common.text(args.get("code"), "code"), common.language(args)
+        code = common.text(code, "code")
     result = with_sandbox(
         lambda sandbox: sandbox.run_code(
             code, language=language, cwd=args.get("cwd"), envs=common.run_envs(), timeout=args.get("timeout")

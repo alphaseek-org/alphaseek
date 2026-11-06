@@ -1,9 +1,13 @@
-{{- /* The a-share workflow, an Argo CronWorkflow: the a-share intent, then the eval intent, which reads the run's reports
-and evaluates the whole report. It is specific to a-share; another workflow gets its own template file. Needs Argo
-Workflows and its CRDs. */ -}}
+{{- /* The a-share workflow, an Argo CronWorkflow, in three stages whose steps do not read each other's reports: a-share
+runs side by side with epsilon (which explores overlooked candidates), then eval runs side by side with oppo (which
+challenges the result), then improve turns what the reports show into proposals. All of them work on one run, named after
+the workflow (ALPHASEEK_RUN), in the a-share reports volume. It is specific to a-share; another workflow gets its own
+template file. Needs Argo Workflows and its CRDs. */ -}}
 {{- $w := index .Values.workflows "a-share" }}
 {{- $run := "a-share" }}
-{{- $eval := "eval" }}
+{{- /* the name of the run, the same for every step of the workflow: Argo fills it in */}}
+{{- $runName := "{{workflow.name}}" }}
+{{- $runEnv := list (dict "name" "ALPHASEEK_RUN" "value" $runName) }}
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:
@@ -23,18 +27,38 @@ spec:
     templates:
       - name: main
         steps:
+          - - name: prepare
+              template: prepare
           - - name: run
               template: run
               continueOn: {failed: true, error: true} # a failed or evicted run is still evaluated
+            - name: epsilon
+              template: epsilon
+              continueOn: {failed: true, error: true} # evaluation and opposition work on what the run wrote
           - - name: eval
               template: eval
-      - name: run
-        activeDeadlineSeconds: 5400
-        retryStrategy: {limit: 1, retryPolicy: OnError} # a pod the node evicted is run once more
-        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main") | nindent 10 }}
+              continueOn: {failed: true, error: true} # improvement can still use what exists
+            - name: oppo
+              template: oppo
+              continueOn: {failed: true, error: true}
+          - - name: improve
+              template: improve
+      # makes the run's directory in the reports volume as the Hermes user, before steps that mount it side by side: the
+      # kubelet would otherwise create the mount point of the second one as root
+      - name: prepare
+        activeDeadlineSeconds: 600
+        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main" "extraEnv" $runEnv "args" (list "mkdir" "-p" (printf "/opt/data/workspace/report/%s/%s" $run $runName))) | nindent 10 }}
         volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run) | nindent 10 }}
-      # evaluates the whole report of the run: its plan, its sub-reports, their evidence and handoffs
-      - name: eval
+      - name: run
+        activeDeadlineSeconds: 7800
+        retryStrategy: {limit: 1, retryPolicy: OnError} # a pod the node evicted is run once more, in the same run directory
+        affinity: {{- include "alphaseek.sameNodeAsWorkflow" . | nindent 10 }}
+        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main" "extraEnv" $runEnv) | nindent 10 }}
+        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run) | nindent 10 }}
+      {{- range $step := list "epsilon" "eval" "oppo" "improve" }}
+      - name: {{ $step }}
         activeDeadlineSeconds: 3600
-        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $eval "containerName" "main" "inputFrom" $run "inputWritable" true "args" (list "/opt/alphaseek/a7k/eval/run.sh" $run)) | nindent 10 }}
-        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $eval "inputFrom" $run "inputWritable" true) | nindent 10 }}
+        affinity: {{- include "alphaseek.sameNodeAsWorkflow" . | nindent 10 }}
+        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $step "containerName" "main" "inputFrom" $run "inputWritable" true "extraEnv" $runEnv "args" (list (printf "/opt/alphaseek/a7k/%s/run.sh" $step) $run)) | nindent 10 }}
+        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $step "inputFrom" $run "inputWritable" true) | nindent 10 }}
+      {{- end }}

@@ -1,0 +1,107 @@
+{{- $s := .Values.mcp.flmweb }}
+{{- $ctx := dict "root" $ "name" "flmweb" }}
+{{- $fullname := printf "%s-flmweb" .Release.Name }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "alphaseek.selector" $ctx | nindent 4 }}
+  ports:
+    - {name: mcp, port: {{ $s.port }}, targetPort: mcp}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+spec:
+  replicas: 1 # one server owns the Flame application and the crawler session of crawl and search
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "alphaseek.componentLabels" $ctx | nindent 8 }}
+      {{- with $.Values.mcp.token }}
+      annotations:
+        checksum/mcp-token: {{ sha256sum . }}
+      {{- end }}
+    spec:
+      terminationGracePeriodSeconds: 60 # the server closes its Flame session and destroys the application
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: flmweb
+          image: "{{ $.Values.image.mcps }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python", "/app/flmweb/server.py"]
+          workingDir: /app/flmweb
+          ports:
+            - {name: mcp, containerPort: {{ $s.port }}}
+          env:
+            - {name: ALPHASEEK_MCP_PORT, value: {{ $s.port | quote }}}
+            - {name: ALPHASEEK_CRAWL_MAX_URLS, value: {{ $s.maxUrls | quote }}}
+            - {name: ALPHASEEK_CRAWL_MAX_INFLIGHT, value: {{ $s.maxInflight | quote }}}
+            - {name: ALPHASEEK_CRAWL_TIMEOUT, value: {{ $s.timeoutSeconds | quote }}}
+            - {name: ALPHASEEK_SEARCH_TIMEOUT, value: {{ $s.searchTimeoutSeconds | quote }}}
+            - {name: ALPHASEEK_SEARCH_MAX_CONCURRENT, value: {{ $s.maxConcurrentSearches | quote }}}
+            - {name: ALPHASEEK_SEARCH_MAX_RESULTS, value: {{ $s.maxSearchResults | quote }}}
+            - {name: ALPHASEEK_CRAWLER_WARMUP, value: {{ $s.warmup | quote }}}
+            - {name: ALPHASEEK_CRAWLER_RESREQ, value: {{ $s.executorResources | quote }}}
+            - name: ALPHASEEK_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
+            {{- with $.Values.flame.endpoint }}
+            - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $.Values.flame.cacheEndpoint }}
+            - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: mcp}
+          livenessProbe:
+            httpGet: {path: /healthz, port: mcp}
+            initialDelaySeconds: 10
+          resources: {{- toYaml $s.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            # flamepy.app builds its package in <cwd>/dist, which must be writable
+            - {name: dist, mountPath: /app/flmweb/dist}
+            {{- if $.Values.flame.config }}
+            - {name: flame, mountPath: /home/mcp/.flame, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: dist
+          emptyDir: {}
+        {{- if $.Values.flame.config }}
+        - name: flame
+          configMap:
+            name: {{ $.Release.Name }}-flame
+        {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "alphaseek.componentLabels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "alphaseek.selector" $ctx | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {} # any pod of this namespace
+      ports:
+        - {port: mcp, protocol: TCP}

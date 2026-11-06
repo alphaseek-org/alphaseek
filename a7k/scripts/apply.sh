@@ -1,7 +1,7 @@
 #!/bin/sh
 # Apply the proposals of an improve run to the repository: a7k/scripts/apply.sh RUN_DIR [--dry-run] [--force] [--partial]
 #
-# RUN_DIR is the run's report directory (report/<intent>/<run>/, or ./data/<intent>/<run>/ on a laptop); its proposals/
+# RUN_DIR is the run's report directory (report/<intent>/<run>/, or ./work/data/<intent>/<run>/ on a laptop); its proposals/
 # holds what the improvement step wrote, laid out as it would be in the repository. This script
 #   - copies each file under proposals/intents/ to the same path in the repository, and
 #   - applies each patch (proposals/**.patch) that only changes files under intents/ and that no copied file already covers,

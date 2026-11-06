@@ -2,18 +2,18 @@
 
 **An investment research platform built on [Flame](https://xflops.io).**
 
-AlphaSeek turns research questions into scheduled, source-cited analyses. An AI research agent ([Hermes](https://hermes-agent.nousresearch.com/)) follows a written research goal, an *intent*, and does the analysis with *skills*: reusable research methods packaged as [Agent Skills](https://agentskills.io/). There are six: AI industry trend, US and China macroeconomy, US and China top AI companies, and enterprise analysis. The heavy and parallel work runs on [Flame](https://github.com/xflops/flame), a distributed system for agentic AI: crawling many pages at once, running code in remote sandboxes, and training and serving small search models on GPUs. The output is descriptive research that cites its sources. It is not investment advice, and nothing here gives target prices, allocations, or suitability claims.
+AlphaSeek turns research questions into scheduled, source-cited analyses. An AI research agent ([Hermes](https://hermes-agent.nousresearch.com/)) follows a written research goal, an *intent*, and does the analysis with *skills*: reusable research methods packaged as [Agent Skills](https://agentskills.io/). A research intent may carry its own skills; the improvement step proposes missing methods from completed runs. The heavy and parallel work runs on [Flame](https://github.com/xflops/flame), a distributed system for agentic AI: crawling many pages at once, running code in remote sandboxes, and training and serving small search models on GPUs. The output is descriptive research that cites its sources. It is not investment advice, and nothing here gives target prices, allocations, or suitability claims.
 
 ## How it works
 
-![AlphaSeek architecture: an Argo CronWorkflow starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the crawler and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.](docs/architecture.svg)
+![AlphaSeek architecture: an Argo CronWorkflow starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the flmweb and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.](docs/architecture.svg)
 
 | Layer | What it is | Where |
 |---|---|---|
-| Research agent and skills | Hermes running standalone Agent Skills, each a reusable method. The system's own are `evaluation` and `improvement`; an intent's skills live with it, and the improvement step proposes them from what a run did | [`skills/`](skills/) |
-| Intents | Named research goals with fixed parameters, scope, and output. Each is scheduled as an Argo CronWorkflow, which runs it and then evaluates it. First intent: `a-share`, whose target is the highest return on a 10,000 CNY daily budget spent on China A-shares: it writes each day's buy plan, using all six skills for its inputs | [`intents/`](intents/README.md) |
+| Research steps | Hermes running execution, evaluation, opposition, exploration and improvement. Each assessment step keeps its own intent, practice, references and scripts together | [`a7k/`](a7k/README.md) |
+| Intents | Named research goals with fixed parameters, scope and output, with optional practices and skills. First intent: `a-share`, whose target is the highest return on a 1,000,000 CNY daily budget spent on China A-shares. It starts with its target alone; later runs can use reviewed improvements | [`intents/`](intents/README.md) |
 | Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
-| MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, loaded models, and jobs for the agent. `crawler` fetches pages in parallel and returns their content as markdown. `stocks` caches A-share market data, read as of a date. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a model it keeps loaded | [`mcps/`](mcps/README.md) |
+| MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, loaded models, and jobs for the agent. `flmweb` searches the web and fetches pages in parallel, returning their content as markdown. `stocks` caches A-share market data, read as of a date. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a model it keeps loaded | [`mcps/`](mcps/README.md) |
 | Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronWorkflows and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
 
 The tools and the MCP servers do not know about intents, and a skill never links out of its own directory. An intent is a target (`intents/<name>/intent.md`) with a suggested practice (`intents/<name>/practice.md`, which names the skills it needs: `skills: [a-skill]` in its front matter; an intent need not have one), so a new research goal is one intent and one practice, and the skills a practice runs on live with the intent (`intents/<name>/skills/<skill>/`).
@@ -41,18 +41,18 @@ Enable or schedule intents, and set each one's model, resources and storage, und
 
 ## Run locally with Compose
 
-[`compose.yaml`](compose.yaml) runs the crawler, the stocks server and one a-share run on one machine, connected to an existing Flame cluster. It uses the chart's `a-share-cpu` config ([`compose/hermes/`](compose/hermes), regenerated by `compose/render.sh`): no sr1 and no GPU, so Hermes searches with its own web tools. The Flame cluster does the crawling and the sandbox work.
+[`compose.yaml`](compose.yaml) runs flmweb, the stocks server and one a-share run on one machine, connected to an existing Flame cluster. It uses the chart's `a-share-cpu` config ([`compose/hermes/`](compose/hermes), regenerated by `compose/render.sh`): no sr1 and no GPU, so Hermes searches with its own web tools. The Flame cluster does the crawling and the sandbox work.
 
 ```sh
 cp .env.example .env        # the Flame endpoints, the model and its key, a token
-docker compose up -d        # the crawler and the stocks server
-docker compose run --rm run # one a-share run; the reports are in ./data/a-share/<run>/
+docker compose up -d        # flmweb and the stocks server
+docker compose run --rm run # one a-share run; the reports are in ./work/data/a-share/<run>/
 ```
 
-The stocks cache is the local `./work` (`./work/stocks/stocks.db` and the raw downloads as CSV), filled once a day by AKShare; the run's `report/` is the local `./data`; Hermes runs as uid 10000, so where the engine does not map file owners (Podman on a Mac may not), run `chmod 777 data` once. With Podman: `podman compose --profile run run --rm run`.
+The stocks cache is the local `./work` (`./work/stocks/stocks.db` and the raw downloads as CSV), filled once a day by AKShare; the run's `report/` is the local `./work/data`; Hermes runs as uid 10000, so where the engine does not map file owners (Podman on a Mac may not), run `chmod 777 work/data` once. With Podman: `podman compose --profile run run --rm run`.
 
 What the Flame cluster needs for this (the workers, not the machine that runs Compose):
-- **Python and flamepy for the app's Python version.** The crawler runs on the workers as `uv run --python python3.12 … flamepy.app.runpy`, so each worker needs `flamepy` for Python 3.12 (`setup.sh --join` installs it for 3.11 to 3.14; pass `--python-version` only to narrow that). Without it an executor times out waiting for the service and the crawler's calls stay pending.
+- **Python and flamepy for the app's Python version.** The flmweb service runs on the workers as `uv run --python python3.12 … flamepy.app.runpy`, so each worker needs `flamepy` for Python 3.12 (`setup.sh --join` installs it for 3.11 to 3.14; pass `--python-version` only to narrow that). Without it an executor times out waiting for the service and the crawler's calls stay pending.
 - **A sandbox runtime.** The sandbox (`run_code`) is `flmbox`, which runs the sandbox image under gVisor: each worker needs `runsc` on its `PATH` (Debian 13: `sudo apt install runsc`, then restart `flame-executor-manager`), and the executor fails with `failed to run 'runsc'` without it.
 - **A way to pull the sandbox image.** The worker pulls `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`). Where Docker Hub is blocked, point it at a mirror pinned by digest, so the mirror cannot change the content: `ALPHASEEK_SANDBOX_IMAGE=MIRROR/library/python@sha256:<digest of the official index>`.
 - **Reachable endpoints.** The Compose machine must reach the session manager and the object cache; set `NO_PROXY_EXTRA` in `.env` for hosts a proxy of the container engine would otherwise take.
@@ -61,52 +61,28 @@ What the Flame cluster needs for this (the workers, not the machine that runs Co
 
 AlphaSeek is early. What has been exercised so far:
 
-- The `crawler` MCP server ran on a staging Flame cluster, fetching HTML, PDF, and text pages through a real MCP client and refusing private and internal addresses. The fixes from that test are merged.
+- The `flmweb` MCP server (then named `crawler`) ran on a staging Flame cluster, fetching HTML, PDF, and text pages through a real MCP client and refusing private and internal addresses. The fixes from that test are merged.
 - Both images build in CI and are published to Docker Hub.
 - Unit tests cover the Flame tools, the intent runner, and both MCP servers with fakes, so they need no Flame cluster.
 
 Not yet run on a cluster: the intent workflows end to end, the `sr1` server (training and search), the Flame tools against a live Flame, and Hermes calling the MCP servers.
 
-## Skills
+## Intent-local skills and research steps
 
-The skills of an intent live in `intents/<name>/skills/<skill>/` (the system's own, `evaluation` and `improvement`, in `skills/<skill>/`). Each is a portable [Agent Skills](https://agentskills.io/) package that works on its own, with no dependency on the rest of the repository. Add one by creating `intents/<name>/skills/<skill>/SKILL.md`, then name it in the `skills:` front matter of the intents that use it.
+Reusable research methods live in `intents/<name>/skills/<skill>/`. Each is a portable [Agent Skills](https://agentskills.io/) package with its own instructions and references. Add a reviewed method there and name it in that intent's practice front matter (`skills: [<skill>]`), or let the improvement step propose one from a completed run. The runner discovers only the skills beside the intent it is running.
 
-| Skill | Does |
-|---|---|
-| [`evaluation`](skills/evaluation/SKILL.md) | Evaluates a finished run as a whole report: what is wrong with it and its buy plan, and which part likely caused it |
-| [`improvement`](skills/improvement/SKILL.md) | Turns the problems of an evaluated run into proposals a person reviews; applies none |
+Evaluation and improvement are self-contained steps, run through `a7k/eval/run.sh INTENT` and `a7k/improve/run.sh INTENT`. Their instructions, references and scripts live under `a7k/eval/` and `a7k/improve/`; they are not separately installed skills. Evaluation measurements are produced by `a7k/eval/scripts/eval_run.py`.
 
-Use a skill directly only for development or on hosts that do not use the Helm charts.
-
-### Install from the private repository
-
-Hermes must authenticate through its GitHub source. Use either:
-
-- a fine-grained `GITHUB_TOKEN` or `GH_TOKEN` limited to `alphaseek-org/alphaseek` with repository contents read access; or
-- a valid GitHub CLI session from `gh auth login`.
-
-Add the repository as a reusable tap, then install a skill:
-
-```sh
-hermes skills tap add alphaseek-org/alphaseek
-hermes skills install alphaseek-org/alphaseek/skills/evaluation
-```
-
-Do not use a private `raw.githubusercontent.com` URL. Hermes' direct-URL source does not attach GitHub credentials, while its GitHub source does. Never commit access tokens or place literal tokens in installation commands.
-
-### Other Agent Skills hosts
-
-Copy any reviewed skill directory (`skills/<skill-name>/`, or `intents/<name>/skills/<skill-name>/`) into that host's skill directory, or point its loader at that directory's `SKILL.md`. Hosts differ in delegation, web access, concurrency, background completion, and filesystem support, so a skill checks what the host offers and falls back to sequential execution or returned artifacts when needed.
+A reviewed intent-local skill can be copied into another Agent Skills host's skill directory. Hosts differ in delegation, web access, concurrency and filesystem support, so the skill must state the capabilities it needs and its fallback behavior.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `skills/` | The system's own Agent Skills, `evaluation` and `improvement`: instructions, references and scripts, each standalone |
-| `intents/` | Research intents, a directory each: `intent.md` (the target), `practice.md` (the suggested way) and `skills/` (the Agent Skills the practice runs on; six for `a-share`, each standalone, with its own copy of the shared sourcing rules) |
-| `a7k/` | The steps of a run, each with a `run.sh` the image runs: `exec` (executes an intent from `intents/`, `a7k/exec/run.sh a-share`), `eval` (evaluates the whole report of the latest run of an intent) and `improve` (turns its problems into proposals); each step is given the intent it works on, and `eval` and `improve` are intents with their `intent.md` and `practice.md`. `a7k/workflow.sh INTENT` runs them in turn. The common script they all call is `a7k/scripts/run.sh` (with its tests) |
+| `intents/` | Research intents, a directory each: required `intent.md` (the target), optional `practice.md` (the suggested way), `references/` and `skills/` (the intent's reusable methods) |
+| `a7k/` | The steps of a run, each with a `run.sh` the image runs: `exec` (executes an intent from `intents/`, `a7k/exec/run.sh a-share`), `eval` (evaluates the whole report of the latest run of an intent), `oppo` (challenges the result), `epsilon` (explores overlooked candidates and fit gaps) and `improve` (turns supported problems into proposals); each step is given the intent it works on, and `eval`, `oppo`, `epsilon` and `improve` are intents with their `intent.md` and `practice.md`. `a7k/local.sh INTENT [ROUNDS]` runs them on one machine, each step in its own container (exec with epsilon, then eval with oppo, then improve), then applies the intent-scoped proposals. The common script they all call is `a7k/scripts/run.sh` (with its tests) |
 | `tools/` | Tools the agent can call, starting with the Flame plugin (`tools/flame`) |
-| `mcps/` | MCP servers (`sr1`, `crawler`) |
+| `mcps/` | MCP servers (`sr1`, `flmweb`) |
 | `images/` | The image builds: `Dockerfile.hermes` and `Dockerfile.mcps`, each with its own `.dockerignore` |
 | `scripts/` | The platform installer and its tests |
 | `helm/alphaseek/` | The Helm chart: intent CronWorkflows and the MCP servers |
@@ -117,7 +93,7 @@ Copy any reviewed skill directory (`skills/<skill-name>/`, or `intents/<name>/sk
 
 Two images are built by the [`ci.yaml`](.github/workflows/ci.yaml) workflow and published to the xflops Docker Hub account:
 
-- `docker.io/xflops/a7k-hermes` from [`images/Dockerfile.hermes`](images/Dockerfile.hermes): Hermes with the skills, the intents, the tools, and flamepy
+- `docker.io/xflops/a7k-hermes` from [`images/Dockerfile.hermes`](images/Dockerfile.hermes): Hermes with the research steps, intents and their optional skills, tools, and flamepy
 - `docker.io/xflops/a7k-mcps` from [`images/Dockerfile.mcps`](images/Dockerfile.mcps): both MCP servers; each Deployment starts one of them
 
 The workflow checks Python formatting and lint (`ruff format --check .` and `ruff check .`, configured in [`ruff.toml`](ruff.toml); fix with `ruff format .` and `ruff check --fix .`) and runs the unit tests for `tools/`, `scripts/` and `mcps/` first. An image is built only if all of them pass. Pull requests run the checks and build each image without pushing it. Pushes to `main` and `v*` tags run the same, then a separate push step publishes `latest` and a `sha-` tag (`main`) or the version (`v*`). Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.

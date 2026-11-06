@@ -1,22 +1,66 @@
 # a7k
 
-The steps of a run: **exec** executes an intent, **eval** evaluates the whole report of that run, **improve** turns the problems of the run into proposals a person reviews. Each is a directory with a `run.sh`, and the image runs only these. None is bound to an intent: each is given the intent it works on, so a new intent in [`intents/`](../intents) needs no change here. The steps do not refer to each other; what they share is in [`scripts/`](scripts).
+The steps of a run. Each is a directory with a `run.sh` that the image runs. None is bound to an intent: each is given the intent it works on, so a new intent in [`intents/`](../intents) needs no change here. The steps do not refer to each other; what they share is in [`scripts/`](scripts).
 
-| Step | Run | What it holds |
+| Step | Run | What it does |
 |---|---|---|
 | [`exec/`](exec) | `a7k/exec/run.sh INTENT` | Executes an intent from [`intents/`](../intents), for example `a-share` |
-| [`eval/`](eval) | `a7k/eval/run.sh INTENT` | The `intent.md` and `practice.md` of the evaluation, which evaluates the latest run of the intent it is given |
-| [`improve/`](improve) | `a7k/improve/run.sh INTENT` | The `intent.md` and `practice.md` of the improvement, which works from the latest run of the intent it is given |
+| [`eval/`](eval) | `a7k/eval/run.sh INTENT` | Evaluates the whole report of the run; holds `references/evaluation.md` and `scripts/eval_run.py` |
+| [`oppo/`](oppo) | `a7k/oppo/run.sh INTENT` | Challenges the result's conclusions, source counts and independence; unresolved objections stay explicit |
+| [`epsilon/`](epsilon) | `a7k/epsilon/run.sh INTENT` | Explores overlooked candidates, including poor-fit ones, with failed criteria, missing evidence and conditions for reconsideration |
+| [`improve/`](improve) | `a7k/improve/run.sh INTENT` | Turns the run's problems into proposals (details below); holds `references/improvement.md` and `scripts/check_proposals.py` |
 
-The steps share one report directory for each run of an intent, `report/<intent>/<run>/`: exec writes the run there, eval adds `eval.json`, `eval.md` and its evidence and handoff, and improve reads the run and the evaluation and adds `improve.md` and its `proposals/`, each a change to what the run was built on, `intents/<intent>/` (its practice, references, skills and tool descriptions). Nothing in an intent, a practice, a skill or a tool description gives an absolute path: they use `intents/`, `skills/` and `report/`, which are relative to the workspace the runner sets up.
+Run one step with `a7k/<step>/run.sh INTENT`, or with Compose `STEP=<step> docker compose --profile run run --rm run`.
 
-`a7k/workflow.sh INTENT [ROUNDS]` runs, ROUNDS times (default 1), the steps in turn on an intent: exec, then eval, then improve, then apply. The apply step puts the proposals of the improve step into the intent with `scripts/apply.sh --partial`, in the repository the script is in (or the one `ALPHASEEK_REPO` names). In a container that is the image's own copy of `intents/`, which belongs to the Hermes user, so the next round's exec runs on the improved practice, references and skills: a loop of exec, eval, improve, apply. The improvements last as long as the container does; on a laptop the target is the checkout, where `apply.sh` will not overwrite a file that has uncommitted changes. A step that fails does not stop the next one, because a run that stopped early is still evaluated, and the exit status is the first failure's. With compose, `STEP=workflow ROUNDS=3`.
+## Reports
 
-`scripts/run.sh DIR` is the common script each `run.sh` calls, with the directory of its intent. It runs one intent non-interactively, with the intent's own practice and skills:
+The steps share one directory per run, `report/<intent>/<run>/`:
 
-1. It sets up the workspace, its working directory: `intents/` and `skills/` (the repository's, read-only) and `report/`; an intent that is run itself gets a new `report/<intent>/<run>/`, whose name is in `ALPHASEEK_RUN`, and a step given an intent (`ALPHASEEK_INTENT`) works in the runs of that intent.
-2. It adds the intent's `skills/` and the system's [`skills/`](../skills) to Hermes's skill directories and preloads the skills the practice declares.
-3. It runs Hermes with no prompt of its own: the body of `intent.md` is the system prompt (`HERMES_EPHEMERAL_SYSTEM_PROMPT`) followed by the deployment's tool list, the body of `practice.md` is the prompt, and `scripts/resume.md` is what it says when it resumes.
-4. It writes the report, and resumes the session while the files the intent and the practice require are missing and time remains (`scripts/test_run.py` has its tests).
+| Step | Writes |
+|---|---|
+| exec | the run's reports |
+| eval | `eval.json`, `eval.md`, its evidence and handoff |
+| oppo | `oppo.md`, `oppo_evidence.md`, `oppo_handoff.md` |
+| epsilon | `epsilon.md`, `epsilon_evidence.md`, `epsilon_handoff.md` |
+| improve | `improve.md`, `improve_phases.json`, `improve_validation.json`, `improve_handoff.md`, `proposals/` |
 
-`scripts/apply.sh RUN_DIR [--dry-run] [--force] [--partial]` applies the proposals of an improve run to the repository, once you have looked at them. `RUN_DIR` is the run's report directory (`./data/<intent>/<run>/` on a laptop). The improvement step changes an intent's own practice, references and skills and nothing else, so only `proposals/intents/` is applied: its files are copied to the same paths, and the patches that change only files under `intents/` and that no copied file covers are applied with `git apply`. A problem in the system itself (the steps, the runner, the evaluation, the shared skills, the tools) is a finding for the development of AlphaSeek: a patch that touches anything outside `intents/` is skipped and said so. The script commits and pushes nothing, so `git diff` shows what changed, and you commit and push later. It stops without changing anything if a file it would overwrite has uncommitted changes of its own (`--force` overwrites them) or a patch does not apply; `--partial` instead applies what can be applied and says what it left, which is what `workflow.sh` uses so that one bad patch does not cost a good file; `--dry-run` only lists what it would do. The improve step proposes the whole changed file at its own path, which is copied and cannot be malformed; a patch, which can be, is only an extra.
+- Paths in an intent, practice or skill are relative (`a7k/`, `intents/`, `report/`) to the workspace the runner sets up.
+- Oppo reads only the run's result files, never the evaluation, and may find no supported objection.
+- Epsilon works from the intent's target alone, keeps its scope and as-of cutoff, and may gather new evidence. A candidate stays exploratory until it passes every original criterion.
+- Neither rewrites the final report, its plan or the repository. Both write Simplified Chinese reports and `complete`, `incomplete` or `failed` handoffs.
+
+## Improve
+
+- Proposes, from the latest run: missing research phases, reusable scripts (a skill only for judgment code cannot carry, with the reason), simplification (merge, shorten, drop) and bounded concurrent work. A script saves tokens: the agent runs it and reads a short output.
+- Writes `improve_phases.json`: for every phase of the effective practice, its inputs, outputs, occurrence evidence, script or skill action, and the capability it needs (observed tools, availability, limits, fallback). Unknown stays explicit; system gaps are findings for development.
+- Reviews its own proposals with the vendored [`code-review`](improve/skills) skill and fixes them until no Blocker, High or Medium finding is left.
+- `scripts/check_proposals.py` checks the inventory, the script and skill files and the practice's declarations, writes `improve_validation.json`, and blocks completion on invalid output. The workflow skips application if improvement fails.
+
+## Local workflow
+
+`a7k/local.sh INTENT [ROUNDS]` (ROUNDS default 1) runs from the host: exec with epsilon, then eval with oppo, then improve, then apply. The Helm workflow has the same stages (the CPU-only schedule runs exec alone).
+
+- **One container per step** (`podman compose run`, from `compose.yaml`), each with a Hermes home (`a7k_home_<step>`) and a Flame sandbox (`a7k-local-<step>`) of its own, because two Hermes processes cannot share a home.
+- **Shared:** the reports, `./work/data/<intent>/<run>/` (the history of the runs), and the intents, `./work/intents`, copied from the checkout's `intents/` the first time an intent is run and then kept, so the improvements last across runs.
+- **One run per round:** the round names it up front (`ALPHASEEK_RUN`); the steps do not read each other's reports.
+- **Apply** is a container too (`STEP=apply`): `scripts/apply.sh --partial` puts the improve step's proposals into `work/intents`, so the next round runs on the improved intent. The checkout is not changed. `diff -r intents work/intents` shows what the improvements changed; `rm -rf work/intents/<intent>` starts over.
+- **A failed step does not stop the next** (a run that stopped early is still evaluated); the exit status is the first failure's.
+- **Options:** `A7K_SEQUENTIAL=1` runs a stage's steps one after another. Each step's output is prefixed with its name.
+
+## The common runner
+
+`scripts/run.sh DIR` runs one intent non-interactively, with the intent's own practice and skills:
+
+1. Sets up the workspace (`a7k/`, `intents/`, `report/`). A run of an intent gets a new `report/<intent>/<run>/` named in `ALPHASEEK_RUN`; a step given an intent (`ALPHASEEK_INTENT`) works in that intent's runs.
+2. Adds only the running intent's `skills/` to Hermes's skill directories and preloads the skills its practice declares. There is no global skill directory; evaluation and improvement use their step-local references and scripts.
+3. Runs Hermes with the body of `intent.md` as the system prompt (`HERMES_EPHEMERAL_SYSTEM_PROMPT`) followed by the deployment's tool list, the body of `practice.md` as the prompt, and `scripts/resume.md` for a resume.
+4. Writes the report and resumes while required files are missing and time remains (`scripts/test_run.py` has the tests).
+
+## Applying proposals
+
+`scripts/apply.sh RUN_DIR [--dry-run] [--force] [--partial]` applies an improve run's proposals once you have looked at them. `RUN_DIR` is the run's report directory (`./work/data/<intent>/<run>/` on a laptop).
+
+- Only `proposals/intents/` is applied: its files are copied to the same paths, and patches that change only files under `intents/` (and that no copied file covers) go through `git apply`. Anything outside `intents/` (the steps, the runner, the evaluation, shared instructions, tools) is a finding for development: it is skipped and said so.
+- The improve step proposes whole changed files, which cannot be malformed; a patch is only an extra.
+- Nothing is committed or pushed; `git diff` shows what changed.
+- It stops without changing anything when a file it would overwrite has uncommitted changes (`--force` overwrites) or a patch does not apply. `--partial` (what `local.sh` uses) applies what it can and says what it left. `--dry-run` only lists what it would do.

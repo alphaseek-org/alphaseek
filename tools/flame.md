@@ -5,8 +5,8 @@ Hermes tools that run code on a [Flame](https://xflops.io) cluster instead of th
 | Tool | Runs | State | Use it for |
 |---|---|---|---|
 | `run` | one shell command | stateful | steps that build on each other |
-| `run_code` | one Python or shell script, or a skill's script (`script`, `args`) | stateful | same sandbox as `run` |
-| `run_codes` | 1-64 snippets at once, one executor each | stateless | independent fan-out work |
+| `run_code` | Python or shell source (`code`), or a Python file at an absolute host path (`script`, `args`) | stateful | same sandbox as `run` |
+| `run_codes` | 1-64 source snippets (`codes`) or Python file entries (`scripts`), one executor each | stateless | independent fan-out work |
 
 All three return JSON `{exit_code, stdout, stderr}` (`run_codes` returns an array in input order). A nonzero `exit_code` is a normal result; in `run_codes`, `-1` means that snippet could not run.
 
@@ -50,7 +50,11 @@ What that costs:
 
 The plugin copes with a long-lived sandbox changing under it. If it was closed, the next one is created under the same name with a numeric suffix (`-1`, `-2`, ...), because a closed session keeps its id in Flame. A suspended sandbox is resumed, and starts fresh. If the sandbox is closed or deleted while a call is using it, the call is retried once on a reopened one.
 
-A skill that ships a script names it in its `SKILL.md`; `run_code` takes it as `script` (`<skill>/scripts/<name>.py`, read from the installed skills) with a list of `args`, writes it into the sandbox's `/tmp/alphaseek` and runs it there with those arguments. The script can then start itself again as a background process, which is how a step longer than one call is run.
+`run_code` accepts either inline source in `code`, or `script` with an absolute path to a Python file on the host and an optional list of string `args`. `run_codes` accepts either source snippets in `codes`, or `scripts`: a list of entries shaped as `{script, args}`, each with an absolute host path and optional arguments. Relative script paths are rejected, and so is a path that, once symlinks are resolved, is outside the script roots: `ALPHASEEK_SCRIPT_ROOTS` (`:`-separated), by default `ALPHASEEK_ROOT`, the deployment's copy of the repository, and the agent's workspace (`$HERMES_HOME/workspace`, where a run writes its reports and tests the scripts it proposes), so that a step's own scripts and a run's proposed scripts run but other host files, such as keys and config, cannot be read. Each source file must be a regular UTF-8 file of at most 1 MiB (1,048,576 bytes); symlinks to regular files inside the roots are supported, while directories, devices and pipes are rejected before reading. File-based execution supports Python; inline source may use Python or shell.
+
+For a file-based call, the plugin reads the host file, ships its source to the remote executor, writes a temporary Python file there, and executes it with the given arguments. The original absolute host path does not exist remotely. In the stateful sandbox, the materialized remote file can be run again; use the remote filename, not the host path. Make each script self-contained: neighboring host files, imports and input files are not copied automatically, and `run_codes` tasks share no files or ordering. The tools load the exact path supplied, if it is under a root, and have no knowledge of intent or skill directory layouts.
+
+You may instead read a local file with the host's file or terminal capabilities and pass its contents as `code` or entries in `codes`. Include the inputs each snippet needs. Evaluation measurements run on the host, where the report files are available.
 
 ## Enable
 

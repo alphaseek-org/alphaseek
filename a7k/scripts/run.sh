@@ -1,7 +1,7 @@
 #!/bin/sh
-# Run one AlphaSeek intent non-interactively, with the intent's own practice and skills: the script the steps (exec, eval,
-# improve) have in common. Usage: a7k/scripts/run.sh DIR, where DIR holds intent.md, the target, practice.md, the suggested
-# way, and optionally skills/.
+# Run one AlphaSeek intent non-interactively, with the intent's own practice and skills: the script the steps (exec,
+# eval, oppo, epsilon, improve) have in common. Usage: a7k/scripts/run.sh DIR, where DIR holds intent.md, the target,
+# practice.md, the suggested way, and optionally skills/.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)" # the run changes its working directory, so what is needed later is found now
@@ -20,11 +20,8 @@ practice_file="$dir_of_intent/practice.md"
 # have a practice, and a practice need not run on skills (`skills: []` or no `skills`): no skills are then preloaded.
 skills=""
 if [ -r "$practice_file" ]; then
-skills="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
-  /^skills:/ { sub(/^skills:[ \t]*\[/, ""); sub(/\][ \t]*(#.*)?$/, ""); gsub(/[ \t]*,[ \t]*/, ","); gsub(/^[ \t]+|[ \t]+$/, ""); print }' "$practice_file")"
-# One or more lowercase names, comma-separated. The C locale keeps [a-z] from matching capitals.
-if [ -n "$skills" ] && ! printf '%s' "$skills" | LC_ALL=C grep -Eq '^[a-z0-9-]+(,[a-z0-9-]+)*$'; then
-  echo "the skills of the practice of intent $intent must be names (lowercase letters, digits, hyphens): skills: [name, ...]" >&2
+if ! skills="$(python3 "$here/declared_skills.py" "$practice_file")"; then
+  echo "the skills of the practice of intent $intent must be an inline list of names (lowercase letters, digits, hyphens): skills: [name, ...]" >&2
   exit 2
 fi
 fi
@@ -32,13 +29,10 @@ fi
 # Non-secret config from the chart; the key stays in the environment.
 cp "$config" "$home/config.yaml"
 
-# The skills of the run: the intent's own (<intent dir>/skills) and the system's ($root/skills) become Hermes's external
-# skill directories in the copy of the config, so the config does not name them. A config that sets its own
-# `skills.external_dirs` is left as it is.
+# The intent's own skills become Hermes's external skill directory in the copy of the config. System steps keep
+# their instructions, references and scripts with the step. A config with its own skills.external_dirs is left as it is.
 skill_dirs=""
-for d in "$dir_of_intent/skills" "$root/skills"; do
-  [ ! -d "$d" ] || skill_dirs="$skill_dirs $d"
-done
+[ ! -d "$dir_of_intent/skills" ] || skill_dirs="$dir_of_intent/skills"
 if [ -n "$skill_dirs" ] && ! grep -q 'external_dirs:' "$home/config.yaml"; then
   if grep -q '^skills:[[:space:]]*$' "$home/config.yaml"; then
     awk -v dirs="$skill_dirs" '{ print } /^skills:[ \t]*$/ { print "  external_dirs:"; n = split(dirs, a, " "); for (i = 1; i <= n; i++) print "    - " a[i] }' \
@@ -83,29 +77,38 @@ else
 fi
 
 # The workspace of a run is its working directory, so every path the intent, the practice and the skills use is relative to
-# it: intents/ and skills/ are the repository's (read-only), and the reports are in report/<intent>/<run>/. A step is
-# given the intent it works on (ALPHASEEK_INTENT: the evaluation and the improvement of an intent's run) and works in the
-# run directories of that intent; an intent that is run itself gets a new run directory, named with the UTC date, the
-# time and the pod, never reused, and the name of it is in ALPHASEEK_RUN.
+# it: intents/ and a7k/ point to the repository; reports are in report/<intent>/<run>/. A step is
+# given the intent it works on (ALPHASEEK_INTENT: the evaluation, opposition, exploration and improvement of an intent's run) and works in the
+# run directories of that intent, the one named in ALPHASEEK_RUN when the workflow set it, else the newest; an intent that is run itself gets
+# a new run directory, named with the UTC date, the time and the pod, never reused (or the name the workflow gave it in
+# ALPHASEEK_RUN), and the name of it is in ALPHASEEK_RUN.
 ws="$home/workspace"
 mkdir -p "$ws/report" "$home/log"
 ln -sfn "$root/intents" "$ws/intents"
-ln -sfn "$root/skills" "$ws/skills"
+ln -sfn "$root/a7k" "$ws/a7k"
 cd "$ws"
 who="$(printf '%s' "${HOSTNAME:-local}" | tr -c 'A-Za-z0-9._-' '-')"
 stamp="$(date -u +%Y%m%d-%H%M%S)"
 if [ -n "${ALPHASEEK_INTENT:-}" ]; then
   report_root="report/$ALPHASEEK_INTENT"
   report="$home/log/$intent-$stamp-$who.md"
+  # A workflow that runs steps side by side names the run for all of them (ALPHASEEK_RUN); a step that starts
+  # before the run's own step has made the directory makes it, and works in it
+  [ -z "${ALPHASEEK_RUN:-}" ] || mkdir -p "$report_root/$ALPHASEEK_RUN"
 else
   report_root="report/$intent"
   mkdir -p "$report_root"
-  run="$stamp-$who"
-  n=1
-  until mkdir "$report_root/$run" 2>/dev/null; do # fails if the directory exists: runs can start in the same second
-    n=$((n + 1))
-    run="$stamp-$who-$n"
-  done
+  if [ -n "${ALPHASEEK_RUN:-}" ]; then # the run is named by the workflow, which the other steps of it know
+    run="$ALPHASEEK_RUN"
+    mkdir -p "$report_root/$run"
+  else
+    run="$stamp-$who"
+    n=1
+    until mkdir "$report_root/$run" 2>/dev/null; do # fails if the directory exists: runs can start in the same second
+      n=$((n + 1))
+      run="$stamp-$who-$n"
+    done
+  fi
   ALPHASEEK_RUN="$run"
   export ALPHASEEK_RUN
   report="$report_root/$run/hermes.md"
@@ -125,7 +128,15 @@ front() { # the front matter value of $1 in the file $2 (the intent's by default
 }
 required_files="$(front reports)"
 extra_files=""
-[ ! -r "$practice_file" ] || extra_files="$(front reports "$practice_file")"
+completion_check=""
+if [ -r "$practice_file" ]; then
+  extra_files="$(front reports "$practice_file")"
+  completion_check="$(front completion_check "$practice_file")"
+fi
+if [ -n "$completion_check" ] && [ ! -r "$dir_of_intent/$completion_check" ]; then
+  echo "the completion_check of the practice of intent $intent is not a readable file: $dir_of_intent/$completion_check" >&2
+  exit 2
+fi
 [ -z "$extra_files" ] || required_files="${required_files:+$required_files,}$extra_files"
 required_files="$(printf '%s' "$required_files" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -)" # each file once
 required_sections="$(front sections)"
@@ -159,6 +170,12 @@ missing() {
       grep -qF -- "$h" "$first" || gaps="$gaps [$h]"
     done
     unset IFS
+    # A step may validate its generated artifacts beyond file presence. The checker owns its diagnostics;
+    # the step's practice tells the agent how to inspect and repair them on resume.
+    if [ -n "$completion_check" ] && ! python3 "$dir_of_intent/$completion_check" \
+      --run "$(dirname "$first")" --intent-dir "$root/intents/${ALPHASEEK_INTENT:-$intent}" >&2; then
+      gaps="$gaps [completion check failed]"
+    fi
   fi
   printf '%s' "$gaps"
 }
@@ -174,6 +191,7 @@ while [ "$status" -eq 0 ] && [ -n "$required_files" ]; do
   elapsed=$(( ($(date +%s) - started) / 60 ))
   if [ "$attempt" -ge "$resumes" ] || [ "$elapsed" -ge $((budget - 20)) ]; then
     echo "incomplete after $elapsed minutes: missing$gaps" >&2
+    [ -z "$completion_check" ] || status=1
     break
   fi
   attempt=$((attempt + 1))

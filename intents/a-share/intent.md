@@ -2,7 +2,7 @@
 # The final report.
 reports: [a_share_pick.md]
 sections: [### 今日买入计划, ### 方法与数据缺口]
-budget_minutes: 80
+budget_minutes: 120
 ---
 
 # Intent: a-share
@@ -53,13 +53,17 @@ Write only under `report/a-share/<run>/`; other paths are not writable.
 
 **Time.**
 - The report states its start and end (in the reader's time zone, from the system clock) and its duration, and they match the clock.
-- The budget is about 80 minutes, a ceiling for stopping and not a target; the job is killed at 90 minutes. A part cut short is named in the report with what is missing.
+- The budget is about 120 minutes, a ceiling for stopping and not a target; the job is killed at 130 minutes. A part cut short is named in the report with what is missing.
 
 ## Suggestions
 
 These are not part of the definition of success. They say what a good decision usually takes into account, so a run that leaves one out says why.
 
-- **Industry trend.** How the AI industry moved over the horizon, layer by layer (power, hardware, software and platforms, models, applications), in China and in the United States, and which layers are rising, flat or falling.
+- **Industry trend.** How the AI industry moved over the horizon, layer by layer (power, hardware, software and platforms, models, applications), in China and in the United States, and which layers are rising, flat or falling. The signals are more than sales and prices, and the earlier ones come first:
+  - research papers (e.g. arXiv) that show which techniques are moving from the lab to products, and who is behind them;
+  - investment: funding rounds, large capital commitments and acquisitions, in China and in the United States, and what they say about where money expects demand;
+  - the news and blogs of the leading AI companies (e.g. OpenAI, Anthropic, Google): model and product releases, pricing, capacity and partnerships;
+  - start-ups: what they build, who funds them and who adopts them, as early signs of a layer rising or a leader at risk.
 - **Companies.** The leading companies of China and of the United States: what they disclose about demand, spending, orders and dependence, and what that means for the Chinese names that supply or compete with them.
 - **Government policy.** The policy of China and of the United States that bears on the industry: regulation, export controls, subsidies and procurement, and what is announced against what is in force.
 - **Macro economy.** The state of the Chinese and of the American economy as of the cutoff: growth and demand, prices, rates, money and credit, and the exchange rate, as they bear on A-share AI equities.

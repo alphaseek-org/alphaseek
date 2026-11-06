@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
-# AlphaSeek MCP servers (sr1, crawler and stocks) in one image. Build from the repository root:
+# AlphaSeek MCP servers (sr1, flmweb and stocks) in one image. Build from the repository root:
 #   docker build -f images/Dockerfile.mcps -t REGISTRY/a7k-mcps:TAG .
-# Each Deployment picks its server with a command: python /app/sr1/server.py, python /app/crawler/server.py or python /app/stocks/server.py.
+# Each Deployment picks its server with a command: python /app/sr1/server.py, python /app/flmweb/server.py or python /app/stocks/server.py.
 FROM python:3.12-slim
 
-# The servers embed flamepy.app, so the image carries flamepy and datasets itself; the stocks server downloads with akshare. The packages the
-# Flame executors need (vLLM and torch for sr1; requests, markitdown, trafilatura for the crawler) are
+# The servers embed flamepy.app, so the image carries flamepy and datasets itself; the stocks server downloads with akshare and flmweb searches with ddgs. The packages the
+# Flame executors need (vLLM and torch for sr1; requests, markitdown, trafilatura for flmweb) are
 # listed in each server's pyproject.toml and installed by Flame on the executors, not here.
-RUN pip install --no-cache-dir "mcp>=1.9,<2" uvicorn prometheus_client "flamepy>=0.7.0" datasets "akshare>=1.20" \
+RUN pip install --no-cache-dir "mcp>=1.9,<2" uvicorn prometheus_client "flamepy>=0.7.0" datasets "akshare>=1.20" ddgs \
  && useradd --create-home --uid 10001 mcp \
  && mkdir /data && chown mcp /data
 
@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir "mcp>=1.9,<2" uvicorn prometheus_client "flamepy>
 WORKDIR /app
 # Owned by the runtime user: flamepy.app writes its package to <cwd>/dist.
 COPY --chown=mcp:mcp mcps/sr1 sr1
-COPY --chown=mcp:mcp mcps/crawler crawler
+COPY --chown=mcp:mcp mcps/flmweb flmweb
 COPY --chown=mcp:mcp mcps/stocks stocks
 
 USER mcp
