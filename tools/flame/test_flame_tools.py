@@ -108,7 +108,9 @@ class FakeSession:
 class Tests(unittest.TestCase):
     def setUp(self):
         sandbox._handle = session._handle = None
-        patcher = mock.patch.dict(os.environ, {"ALPHASEEK_FLAME_ID": "t1", "ALPHASEEK_SCRIPT_ROOTS": tempfile.gettempdir()})
+        patcher = mock.patch.dict(
+            os.environ, {"ALPHASEEK_FLAME_ID": "t1", "ALPHASEEK_SCRIPT_ROOTS": tempfile.gettempdir()}
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
         FakeSandbox.boxes.clear()
@@ -372,7 +374,11 @@ class Tests(unittest.TestCase):
             self.assertNotIn(host, str(caught.exception))
 
     def test_by_default_the_repository_and_the_agent_workspace_are_script_roots(self):
-        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as other:
+        with (
+            tempfile.TemporaryDirectory() as repo,
+            tempfile.TemporaryDirectory() as home,
+            tempfile.TemporaryDirectory() as other,
+        ):
             proposed = Path(home, "workspace", "report", "x", "run", "proposals", "check.py")
             proposed.parent.mkdir(parents=True)
             proposed.write_text("print('ok')\n")
@@ -421,7 +427,10 @@ class Tests(unittest.TestCase):
             if os.name == "posix":
                 paths.append(os.devnull)
             for path in paths:
-                with self.subTest(path=path), mock.patch.dict(os.environ, {"ALPHASEEK_SCRIPT_ROOTS": os.pathsep.join([host, "/dev"])}):
+                with (
+                    self.subTest(path=path),
+                    mock.patch.dict(os.environ, {"ALPHASEEK_SCRIPT_ROOTS": os.pathsep.join([host, "/dev"])}),
+                ):
                     with mock.patch.object(common.os, "close", wraps=os.close) as close:
                         with self.assertRaisesRegex(common.ToolError, "regular file"):
                             common.script_source(path, [])

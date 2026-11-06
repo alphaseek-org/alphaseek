@@ -54,9 +54,7 @@ def _remember(key: tuple[str, int], hits: list[dict], now: float) -> None:
         _cache[key] = (now, [dict(h) for h in hits])
 
 
-def search(
-    query: str, max_results: int = 10, *, fetch=_ddg, sleep=time.sleep, clock=time.monotonic
-) -> list[dict]:
+def search(query: str, max_results: int = 10, *, fetch=_ddg, sleep=time.sleep, clock=time.monotonic) -> list[dict]:
     """The hits for the query, without those that have no URL; [] when every engine answered with nothing.
 
     Raises RuntimeError naming each engine and why it failed when none of them answered.

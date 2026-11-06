@@ -244,7 +244,9 @@ def validate(run: Path, intent_dir: Path) -> list[str]:
         if not isinstance(availability, str) or availability not in ("available", "unavailable", "unknown"):
             issues.append(f"{label}: invalid availability {availability!r}")
         runtime_tools = capability.get("tools")
-        if not isinstance(runtime_tools, list) or any(not isinstance(tool, str) or not tool.strip() for tool in runtime_tools):
+        if not isinstance(runtime_tools, list) or any(
+            not isinstance(tool, str) or not tool.strip() for tool in runtime_tools
+        ):
             issues.append(f"{label}: tools must be a list of nonempty runtime IDs")
         elif availability == "available" and not runtime_tools:
             issues.append(f"{label}: available capability requires at least one runtime tool ID")

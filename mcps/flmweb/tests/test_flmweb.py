@@ -494,7 +494,11 @@ class WebSearchTests(unittest.TestCase):
         return {"title": title, "href": url, "body": body}
 
     def test_hits_have_title_url_and_a_short_snippet_and_skip_results_without_a_url(self):
-        rows = [self.row(title=" A ", body="word " * 200), self.row(url="", title="no url"), self.row("https://b.test", "B")]
+        rows = [
+            self.row(title=" A ", body="word " * 200),
+            self.row(url="", title="no url"),
+            self.row("https://b.test", "B"),
+        ]
         hits = websearch.search("q", 5, fetch=lambda q, n, engine: rows)
         self.assertEqual([h["url"] for h in hits], ["https://a.test", "https://b.test"])
         self.assertEqual(hits[0]["title"], "A")
@@ -545,7 +549,9 @@ class WebSearchTests(unittest.TestCase):
 
         first = run("Hello  World", 3)
         first[0]["title"] = "changed by the caller"
-        self.assertEqual(run("hello world", 3)[0]["title"], "A")  # the same question; the cache is not shared with callers
+        self.assertEqual(
+            run("hello world", 3)[0]["title"], "A"
+        )  # the same question; the cache is not shared with callers
         self.assertEqual(len(calls), 1)
         run("hello world", 4)  # another limit is another question
         self.assertEqual(len(calls), 2)
@@ -567,7 +573,9 @@ class WebSearchTests(unittest.TestCase):
     def test_the_cache_is_bounded(self):
         with mock.patch.object(websearch, "CACHE_ENTRIES", 2):
             for i in range(4):
-                websearch.search(f"q{i}", 3, fetch=lambda q, n, e: [self.row()], sleep=lambda s: None, clock=lambda: float(i))
+                websearch.search(
+                    f"q{i}", 3, fetch=lambda q, n, e: [self.row()], sleep=lambda s: None, clock=lambda now=float(i): now
+                )
         self.assertEqual(len(websearch._cache), 2)
 
     def test_the_ddgs_package_is_called_with_the_query_limit_and_engine(self):

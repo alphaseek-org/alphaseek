@@ -395,8 +395,10 @@ class RunIntentTests(Harness):
         self.assertIn('-v "$intents:/opt/alphaseek/intents"', text)
         compose = (REPO / "compose.yaml").read_text()
         self.assertIn("name: ${A7K_HOME_VOLUME:-a7k_data}", compose)
-        self.assertIn("${A7K_REPORTS:-./work/data}:/opt/data/workspace/report", compose)  # the reports every step shares
-        self.assertIn("STEP\" = apply", compose)
+        self.assertIn(
+            "${A7K_REPORTS:-./work/data}:/opt/data/workspace/report", compose
+        )  # the reports every step shares
+        self.assertIn('STEP" = apply', compose)
 
     def test_the_stages_run_exec_with_epsilon_then_eval_with_oppo_then_improve(self):
         runtime = self.tmp / "runtime"
@@ -411,7 +413,9 @@ class RunIntentTests(Harness):
         )
         runner.chmod(0o755)
         env = {**os.environ, "A7K_LOCAL_RUNNER": str(runner), "A7K_REPORTS": str(self.tmp / "reports")}
-        done = subprocess.run([str(runtime / "local.sh"), "a-share"], cwd=self.tmp, env=env, capture_output=True, text=True)
+        done = subprocess.run(
+            [str(runtime / "local.sh"), "a-share"], cwd=self.tmp, env=env, capture_output=True, text=True
+        )
         self.assertEqual(done.returncode, 0, done.stderr)
         seen = events.read_text().splitlines()
         self.assertEqual({seen[0], seen[1]}, {"start exec", "start epsilon"}, seen)

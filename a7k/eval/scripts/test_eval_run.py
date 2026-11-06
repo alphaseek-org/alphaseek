@@ -179,7 +179,9 @@ class Report(unittest.TestCase):
             named = Path(tmp) / "named-run"
             named.mkdir()
             self.assertEqual(eval_run.newest_run(Path(tmp), "a_share_pick.md", "named-run"), named)
-            self.assertEqual(eval_run.newest_run(Path(tmp), "a_share_pick.md", "absent"), run)  # not made yet: the newest
+            self.assertEqual(
+                eval_run.newest_run(Path(tmp), "a_share_pick.md", "absent"), run
+            )  # not made yet: the newest
             self.assertEqual(eval_run.newest_run(Path(tmp), "a_share_pick.md"), run)
 
     def test_no_run(self):

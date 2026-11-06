@@ -109,7 +109,6 @@ async def fetch_pages(urls: list[Any], max_chars: int) -> list[dict[str, Any]]:
     return [dict(result) for result in results]
 
 
-
 def check_search(query: Any, max_results: Any, read: Any, max_chars: Any) -> str:
     if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_LENGTH:
         raise ToolError(f"query must be a non-empty string of at most {MAX_QUERY_LENGTH} characters")
