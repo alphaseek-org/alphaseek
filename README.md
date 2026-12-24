@@ -96,7 +96,9 @@ Two images are built by the [`ci.yaml`](.github/workflows/ci.yaml) workflow and 
 - `docker.io/xflops/a7k-hermes` from [`images/Dockerfile.hermes`](images/Dockerfile.hermes): Hermes with the research steps, intents and their optional skills, tools, and flamepy
 - `docker.io/xflops/a7k-mcps` from [`images/Dockerfile.mcps`](images/Dockerfile.mcps): both MCP servers; each Deployment starts one of them
 
-The workflow checks Python formatting and lint (`ruff format --check .` and `ruff check .`, configured in [`ruff.toml`](ruff.toml); fix with `ruff format .` and `ruff check --fix .`) and runs the unit tests for `tools/`, `scripts/` and `mcps/` first. An image is built only if all of them pass. Pull requests run the checks and build each image without pushing it. Pushes to `main` and `v*` tags run the same, then a separate push step publishes `latest` and a `sha-` tag (`main`) or the version (`v*`). Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.
+The workflow checks Python formatting and lint (`ruff format --check .` and `ruff check .`, configured in [`ruff.toml`](ruff.toml); fix with `ruff format .` and `ruff check --fix .`) and runs the unit tests for `tools/`, `scripts/` and `mcps/` first. An image is built only if all of them pass. Pull requests run the checks and build each image without pushing it. Builds on `main` publish `latest`. Release tags (`v*`) publish the version. Both also publish `sha-<short-sha>` and `run-<run-id>-<attempt>` tags. Use the run tag to deploy a specific build of both images.
+
+To refresh the base images and Python packages, select **Actions → CI → Run workflow** on `main` or run `gh workflow run ci.yaml --ref main`. Manual runs on other branches only build and test. Publishing needs `DOCKER_HUB_USERNAME` (a repository variable or secret) and the secret `DOCKER_HUB_TOKEN`.
 
 ## Publishing safety
 

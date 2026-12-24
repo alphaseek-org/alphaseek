@@ -19,7 +19,7 @@ docker build -f images/Dockerfile.mcps -t REGISTRY/a7k-mcps:TAG .
 ```
 
 - Research steps, intents (with their optional practices and skills), and tools are copied from `a7k/`, `intents/`, and `tools/`. The runner adds only the running intent's local skill directory to `skills.external_dirs`; evaluation and improvement use their own step-local references and scripts directly. No GitHub token is needed at run time.
-- Python packages come from the `PYTHON_PACKAGES` build arg (default `flamepy`, the newest release at build time), installed into `/opt/alphaseek/pylibs` and exposed through `PYTHONPATH`. Change the set with `--build-arg PYTHON_PACKAGES="flamepy==X pkg==Y"`; pin versions for reproducible production builds.
+- Python packages come from the `PYTHON_PACKAGES` build arg (default `flamepy>=0.8.0`, the newest compatible release at build time), installed into `/opt/alphaseek/pylibs` and exposed through `PYTHONPATH`. Change the set with `--build-arg PYTHON_PACKAGES="flamepy==X pkg==Y"`; pin versions for reproducible production builds.
 - Base image: `--build-arg HERMES_IMAGE=...` (default `nousresearch/hermes-agent:latest`; pin a tag or digest).
 
 Adding or changing a skill, intent, tool, or package means rebuilding the image.
@@ -66,7 +66,7 @@ flame:
         package: {storage: "file:///var/lib/flame/packages"}
 ```
 
-`flame.endpoint` and `flame.cacheEndpoint` are optional environment overrides for the servers and the Hermes tools. TLS files and tokens must come from the image or a mounted volume; the chart does not manage them yet.
+`flame.endpoint` and `flame.cacheEndpoint` are optional environment overrides for the servers and the Hermes tools. For mutual TLS, set `flame.tlsSecret` to an existing Secret in the release namespace with `ca.crt`, `tls.crt` and `tls.key`. Hermes, flmweb and sr1 mount it read-only. Keep private keys out of `flame.config`, which is stored in a ConfigMap.
 
 ### Operations
 

@@ -17,6 +17,7 @@ flame:
   # there. Put the whole client config here (current-context, cluster, cache, package, tls) and the chart
   # mounts it into them. TLS files and tokens must come from the image or a volume.
   config: ""
+  tlsSecret: "" # existing Secret containing ca.crt, tls.crt and tls.key for mutual TLS
 
 # Who to contact about this deployment, for the outside services that ask for it. SEC EDGAR refuses clients that do
 # not name one, and a skill that reads EDGAR from the sandbox. Change it to your own address when you

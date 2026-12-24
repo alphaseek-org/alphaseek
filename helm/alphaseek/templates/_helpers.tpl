@@ -36,6 +36,7 @@ env:
   {{- with $root.Values.flame.maxInstances }}
   - {name: ALPHASEEK_MAX_INSTANCES, value: {{ . | quote }}}
   {{- end }}
+  {{- include "alphaseek.flameTlsEnv" $root | nindent 2 }}
   {{- with $root.Values.flame.endpoint }}
   - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
   {{- end }}
@@ -57,6 +58,9 @@ env:
 {{- with .resources }}{{ $resources = mustMergeOverwrite (deepCopy $intent.resources) . }}{{ end }}
 resources: {{- toYaml $resources | nindent 2 }}
 volumeMounts:
+  {{- if $root.Values.flame.tlsSecret }}
+  - {name: flame-tls, mountPath: /etc/flame/tls, readOnly: true}
+  {{- end }}
   - {name: data, mountPath: /opt/data}
   - {name: hermes-config, mountPath: /etc/alphaseek/hermes, readOnly: true}
   {{- with .inputFrom }}
@@ -67,6 +71,10 @@ volumeMounts:
 {{- end -}}
 {{- /* The volumes of that container. Takes a dict with root, name (the intent) and optionally inputFrom, inputWritable and configSuffix (-cpu: the config of the workflow without GPU). */ -}}
 {{- define "alphaseek.intentVolumes" -}}
+{{- with .root.Values.flame.tlsSecret }}
+- name: flame-tls
+  secret: {secretName: {{ . | quote }}}
+{{- end }}
 - name: data
   persistentVolumeClaim:
     claimName: {{ .root.Release.Name }}-{{ .name }}-data
@@ -93,3 +101,11 @@ podAffinity:
         matchLabels:
           workflows.argoproj.io/workflow: {{ "{{workflow.name}}" | quote }}
 {{- end -}}
+
+{{- define "alphaseek.flameTlsEnv" -}}
+{{- if .Values.flame.tlsSecret }}
+- {name: FLAME_CA_FILE, value: /etc/flame/tls/ca.crt}
+- {name: FLAME_CERT_FILE, value: /etc/flame/tls/tls.crt}
+- {name: FLAME_KEY_FILE, value: /etc/flame/tls/tls.key}
+{{- end }}
+{{- end }}
