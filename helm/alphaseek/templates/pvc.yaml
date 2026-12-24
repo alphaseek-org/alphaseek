@@ -1,16 +1,19 @@
-{{- range $name, $intent := .Values.intents }}
+{{- /* Preserve pre-migration claims on upgrade. New runs only use NFS. */ -}}
+{{- if .Release.IsUpgrade }}
+{{- range $suffix := list "a-share-data" "eval-data" "oppo-data" "epsilon-data" "improve-data" "sr1" }}
+{{- $name := printf "%s-%s" $.Release.Name $suffix }}
+{{- with lookup "v1" "PersistentVolumeClaim" $.Release.Namespace $name }}
+{{- if eq (index (.metadata.annotations | default dict) "meta.helm.sh/release-name") $.Release.Name }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ $.Release.Name }}-{{ $name }}-data
+  name: {{ $name }}
   labels: {{- include "alphaseek.labels" $ | nindent 4 }}
-spec:
-  accessModes: [ReadWriteOnce]
-  {{- with $intent.storage.storageClassName }}
-  storageClassName: {{ . | quote }}
-  {{- end }}
-  resources:
-    requests:
-      storage: {{ $intent.storage.size }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec: {{- toYaml .spec | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

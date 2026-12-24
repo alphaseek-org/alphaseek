@@ -1,76 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 626" width="1040" height="626" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 500" width="1040" height="500" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
   <title id="t">AlphaSeek architecture</title>
-  <desc id="d">An Argo CronWorkflow starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the flmweb and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.</desc>
+  <desc id="d">A Kubernetes CronJob starts Hermes. The coordinator uses a workflow skill to delegate to remote Hermes roles on Flame. Reports and methods live on shared NFS.</desc>
   <defs>
     <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#16345F"/>
     </marker>
   </defs>
-  <rect width="1040" height="626" rx="18" fill="#F7F9FC" stroke="#D5DDEA"/>
-  <rect x="24" y="24" width="480" height="380" rx="14" fill="none" stroke="#7B8FB0" stroke-width="1.3" stroke-dasharray="6 5"/>
-  <text x="40" y="48" font-size="12.5" font-weight="600" fill="#51617E" letter-spacing="0.3">helm/alphaseek  ·  one Argo CronWorkflow per intent</text>
-  <rect x="44" y="76" width="132" height="62" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="110.0" y="103.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">CronWorkflow</text>
-  <text x="110.0" y="121.0" text-anchor="middle" font-size="12.5" fill="#51617E">one per intent</text>
-  <rect x="44" y="168" width="132" height="62" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="110.0" y="195.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">LLM endpoint</text>
-  <text x="110.0" y="213.0" text-anchor="middle" font-size="12.5" fill="#51617E">OpenAI-compatible</text>
-  <rect x="44" y="260" width="132" height="62" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="110.0" y="287.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Reports</text>
-  <text x="110.0" y="305.0" text-anchor="middle" font-size="12.5" fill="#51617E">data volume</text>
-  <rect x="208" y="60" width="276" height="324" rx="12" fill="#E9EFFA" stroke="#16345F" stroke-width="2"/>
-  <text x="226" y="86" font-size="16" font-weight="700" fill="#0A1830">Hermes agent</text>
-  <rect x="226" y="100" width="240" height="56" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="346.0" y="124.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Skills</text>
-  <text x="346.0" y="142.0" text-anchor="middle" font-size="12.5" fill="#51617E">trend, macro, top AI, enterprise</text>
-  <rect x="226" y="170" width="240" height="56" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="346.0" y="194.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Intent</text>
-  <text x="346.0" y="212.0" text-anchor="middle" font-size="12.5" fill="#51617E">intents/&lt;name&gt;/intent.md</text>
-  <rect x="226" y="240" width="240" height="68" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="346.0" y="270.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Flame tools</text>
-  <text x="346.0" y="288.0" text-anchor="middle" font-size="12.5" fill="#51617E">run  ·  run_code  ·  run_codes</text>
-  <text x="346.0" y="304.0" text-anchor="middle" font-size="12.5" fill="#51617E">stateful sandbox  ·  parallel snippets</text>
-  <text x="226" y="340" font-size="12" fill="#51617E">a7k-hermes image: skills, intents, tools</text>
-  <path d="M176,107 L208,107" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <path d="M208,199 L176,199" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <path d="M208,291 L176,291" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <rect x="564" y="24" width="452" height="236" rx="14" fill="none" stroke="#7B8FB0" stroke-width="1.3" stroke-dasharray="6 5"/>
-  <text x="580" y="48" font-size="12.5" font-weight="600" fill="#51617E" letter-spacing="0.3">helm/alphaseek  ·  long-lived MCP servers</text>
-  <rect x="584" y="76" width="196" height="86" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="682.0" y="115.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">flmweb MCP</text>
-  <text x="682.0" y="133.0" text-anchor="middle" font-size="12.5" fill="#51617E">crawl · search</text>
-  <text x="682.0" y="149.0" text-anchor="middle" font-size="12.5" fill="#51617E">pages to markdown</text>
-  <rect x="800" y="76" width="196" height="86" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="898.0" y="115.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">sr1 MCP</text>
-  <text x="898.0" y="133.0" text-anchor="middle" font-size="12.5" fill="#51617E">train  ·  search</text>
-  <text x="898.0" y="149.0" text-anchor="middle" font-size="12.5" fill="#51617E">status  ·  stop</text>
-  <path d="M484,134 L564,134" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <text x="524" y="122" text-anchor="middle" font-size="12" fill="#51617E">MCP</text>
-  <text x="524" y="152" text-anchor="middle" font-size="12" fill="#51617E">over HTTP</text>
-  <rect x="780" y="322" width="150" height="56" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
-  <text x="855.0" y="346.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Hugging Face</text>
-  <text x="855.0" y="364.0" text-anchor="middle" font-size="12.5" fill="#51617E">models and datasets</text>
-  <path d="M840,162 L840,322" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <text x="850" y="252" text-anchor="start" font-size="12" fill="#51617E">publish models</text>
-  <rect x="24" y="430" width="992" height="172" rx="14" fill="#FFF6DC" stroke="#E7A924" stroke-width="2"/>
-  <text x="44" y="458" font-size="16" font-weight="700" fill="#0A1830">Flame</text>
-  <text x="104" y="458" font-size="12.5" fill="#51617E">a distributed system for agentic AI  ·  xflops.io</text>
-  <rect x="44" y="484" width="226" height="92" rx="10" fill="#FFFFFF" stroke="#B8730F" stroke-width="1.5"/>
-  <text x="157.0" y="526.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Session manager</text>
-  <text x="157.0" y="544.0" text-anchor="middle" font-size="12.5" fill="#51617E">applications and sessions,</text>
-  <text x="157.0" y="560.0" text-anchor="middle" font-size="12.5" fill="#51617E">task scheduling</text>
-  <rect x="286" y="484" width="226" height="92" rx="10" fill="#FFFFFF" stroke="#B8730F" stroke-width="1.5"/>
-  <text x="399.0" y="526.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Object cache</text>
-  <text x="399.0" y="544.0" text-anchor="middle" font-size="12.5" fill="#51617E">package, weights, and</text>
-  <text x="399.0" y="560.0" text-anchor="middle" font-size="12.5" fill="#51617E">result objects</text>
-  <rect x="528" y="484" width="468" height="92" rx="10" fill="#FFFFFF" stroke="#B8730F" stroke-width="1.5"/>
-  <text x="762.0" y="526.0" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Executors  ·  CPU and GPU</text>
-  <text x="762.0" y="544.0" text-anchor="middle" font-size="12.5" fill="#51617E">fetch pages  ·  run sandboxes and snippets</text>
-  <text x="762.0" y="560.0" text-anchor="middle" font-size="12.5" fill="#51617E">rollouts and training (vLLM, GRPO)</text>
-  <path d="M346,384 L346,430" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <text x="356" y="412" text-anchor="start" font-size="12" fill="#51617E">flamepy.agent</text>
-  <path d="M682,162 L682,430" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <text x="692" y="380" text-anchor="start" font-size="12" fill="#51617E">flamepy.app</text>
-  <path d="M966,162 L966,430" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
-  <text x="956" y="412" text-anchor="end" font-size="12" fill="#51617E">flamepy.app</text>
+  <rect width="1040" height="500" rx="18" fill="#F7F9FC" stroke="#D5DDEA"/>
+  <text x="28" y="36" font-size="18" font-weight="700" fill="#0A1830">AlphaSeek · research workflows on Hermes and Flame</text>
+  <rect x="28" y="72" width="180" height="64" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
+  <text x="118" y="99" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Kubernetes CronJob</text>
+  <text x="118" y="119" text-anchor="middle" font-size="12.5" fill="#51617E">scheduled coordinator</text>
+  <rect x="28" y="174" width="180" height="64" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
+  <text x="118" y="201" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">LLM endpoint</text>
+  <text x="118" y="221" text-anchor="middle" font-size="12.5" fill="#51617E">configured model provider</text>
+  <rect x="28" y="276" width="180" height="64" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
+  <text x="118" y="303" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Reports</text>
+  <text x="118" y="323" text-anchor="middle" font-size="12.5" fill="#51617E">shared NFS volume</text>
+  <rect x="274" y="72" width="360" height="268" rx="12" fill="#E9EFFA" stroke="#16345F" stroke-width="2"/>
+  <text x="296" y="104" font-size="18" font-weight="700" fill="#0A1830">Hermes coordinator</text>
+  <text x="296" y="134" font-size="14" fill="#51617E">Goal · workflow skill · role specs</text>
+  <rect x="294" y="154" width="320" height="64" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
+  <text x="454" y="181" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Native web tools</text>
+  <text x="454" y="201" text-anchor="middle" font-size="12.5" fill="#51617E">web_search · web_extract</text>
+  <rect x="294" y="240" width="320" height="72" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
+  <text x="454" y="268" text-anchor="middle" font-size="15" font-weight="600" fill="#0A1830">Role assignments</text>
+  <text x="454" y="290" text-anchor="middle" font-size="12.5" fill="#51617E">Flame agent sessions</text>
+  <path d="M208,104 L274,104" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
+  <path d="M274,206 L208,206" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
+  <path d="M274,308 L208,308" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
+  <rect x="734" y="72" width="278" height="102" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
+  <text x="873" y="105" text-anchor="middle" font-size="16" font-weight="600" fill="#0A1830">stocks MCP</text>
+  <text x="873" y="129" text-anchor="middle" font-size="13" fill="#51617E">A-share market data cache</text>
+  <text x="873" y="151" text-anchor="middle" font-size="12.5" fill="#51617E">AKShare · quotes · financials · screen</text>
+  <path d="M634,123 L734,123" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
+  <text x="684" y="111" text-anchor="middle" font-size="12" fill="#51617E">MCP / HTTP</text>
+  <rect x="734" y="212" width="278" height="100" rx="10" fill="#FFFFFF" stroke="#16345F" stroke-width="1.5"/>
+  <text x="873" y="246" text-anchor="middle" font-size="16" font-weight="600" fill="#0A1830">Web providers</text>
+  <text x="873" y="273" text-anchor="middle" font-size="13" fill="#51617E">search and page extraction</text>
+  <path d="M614,186 L684,186 L684,250 L734,250" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
+  <rect x="274" y="400" width="738" height="72" rx="14" fill="#FFF6DC" stroke="#E7A924" stroke-width="2"/>
+  <text x="298" y="430" font-size="17" font-weight="700" fill="#0A1830">Flame cluster</text>
+  <text x="298" y="454" font-size="13" fill="#51617E">Remote Hermes roles · goal-specific skills and scripts</text>
+  <path d="M454,312 L454,400" stroke="#16345F" stroke-width="1.8" fill="none" marker-end="url(#head)"/>
+  <text x="466" y="374" font-size="12.5" fill="#51617E">parallel role tasks</text>
 </svg>

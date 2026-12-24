@@ -1,5 +1,9 @@
 # a7k
 
+Scheduled Jobs use [round/run.py](round/run.py). Its [workflow skill](round/skills/research-round/SKILL.md) guides the coordinator. Read the [design](../docs/design/skill-workflow/design.md) for shared storage and the skill lifecycle.
+
+## Standalone steps and legacy local runs
+
 The steps of a run. Each is a directory with a `run.sh` that the image runs. None is bound to an intent: each is given the intent it works on, so a new intent in [`intents/`](../intents) needs no change here. The steps do not refer to each other; what they share is in [`scripts/`](scripts).
 
 | Step | Run | What it does |
@@ -40,11 +44,11 @@ The steps share one directory per run, `report/<intent>/<run>/`:
 
 [Dagu](https://dagu.sh) (`brew install dagu`) runs [`workflow.yaml`](workflow.yaml) on one machine: `dagu start a7k/workflow.yaml -- INTENT=a-share ROUNDS="1 2 3"` (ROUNDS default `1`; `DAGU_HOME=work/dagu` keeps the history under `work/`). Each round is exec with epsilon, then eval with oppo, then improve, then apply. The Helm workflow has the same stages (the CPU-only schedule runs exec alone).
 
-- **One container per step** ([`scripts/step.sh`](scripts/step.sh): `podman compose run`, from `compose.yaml`), each with a Hermes home (`a7k_home_<step>`) and a Flame sandbox (`a7k-local-<step>`) of its own, because two Hermes processes cannot share a home.
+- **One container per step** ([`scripts/step.sh`](scripts/step.sh): `podman compose run`, from `compose.yaml`), each with a Hermes home (`a7k_home_<step>`) and a Flame terminal environment of its own, because two Hermes processes cannot share a home.
 - **Shared:** the reports, `./work/data/<intent>/<run>/` (the history of the runs), and the intents, `./work/intents`, copied from the checkout's `intents/` the first time an intent is run and then kept, so the improvements last across runs.
 - **One run per round:** the round names it up front (`ALPHASEEK_RUN`); the steps do not read each other's reports.
 - **Apply** is a container too (`STEP=apply`): `scripts/apply.sh --partial` puts the improve step's proposals into `work/intents`, so the next round runs on the improved intent. The checkout is not changed. `diff -r intents work/intents` shows what the improvements changed; `rm -rf work/intents/<intent>` starts over. It runs only when an evaluation and the improve step both succeeded and left proposals.
-- **Models and steps:** [`config.json`](config.json) lists the `models` (`name`, `model`, `api_mode` (`chat_completions`, or `codex_responses` for the `/v1/responses` API), `enabled`; `base_url` for all or per model) and the `workflow`: the model each step runs on. exec and improve name one; eval, oppo and epsilon name any number and run once per model, side by side (at most four at once), each with its own home, sandbox and private copy of the reports. What a variant writes lands in the run as `<step>-<name>/`; improve reads all of them. A step the file does not list runs on `ALPHASEEK_LLM_MODEL`; `CONFIG=none` ignores the file, `CONFIG=path` uses another. The only setting `.env` needs is `ALPHASEEK_LLM_API_KEY`.
+- **Models and steps:** [`config.json`](config.json) lists the `models` (`name`, `model`, `api_mode` (`chat_completions`, or `codex_responses` for the `/v1/responses` API), `enabled`; `base_url` for all or per model) and the `workflow`: the model each step runs on. exec and improve name one; eval, oppo and epsilon name any number and run once per model, side by side (at most four at once), each with its own home, sandbox and private copy of the reports. What a variant writes lands in the run as `<step>-<name>/`; improve reads all of them. A step the file does not list runs on `ALPHASEEK_LLM_MODEL`; `CONFIG=none` ignores the file, `CONFIG=path` uses another. The model credential is `ALPHASEEK_LLM_API_KEY`; `.env` also configures the Flame endpoints and MCP token, and can supply `FIRECRAWL_API_KEY` for native web access.
 - **A failed step does not stop the next stage** (a run that stopped early is still evaluated); the workflow ends failed with the first failure's status. Dagu shows each step's output and history.
 
 ## The common runner
@@ -53,7 +57,7 @@ The steps share one directory per run, `report/<intent>/<run>/`:
 
 1. Sets up the workspace (`a7k/`, `intents/`, `report/`). A run of an intent gets a new `report/<intent>/<run>/` named in `ALPHASEEK_RUN`; a step given an intent (`ALPHASEEK_INTENT`) works in that intent's runs.
 2. Adds only the running intent's `skills/` to Hermes's skill directories and preloads the skills its practice declares. There is no global skill directory; evaluation and improvement use their step-local references and scripts.
-3. Runs Hermes with the body of `intent.md` as the system prompt (`HERMES_EPHEMERAL_SYSTEM_PROMPT`) followed by the deployment's tool list, the body of `practice.md` as the prompt, and `scripts/resume.md` for a resume.
+3. Runs Hermes with the body of `goal.md` as the system prompt (`HERMES_EPHEMERAL_SYSTEM_PROMPT`) followed by the deployment's tool list, the body of `practice.md` as the prompt, and `scripts/resume.md` for a resume.
 4. Writes the report and resumes while required files are missing and time remains (`scripts/test_run.py` has the tests).
 
 ## Applying proposals

@@ -1,0 +1,208 @@
+"""Exercise the real CLI adapter and role worker with fake Hermes and Flame boundaries."""
+
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch, Mock
+
+import dispatch
+import run
+import worker
+from test_methods import bundle
+
+
+class Session:
+    def __init__(self, shared, name, events):
+        self.shared, self.id, self.events = shared, name, events
+        self.closed = False
+
+    def submit_code(self, command, *, input, envs, timeout):
+        task = json.loads(input)
+        self.events.append(("submit", self.id, task["task_id"]))
+
+        def result(timeout):
+            self.events.append(("wait", self.id, task["task_id"]))
+            with patch.dict(os.environ, envs):
+                data = worker.execute(self.shared, task)
+            return SimpleNamespace(ok=True, stdout_text=lambda: json.dumps(data))
+
+        return SimpleNamespace(result=result)
+
+    def close(self):
+        self.closed = True
+
+
+class RoundTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.shared = self.root / "shared"
+        goal = self.root / "intents/example/goal.md"
+        goal.parent.mkdir(parents=True)
+        goal.write_text("---\nreports: [answer.md]\nsections: [## Findings]\n---\nCheck the launch date.")
+        config = self.root / "config.yaml"
+        config.write_text("model: {default: test}\n")
+        cli = self.root / "hermes"
+        cli.write_text("""#!/usr/bin/env python3
+import sys,os,json
+from pathlib import Path
+home=Path(os.environ["HERMES_HOME"])
+assert (home/'config.yaml').exists()
+root=Path(os.environ["TEST_ROOT"])
+system=os.environ["HERMES_EPHEMERAL_SYSTEM_PROMPT"]
+if "-z" in sys.argv:
+    assert sys.argv[-1]=="check-evidence"
+    assert Path.cwd() != home
+    with (root/"homes").open("a") as f: print(home,file=f)
+    if "Evaluate the supplied" in system:
+        assert "exec/a/findings.md" in sys.argv[2]
+        print("Review: postponement contradicts June launch")
+    else:
+        print("Source B postponed" if "source B" in sys.argv[2] else "Source A announced June")
+    sys.exit(0)
+prompt=sys.stdin.read()
+if prompt.startswith("Generate"):
+    assert "launch date" in prompt
+    print((root/"generate").read_text())
+elif prompt.startswith("Improve"):
+    (root/"feedback").write_text(prompt)
+    print((root/"improve").read_text())
+else:
+    assert "Follow research-round" in system and "independent assignments" in system
+    if 'Review: postponement' in prompt:
+        print(json.dumps({"finish":"complete","files":{"answer.md":"## Findings\\nA and B: unconfirmed"}}))
+    elif "Source B postponed" in prompt:
+        print(json.dumps({"assign_tasks":[{"role":"eval","task_id":"check","description":"verify",
+            "inputs":["exec/a/findings.md","exec/b/findings.md"]}]}))
+    else:
+        print(json.dumps({"assign_tasks":[{"role":"exec","task_id":k,"description":"source "+k.upper(),
+            "inputs":["snapshot/goal.md"]} for k in ["a","b"]]}))
+""")
+        cli.chmod(0o755)
+        self.events = []
+        self.sessions = []
+
+        def open_role():
+            session = Session(self.shared, str(len(self.sessions)), self.events)
+            self.sessions.append(session)
+            return session
+
+        self.enterContext(patch.object(dispatch, "open_role", open_role))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                TEST_ROOT=str(self.root),
+                PATH=str(self.root) + ":" + os.environ["PATH"],
+                ALPHASEEK_ROOT=str(self.root),
+                ALPHASEEK_SHARED=str(self.shared),
+                ALPHASEEK_CONFIG=str(config),
+                ALPHASEEK_RUN="r1",
+                ALPHASEEK_VOLUME="example",
+            )
+        )
+        (self.root / "generate").write_text(json.dumps(bundle()))
+        (self.root / "improve").write_text(json.dumps(bundle("print('updated')")))
+        self.directory = self.shared / "report/example/r1"
+
+    def test_two_rounds(self):
+        self.assertEqual(run.run("example"), 0)
+        self.assertEqual(len(self.sessions), 2)
+        self.assertTrue(all(s.closed for s in self.sessions))
+        self.assertLess(self.events.index(("submit", "0", "b")), self.events.index(("wait", "0", "a")))
+        self.assertEqual(len(set((self.root / "homes").read_text().splitlines())), 3)
+        self.assertIn("postponement", (self.root / "feedback").read_text())
+        self.assertIn("unconfirmed", (self.directory / "coordinator/final/answer.md").read_text())
+        script = "skills/check-evidence/scripts/check.py"
+        first = self.directory / "snapshot" / script
+        self.assertIn("first", first.read_text())
+        self.assertIn("updated", (self.shared / "intents/example" / script).read_text())
+        (self.root / "generate").unlink()
+        (self.root / "improve").write_text('{"unchanged":true}')
+        os.environ["ALPHASEEK_RUN"] = "r2"
+        self.assertEqual(run.run("example"), 0)
+        second = self.directory.parent / "r2"
+        self.assertIn("updated", (second / "snapshot" / script).read_text())
+        self.assertIn("first", first.read_text())
+        self.assertEqual(json.loads((second / "status.json").read_text())["improvement"], "unchanged")
+
+    def test_invalid_update_retains_last_good(self):
+        (self.root / "improve").write_text("{}")
+        self.assertEqual(run.run("example"), 1)
+        self.assertIn("first", (self.shared / "intents/example/skills/check-evidence/scripts/check.py").read_text())
+        self.assertTrue((self.directory / "answer.md").exists())
+
+    def test_probe_blocks_assignments(self):
+        self.shared = self.root / "different"
+        with self.assertRaisesRegex(RuntimeError, "NFS probe failed"):
+            run.run("example")
+        self.assertTrue(self.sessions[0].closed)
+        self.assertTrue(all(e[2] == "probe" for e in self.events))
+        self.assertFalse((self.directory / "coordinator").exists())
+        self.assertTrue((self.root / "feedback").exists())
+        self.assertIn(
+            "first", (self.root / "shared/intents/example/skills/check-evidence/scripts/check.py").read_text()
+        )
+
+    def test_unaccepted_input_blocked(self):
+        team = dispatch.Team(self.directory, "{}", 100)
+        with self.assertRaisesRegex(ValueError, "unaccepted input"):
+            team.assign([dict(task_id="x", role="exec", description="inspect", inputs=["../file"])])
+        self.assertFalse(self.sessions)
+
+    def test_partial_output_and_invalid_batch(self):
+        team = dispatch.Team(self.directory, "{}", time.monotonic() + 90)
+        a = dict(task_id="a", role="exec", description="first", inputs=[])
+        b = dict(a, task_id="b")
+        with self.assertRaisesRegex(ValueError, "reused task ID"):
+            team.assign([a, a])
+        self.assertFalse(team.used)
+        real = worker.execute
+
+        def partial(shared, task):
+            if "probe" in task:
+                return real(shared, task)
+            ref = "exec/" + task["task_id"] + "/findings.md"
+            dest = self.directory / ref
+            dest.parent.mkdir(parents=True)
+            dest.write_text("evidence")
+            if task["task_id"] == "b":
+                raise TimeoutError()
+            return dict(task_id="a", status="complete", artifacts=[ref])
+
+        with patch.object(worker, "execute", partial):
+            team.assign([a, b])
+        self.assertEqual(team.reports, {"exec/a/findings.md": "evidence"})
+        self.assertEqual(team.history[-1]["error"], "TimeoutError")
+        with self.assertRaisesRegex(ValueError, "unaccepted input"):
+            team.assign([dict(b, role="eval", task_id="check", inputs=["exec/b/findings.md"])])
+        with self.assertRaisesRegex(ValueError, "missing evaluation"):
+            run.publish(team, "goal", dict(finish="complete", files={"report.md": "too soon"}))
+        team.close()
+
+    def test_generation_failure_does_not_start_research(self):
+        (self.root / "generate").write_text('{"skills":[]}')
+        with self.assertRaisesRegex(ValueError, "empty skill set"):
+            run.run("example")
+        self.assertFalse(self.events)
+        self.assertFalse((self.shared / "intents/example/skills").exists())
+
+    def test_worker_identity_is_from_run_directory(self):
+        task = dict(intent="example", run_id="r1")
+        self.directory.mkdir(parents=True)
+        for uid, gid in [(501, 20), (0, 0)]:
+            calls = Mock(environ={})
+            with (
+                patch.object(worker, "os", calls),
+                patch.object(worker, "execute"),
+                patch.object(Path, "stat", return_value=SimpleNamespace(st_uid=uid, st_gid=gid)),
+            ):
+                calls.getuid.return_value = 0
+                worker.run_worker(self.shared, task)
+            calls.setgroups.assert_called_once_with([])
+            calls.setgid.assert_called_once_with(gid or 10000)
+            calls.setuid.assert_called_once_with(uid or 10000)

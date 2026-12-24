@@ -3,7 +3,7 @@
     eval_run.py --reports report/<intent> --intent-dir intents/<intent>
 
 The intent says what the run had to produce: the final report is the first of the `reports` in the front matter of its
-`intent.md` and `practice.md`, the others are the reports its steps produce, `sections` are the headings the final report
+`goal.md` and `practice.md`, the others are the reports its steps produce, `sections` are the headings the final report
 must have, and `budget_minutes` is the run's own time budget. The result is written to `eval.json` in the directory of the run named in `ALPHASEEK_RUN`, else of the newest run (or to `--out`) and printed. It is `report`: deterministic checks of the newest
 run (the files, the headings, the handoff statuses, the content of the evidence ledgers, the counts each handoff states
 against what its ledger holds, the run's time, and a buy plan when the report has one: whole board lots, amounts, the total
@@ -61,7 +61,7 @@ def intent_spec(intent_dir: Path | None) -> dict:
     (every file listed, which the run must have written), `sections` (headings of the final report) and `budget_minutes`."""
     if intent_dir is None:
         return {"reports": [], "files": [], "sections": [], "budget_minutes": None}
-    intent, practice = intent_dir / "intent.md", intent_dir / "practice.md"
+    intent, practice = intent_dir / "goal.md", intent_dir / "practice.md"
     reports = []
     for name in [*front_list(intent, "reports"), *front_list(practice, "reports")]:
         if name not in reports:
@@ -508,7 +508,7 @@ def main(argv: list[str]) -> int:
         "--reports", required=True, help="the report directory of the intent: one directory for each run"
     )
     parser.add_argument(
-        "--intent-dir", required=True, help="the directory of the intent that was run: intent.md and practice.md"
+        "--intent-dir", required=True, help="the directory of the intent that was run: goal.md and practice.md"
     )
     parser.add_argument("--budget", type=float, help="the money the plan may spend, when the intent has such a budget")
     parser.add_argument(

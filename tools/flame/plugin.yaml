@@ -1,10 +1,14 @@
 manifest_version: 1
 name: alphaseek-flame
-version: 0.1.0
-description: "Hermes tools backed by Flame: run and run_code in a stateful sandbox, run_codes as concurrent stateless tasks."
+version: 0.3.0
+description: "Upstream hermes-flamepy terminal backend with AlphaSeek workspace import and report export."
 author: alphaseek-org
-kind: standalone
-provides_tools:
-  - run
-  - run_code
-  - run_codes
+kind: backend
+config_schema:
+  volumes:
+    type: object
+    description: "Existing Flame volume names mapped to sandbox paths; one must mount at /mnt/alphaseek."
+  image:
+    type: string
+    default: python:3.12-slim
+    description: "Flame sandbox image; must include bash and python3."

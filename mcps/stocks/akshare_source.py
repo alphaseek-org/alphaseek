@@ -280,7 +280,7 @@ class AkSource:
         return removed
 
     def trade_calendar(self) -> list[str]:
-        rows = self._call("tool_trade_date_hist_sina")
+        rows = self._call("calendar_trade_date_hist_sina")
         return [d for r in rows if (d := day_of(r.get("trade_date")))]
 
     def spot(self) -> list[dict[str, Any]]:

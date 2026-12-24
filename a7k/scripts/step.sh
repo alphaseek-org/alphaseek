@@ -6,7 +6,7 @@
 #
 # The step is its own container, started with `podman compose` from compose.yaml (`compose run`, the a7k-hermes image), with
 #   - a Hermes home of its own, the volume a7k_home_<step>[-<name>]: two Hermes processes cannot share one (the gateway lock),
-#   - a Flame sandbox id of its own, a7k-local-<step>[-<name>], so the steps do not share a sandbox,
+#   - a Flame terminal environment namespaced by its Hermes profile and session,
 # while all of them share the reports, work/data/<intent>/<run>/ on the host (A7K_REPORTS, the bind mount of compose.yaml), and
 # the intents, work/intents/ (A7K_INTENTS) mounted over the image's.
 #
@@ -46,7 +46,7 @@ container_step() { # STEP: the step in a container of its own
   # a home that is new has a workspace/ that the reports mount made, owned by root: give it to the container's user
   podman run --rm --user 0 --entrypoint sh -v "a7k_home_$cname:/opt/data" "docker.io/xflops/a7k-hermes:${IMAGE_TAG:-latest}" \
     -c 'mkdir -p /opt/data/workspace && chown 10000:10000 /opt/data/workspace' || return $?
-  A7K_REPORTS="${A7K_STEP_REPORTS:-$reports_base}" A7K_HOME_VOLUME="a7k_home_$cname" ALPHASEEK_FLAME_ID="a7k-local-$cname" \
+  A7K_REPORTS="${A7K_STEP_REPORTS:-$reports_base}" A7K_HOME_VOLUME="a7k_home_$cname" \
     STEP="$1" \
     $compose -f "$root/compose.yaml" --profile run run --rm -T --no-deps \
     -e "ALPHASEEK_RUN=$ALPHASEEK_RUN" -v "$intents:/opt/alphaseek/intents" run

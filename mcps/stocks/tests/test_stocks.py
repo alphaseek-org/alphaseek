@@ -59,7 +59,7 @@ class FakeAk:
             raise self.fail[name]
         return rows
 
-    def tool_trade_date_hist_sina(self):
+    def calendar_trade_date_hist_sina(self):
         return self._answer("calendar", [{"trade_date": d} for d in CALENDAR])
 
     def stock_zh_a_spot_em(self):
@@ -145,6 +145,20 @@ class SourceTests(unittest.TestCase):
             now[0] += seconds
 
         return AkSource(ak=fake or FakeAk(), clock=lambda: now[0], sleep=sleep, **kw), now, sleeps
+
+    def test_calendar_dates_from_the_current_sina_api_are_normalised(self):
+        class CurrentAk(FakeAk):
+            def calendar_trade_date_hist_sina(self):
+                return [
+                    {"trade_date": date(2026, 10, 30)},
+                    {"trade_date": date(2026, 11, 2)},
+                    {"trade_date": None},
+                ]
+
+        source, _, _ = self.source(CurrentAk())
+        calendar = source.trade_calendar()
+        self.assertEqual(calendar, ["2026-10-30", "2026-11-02"])
+        self.assertEqual(ak.market_day(calendar, CLOCK_AFTER_CLOSE), ("2026-10-30", True))
 
     def test_calls_are_spaced(self):
         source, _, sleeps = self.source(min_interval=2.0)

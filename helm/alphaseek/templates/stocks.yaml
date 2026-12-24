@@ -96,5 +96,10 @@ spec:
   ingress:
     - from:
         - podSelector: {} # any pod of this namespace
+        {{- range $s.allowedNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
       ports:
         - {port: mcp, protocol: TCP}

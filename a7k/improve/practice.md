@@ -6,7 +6,7 @@ completion_check: scripts/check_proposals.py
 
 # Practice: improve
 
-A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when every mark of success in the intent holds. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md). The rules (what to act on, the inventory, simplifying, proposals, concurrency design, the note) are in [`references/improvement.md`](references/improvement.md); the steps say when to apply them.
+A suggested way to reach the target of the [intent](goal.md). The steps are advice, not rules: take another way when every mark of success in the intent holds. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md). The rules (what to act on, the inventory, simplifying, proposals, concurrency design, the note) are in [`references/improvement.md`](references/improvement.md); the steps say when to apply them.
 
 ## Inputs
 
@@ -20,7 +20,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 ## Preconditions
 
 - Read the run directory, the intent and `a7k/improve/references/improvement.md`.
-- Write only under `report/<intent>/<run>/`. Try to run each proposed script remotely through Flame ([`tools/flame.md`](../../tools/flame.md)): `run_code` with the script, and `run_codes` to test several at once. The executor cannot see the run's files, so give it the inputs inline (or let the script fetch its own data). A script that reads the run's files runs locally instead, and the note says which way each ran.
+- Write only under `report/<intent>/<run>/`. Run each proposed script through the terminal in the Flame workspace ([`tools/flame.md`](../../tools/flame.md)), where the intent, step instructions and run reports are available. Use independent delegated work with separate output paths for parallel tests. If execution is unavailable, record the gap and do not claim a successful test.
 - Delegate independent read-only reviews when sub-agents are available. Each worker gets the target, cutoff, scope, input paths and a 2,000-character limit; the coordinator alone writes proposals.
 
 ## Outputs
@@ -65,7 +65,7 @@ A suggested way to reach the target of the [intent](intent.md). The steps are ad
 - **Do:**
   - Write each proposal as a whole file under `report/$ALPHASEEK_INTENT/<run>/proposals/intents/$ALPHASEEK_INTENT/` at its own path.
   - Write a changed or new practice with its steps, artifacts, work units and serial fallback as "Design" says.
-  - Run each script and its test on the run's inputs, remotely through Flame first (inputs inline; independent scripts together with `run_codes`) and locally when it needs the run's files or Flame is unavailable; keep what it printed and where it ran. Record the outcome in the phase's `capability` (availability, evidence, fallback).
+  - Run each script and its test on the run's inputs through the Flame terminal backend; delegate independent tests with separate output paths when available. Keep what it printed and where it ran; record unavailable execution as a gap. Record the outcome in the phase's `capability` (availability, evidence, fallback).
   - Write `improve_phases.json` with a row for every Step heading of the effective practice.
   - Declare every used skill in the practice's `skills:` and make a step use it.
 - **Output:** the proposals, `improve_phases.json` and the test results.

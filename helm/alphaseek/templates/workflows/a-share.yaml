@@ -1,64 +1,109 @@
-{{- /* The a-share workflow, an Argo CronWorkflow, in three stages whose steps do not read each other's reports: a-share
-runs side by side with epsilon (which explores overlooked candidates), then eval runs side by side with oppo (which
-challenges the result), then improve turns what the reports show into proposals. All of them work on one run, named after
-the workflow (ALPHASEEK_RUN), in the a-share reports volume. It is specific to a-share; another workflow gets its own
-template file. Needs Argo Workflows and its CRDs. */ -}}
-{{- $w := index .Values.workflows "a-share" }}
-{{- $run := "a-share" }}
-{{- /* the name of the run, the same for every step of the workflow: Argo fills it in */}}
-{{- $runName := "{{workflow.name}}" }}
-{{- $runEnv := list (dict "name" "ALPHASEEK_RUN" "value" $runName) }}
-apiVersion: argoproj.io/v1alpha1
-kind: CronWorkflow
+{{- $tlsSecret := .Values.flame.credentialsSecret | default .Values.flame.tlsSecret -}}
+{{- $w := index .Values.workflows "a-share" -}}
+{{- $intent := index .Values.intents "a-share" -}}
+{{- $primary := first $intent.models -}}
+{{- $model := index .Values.models $primary -}}
+{{- $image := printf "%s:%s" .Values.image.hermes .Values.image.tag -}}
+{{- $nfsPath := required "shared.nfs.path is required" .Values.shared.nfs.path -}}
+{{- if not (hasPrefix "/" $nfsPath) }}{{ fail "shared.nfs.path must be absolute" }}{{ end -}}
+apiVersion: batch/v1
+kind: CronJob
 metadata:
   name: {{ .Release.Name }}-a-share
-  labels: {{- include "alphaseek.labels" $ | nindent 4 }}
+  labels: {{- include "alphaseek.labels" . | nindent 4 }}
 spec:
-  schedules: [{{ $w.schedule | quote }}]
-  timezone: {{ $w.timeZone | default "UTC" | quote }}
+  schedule: {{ $w.schedule | quote }}
+  timeZone: {{ $w.timeZone | quote }}
   concurrencyPolicy: Forbid
+  suspend: {{ $w.suspend }}
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
-  workflowSpec:
-    serviceAccountName: argo-workflow
-    entrypoint: main
-    ttlStrategy: {secondsAfterCompletion: 604800}
-    templates:
-      - name: main
-        steps:
-          - - name: prepare
-              template: prepare
-          - - name: run
-              template: run
-              continueOn: {failed: true, error: true} # a failed or evicted run is still evaluated
-            - name: epsilon
-              template: epsilon
-              continueOn: {failed: true, error: true} # evaluation and opposition work on what the run wrote
-          - - name: eval
-              template: eval
-              continueOn: {failed: true, error: true} # improvement can still use what exists
-            - name: oppo
-              template: oppo
-              continueOn: {failed: true, error: true}
-          - - name: improve
-              template: improve
-      # makes the run's directory in the reports volume as the Hermes user, before steps that mount it side by side: the
-      # kubelet would otherwise create the mount point of the second one as root
-      - name: prepare
-        activeDeadlineSeconds: 600
-        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main" "extraEnv" $runEnv "args" (list "mkdir" "-p" (printf "/opt/data/workspace/report/%s/%s" $run $runName))) | nindent 10 }}
-        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run) | nindent 10 }}
-      - name: run
-        activeDeadlineSeconds: 7800
-        retryStrategy: {limit: 1, retryPolicy: OnError} # a pod the node evicted is run once more, in the same run directory
-        affinity: {{- include "alphaseek.sameNodeAsWorkflow" . | nindent 10 }}
-        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $run "containerName" "main" "extraEnv" $runEnv) | nindent 10 }}
-        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $run) | nindent 10 }}
-      {{- range $step := list "epsilon" "eval" "oppo" "improve" }}
-      - name: {{ $step }}
-        activeDeadlineSeconds: 3600
-        affinity: {{- include "alphaseek.sameNodeAsWorkflow" . | nindent 10 }}
-        container: {{- include "alphaseek.intentContainer" (dict "root" $ "name" $step "containerName" "main" "inputFrom" $run "inputWritable" true "extraEnv" $runEnv "args" (list (printf "/opt/alphaseek/a7k/%s/run.sh" $step) $run)) | nindent 10 }}
-        volumes: {{- include "alphaseek.intentVolumes" (dict "root" $ "name" $step "inputFrom" $run "inputWritable" true) | nindent 10 }}
-      {{- end }}
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {{- include "alphaseek.labels" . | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext: {fsGroup: 10000}
+          containers:
+            - name: coordinator
+              image: {{ $image | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args: ["python3", "/opt/alphaseek/a7k/round/run.py", "a-share"]
+              resources: {{- toYaml $intent.resources | nindent 16 }}
+              env:
+                - name: ALPHASEEK_RUN
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/job-name']
+                - {name: ALPHASEEK_SHARED, value: /shared}
+                - {name: ALPHASEEK_VOLUME, value: {{ required "flame.volume is required" .Values.flame.volume | quote }}}
+                - {name: ALPHASEEK_IMAGE, value: {{ $image | quote }}}
+                - {name: ALPHASEEK_CONFIG, value: /etc/alphaseek/hermes/config.yaml}
+                - {name: HOME, value: /opt/data}
+                - {name: HERMES_DISABLE_LAZY_INSTALLS, value: "1"}
+                - {name: ALPHASEEK_LLM_MODEL, value: {{ $model.name | quote }}}
+                - {name: ALPHASEEK_LLM_BASE_URL, value: {{ $model.baseUrl | quote }}}
+                - {name: ALPHASEEK_LLM_API_MODE, value: {{ $model.apiMode | default "chat_completions" | quote }}}
+                - name: ALPHASEEK_LLM_API_KEY
+                  valueFrom: {secretKeyRef: {name: {{ .Release.Name }}-tokens, key: llm-api-key-{{ $primary }}}}
+                {{- range rest $intent.models }}
+                - name: {{ include "alphaseek.modelKeyEnv" . }}
+                  valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: llm-api-key-{{ . }}}}
+                {{- end }}
+                - name: ALPHASEEK_MCP_TOKEN
+                  valueFrom: {secretKeyRef: {name: {{ .Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
+                {{- with .Values.web.firecrawlApiKey }}
+                - name: FIRECRAWL_API_KEY
+                  valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: FIRECRAWL_API_KEY}}
+                {{- end }}
+                {{- with .Values.support.email }}
+                - {name: ALPHASEEK_SUPPORT_EMAIL, value: {{ . | quote }}}
+                {{- end }}
+                {{- if $tlsSecret }}
+                - {name: FLAME_CA_FILE, value: /etc/alphaseek/flame-tls/ca.crt}
+                - {name: FLAME_CERT_FILE, value: /etc/alphaseek/flame-tls/tls.crt}
+                - {name: FLAME_KEY_FILE, value: /etc/alphaseek/flame-tls/tls.key}
+                {{- end }}
+                {{- with .Values.flame.endpoint }}
+                - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
+                {{- end }}
+                {{- with .Values.flame.cacheEndpoint }}
+                - {name: FLAME_CACHE_ENDPOINT, value: {{ . | quote }}}
+                {{- end }}
+              volumeMounts:
+                - {name: shared, mountPath: /shared}
+                - {name: data, mountPath: /opt/data}
+                - {name: hermes-config, mountPath: /etc/alphaseek/hermes, readOnly: true}
+                {{- if $tlsSecret }}
+                - {name: flame-tls, mountPath: /etc/alphaseek/flame-tls, readOnly: true}
+                {{- end }}
+                {{- if .Values.flame.config }}
+                - {name: flame-config, mountPath: /opt/data/.flame, readOnly: true}
+                {{- end }}
+          volumes:
+            - name: shared
+              nfs:
+                server: {{ required "shared.nfs.server is required" .Values.shared.nfs.server | quote }}
+                path: {{ $nfsPath | quote }}
+                readOnly: false
+            - name: data
+              emptyDir: {}
+            - name: hermes-config
+              configMap:
+                name: {{ .Release.Name }}-a-share-hermes
+            {{- with $tlsSecret }}
+            - name: flame-tls
+              secret:
+                secretName: {{ . | quote }}
+                defaultMode: 0440
+            {{- end }}
+            {{- if .Values.flame.config }}
+            - name: flame-config
+              configMap:
+                name: {{ .Release.Name }}-flame
+            {{- end }}
