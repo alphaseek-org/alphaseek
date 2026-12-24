@@ -55,6 +55,9 @@ web:
 models:
   default:
     name: replace-me
+    # Optional provider capabilities. Only enable structured output on custom chat_completions endpoints
+    # supporting response_format.json_schema for role evidence handoffs.
+    structuredOutput: false
     contextLength: null # use the endpoint's actual token limit if Hermes cannot discover it
     baseUrl: https://llm.example.com/v1
     apiMode: chat_completions # or codex_responses (the /v1/responses API) or anthropic_messages

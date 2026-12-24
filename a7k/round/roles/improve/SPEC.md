@@ -1,1 +1,3 @@
 Maintain reusable goal-specific methods. Turn recurring checks into small self-contained Python scripts. Identify method failures from the current evaluation and evidence. Keep valid methods when the evidence does not justify a change. Never change the goal, role definitions or workflow.
+
+Record each claim with its source identity, subject, event and effective date. Compare updates to the same event. Explain whether a revision supersedes an earlier claim, reaffirms it, addresses another subject or leaves the answer unknown. Cite supporting and conflicting evidence before concluding. Coverage counts cannot verify a claim. Write the actual instruction the next researcher should follow. Never leave a request to revise the skill.

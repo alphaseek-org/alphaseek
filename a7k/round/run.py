@@ -5,9 +5,11 @@ import json
 import os
 import re
 import shutil
-import sys
 import signal
+import sys
 from pathlib import Path
+
+import yaml
 
 import methods
 from dispatch import Team
@@ -55,6 +57,8 @@ def publish(team, goal, action):
             raise ValueError("missing required report or section")
         if any(re.search(r"^status:\s*(failed|incomplete)", text, re.M | re.I) for text in files.values()):
             raise ValueError("incomplete handoff")
+        if " ".join(files[required[0]].split()) in " ".join(goal.split()):
+            raise ValueError("report only repeats goal text")
     final = team.run / "coordinator" / "final"
     final.mkdir(parents=True)
     for name, text in files.items():
@@ -66,6 +70,35 @@ def publish(team, goal, action):
 
 def evidence(team):
     return {k: v[:12000] for k, v in team.reports.items()}
+
+
+def object_schema(**fields):
+    return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+
+
+def structured(config, schema):
+    """Opt in only on custom Hermes endpoints supporting JSON-schema decoding."""
+    if os.environ.get("ALPHASEEK_STRUCTURED_OUTPUT") != "true":
+        return config
+    settings = yaml.safe_load(config)
+    model = settings["model"]
+    if model.get("provider") != "custom" or model.get("api_mode") != "chat_completions":
+        raise ValueError("structured output requires custom chat_completions")
+    provider = {"name": "custom", "base_url": model["base_url"], "model": model["default"]}
+    provider["extra_body"] = {
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "research", "strict": True, "schema": schema},
+        }
+    }
+    providers = settings.setdefault("custom_providers", [])
+    for entry in providers:
+        if entry.get("base_url") == provider["base_url"] and entry.get("model") == provider["model"]:
+            entry.setdefault("extra_body", {}).update(provider["extra_body"])
+            break
+    else:
+        providers.insert(0, provider)
+    return yaml.safe_dump(settings)
 
 
 def check_progress(history, tasks):
@@ -149,7 +182,8 @@ def run(intent):
         for file in snapshot.rglob("*"):
             if file.is_file():
                 file.chmod(file.stat().st_mode & ~0o222)
-        team = Team(directory, config)
+        handoff = object_schema(evidence={"type": "string"}, limitations={"type": "string"}, verdict={"type": "string"})
+        team = Team(directory, structured(config, handoff))
         status = {"research": "failed", "improvement": "failed"}
         failure = None
         try:

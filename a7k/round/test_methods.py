@@ -35,12 +35,77 @@ class TestMethods(unittest.TestCase):
         self.script = self.root / "check-evidence/scripts/check.py"
         self.generate = Mock(return_value=json.dumps(bundle()))
 
+    def test_source_id_package_counts_identifiers_and_rejects_bad_rows(self):
+        response = {"name": "audit-sources", "description": "Audit sources", "python": "@source-ids"}
+        methods.prepare(self.goal, self.persistent, Mock(side_effect=["invalid", json.dumps(response)]))
+        folder = self.root / "audit-sources"
+        script = folder / "scripts/check.py"
+        self.assertIn("coverage only", (folder / "SKILL.md").read_text())
+        for rows, expected in [
+            ("A\nB\nA", 2),
+            ("Source A: launch scheduled for June\nSource A: location announced\nSource B: launch postponed", 2),
+            ("Source A: same claim\nSource B: same claim", 2),
+            (" source-12  \nSource source-12: first: second\n\nsource-12\nSOURCE-12", 2),
+            ("Source 来源一: 事实\n来源一", 1),
+            (" \n", 0),
+        ]:
+            with self.subTest(rows=rows):
+                self.assertEqual(subprocess.check_output([script], input=rows, text=True), f"{expected}\n")
+        for rows in ["A\nSource : no identifier", "Source A:", "two words", "--"]:
+            with self.subTest(rows=rows):
+                result = subprocess.run([script], input=rows, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+
+    def test_reject_work_orders_and_counts_as_proof(self):
+        methods.prepare(self.goal, self.persistent, self.generate)
+        original = (self.script.parent.parent / "SKILL.md").read_bytes()
+        for bad in [
+            "Revise the 'check-evidence' skill to cover dates.",
+            "Count distinct source labels to determine the current status.",
+        ]:
+            with self.subTest(bad=bad):
+                ask = Mock(side_effect=["{}", json.dumps({"skill": "check-evidence", "guidance": bad})])
+                with self.assertRaises(ValueError):
+                    methods.improve(self.goal, self.persistent, "feedback", ask)
+                self.assertEqual(original, (self.script.parent.parent / "SKILL.md").read_bytes())
+
     def test_first_use_and_reuse(self):
         self.assertEqual(methods.prepare(self.goal, self.persistent, self.generate), self.root)
         self.assertIn("Find original sources", self.generate.call_args.args[0])
         self.assertEqual(subprocess.check_output([self.script], text=True), "first\n")
         self.assertEqual(methods.prepare(self.goal, self.persistent, self.generate), self.root)
         self.generate.assert_called_once()
+
+    def test_malformed_json_retries_once_with_simple_check_and_reuses(self):
+        response = {"name": "count_labels", "description": "Count source labels", "python": "print(2)"}
+        malformed = '{"skills":[{"instructions":"## Inputs\nraw newline"}]}'
+        ask = Mock(side_effect=[malformed, json.dumps(response)])
+        methods.prepare(self.goal, self.persistent, ask)
+        self.assertIn(methods.SIMPLE_CONTRACT, ask.call_args.args[0])
+        self.assertIn("Find original sources", ask.call_args.args[0])
+        self.assertIn("print(2)", (self.root / "count-labels/scripts/check.py").read_text())
+        self.assertEqual(methods.prepare(self.goal, self.persistent, ask), self.root)
+        self.assertEqual(ask.call_count, 2)
+
+    def test_incomplete_skill_is_retried_before_publication(self):
+        response = {"name": "check", "description": "Count items", "python": "print(2)"}
+        ask = Mock(side_effect=['{"skills":[{"name":"missing-fields"}]}', json.dumps(response)])
+        methods.prepare(self.goal, self.persistent, ask)
+        self.assertEqual(ask.call_count, 2)
+        self.assertEqual(list(self.root.iterdir()), [self.root / "check"])
+
+    def test_malformed_retry_never_replaces_previous_package(self):
+        methods.prepare(self.goal, self.persistent, self.generate)
+        self.goal.write_text("New goal")
+        check = {"name": "count", "description": "Count labels", "python": "print(1)"}
+        for bad in ("{", "{}", json.dumps(dict(check, name="../bad")), json.dumps(dict(check, python="print("))):
+            with self.subTest(bad=bad):
+                ask = Mock(side_effect=['{"skills":[', bad])
+                with self.assertRaises(ValueError):
+                    methods.prepare(self.goal, self.persistent, ask)
+                self.assertEqual(ask.call_count, 2)
+                self.assertIn("first", self.script.read_text())
 
     def test_empty_directory_can_be_initialized(self):
         self.root.mkdir(parents=True)
@@ -59,6 +124,14 @@ class TestMethods(unittest.TestCase):
         methods.prepare(self.goal, self.persistent, self.generate)
         self.assertIn("revised", self.script.read_text())
         self.generate.assert_called_once()
+
+    def test_invalid_bundle_can_receive_valid_procedure_edit(self):
+        methods.prepare(self.goal, self.persistent, self.generate)
+        script = self.script.read_bytes()
+        ask = Mock(side_effect=['{"skills":[]}', '{"skill":"check-evidence","guidance":"Check each date."}'])
+        self.assertTrue(methods.improve(self.goal, self.persistent, "evaluation", ask))
+        self.assertIn("Check each date.", (self.script.parent.parent / "SKILL.md").read_text())
+        self.assertEqual(self.script.read_bytes(), script)
 
     def test_no_change_or_failed_proposal_preserves_good_package(self):
         methods.prepare(self.goal, self.persistent, self.generate)
