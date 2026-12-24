@@ -56,10 +56,18 @@ def execute(shared, task):
     return {"status": "complete", "task_id": key, "artifacts": [str(output.relative_to(run))]}
 
 
-if __name__ == "__main__":
+def run_worker(shared, task):
     if os.getuid() == 0:
+        # NFS can map writers to a non-image identity. Use the owner of
+        # the coordinator's run directory, never a UID from the request.
+        owner = (shared / "report" / identifier(task["intent"]) / identifier(task["run_id"])).stat()
         os.setgroups([])
-        os.setgid(10000)
-        os.setuid(10000)
-    os.environ["HOME"] = "/opt/data"
-    print(json.dumps(execute(Path("/shared"), json.load(sys.stdin))))
+        os.setgid(owner.st_gid or 10000)
+        os.setuid(owner.st_uid or 10000)
+    with tempfile.TemporaryDirectory() as home:
+        os.environ["HOME"] = home
+        return execute(shared, task)
+
+
+if __name__ == "__main__":
+    print(json.dumps(run_worker(Path("/shared"), json.load(sys.stdin))))

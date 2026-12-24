@@ -8,7 +8,10 @@ from pathlib import Path
 
 from runtime import identifier, read_artifact
 
-COMMAND = "/opt/hermes/.venv/bin/python /opt/alphaseek/a7k/round/worker.py"
+# Flame can unpack the private image root as 0700. Allow traversal after
+# dropping privileges. This command runs only inside the agent session.
+COMMAND = """if [ "$(id -u)" = 0 ] && [ "$(stat -c %a /)" = 700 ]; then chmod o+x / || exit 1; fi
+exec /opt/hermes/.venv/bin/python /opt/alphaseek/a7k/round/worker.py"""
 REMOTE_ROLES = {"exec", "eval", "oppo", "epsilon"}
 
 

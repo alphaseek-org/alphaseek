@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import dispatch
 import run
@@ -190,3 +190,19 @@ else:
             run.run("example")
         self.assertFalse(self.events)
         self.assertFalse((self.shared / "intents/example/skills").exists())
+
+    def test_worker_identity_is_from_run_directory(self):
+        task = dict(intent="example", run_id="r1")
+        self.directory.mkdir(parents=True)
+        for uid, gid in [(501, 20), (0, 0)]:
+            calls = Mock(environ={})
+            with (
+                patch.object(worker, "os", calls),
+                patch.object(worker, "execute"),
+                patch.object(Path, "stat", return_value=SimpleNamespace(st_uid=uid, st_gid=gid)),
+            ):
+                calls.getuid.return_value = 0
+                worker.run_worker(self.shared, task)
+            calls.setgroups.assert_called_once_with([])
+            calls.setgid.assert_called_once_with(gid or 10000)
+            calls.setuid.assert_called_once_with(uid or 10000)
