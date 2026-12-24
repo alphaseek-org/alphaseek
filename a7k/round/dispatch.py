@@ -1,5 +1,6 @@
 """Route Hermes assignments to run-scoped Flame agent sessions."""
 
+import base64
 import json
 import os
 import secrets
@@ -35,9 +36,8 @@ def response(future, deadline):
 
 
 class Team:
-    def __init__(self, run: Path, config, deadline):
+    def __init__(self, run: Path, config):
         self.run = run
-        self.deadline = deadline
         self.sessions = {}
         self.used = set()
         self.reports = {}
@@ -56,7 +56,13 @@ class Team:
             if key in os.environ
         }
         self.env.update({k: v for k, v in os.environ.items() if k.startswith("ALPHASEEK_LLM_API_KEY_")})
-        self.env.update(A7K_CONFIG=config, ALPHASEEK_RUN=run.name, ALPHASEEK_INTENT=run.parent.name)
+        # runsc splits environment entries at commas.
+        # Transport the original YAML without exposing separators to its parser.
+        self.env.update(
+            A7K_CONFIG_B64=base64.b64encode(config.encode()).decode(),
+            ALPHASEEK_RUN=run.name,
+            ALPHASEEK_INTENT=run.parent.name,
+        )
 
     def close(self):
         for session in self.sessions.values():
@@ -72,7 +78,7 @@ class Team:
             COMMAND, input=json.dumps(data).encode(), envs=env, timeout=seconds
         )
 
-    def start(self, roles):
+    def start(self, roles, *, retry=True):
         new = set(roles) - self.sessions.keys()
         if not new:
             return
@@ -82,7 +88,7 @@ class Team:
         challenge = secrets.token_hex()
         (folder / "challenge").write_text(challenge)
         # Leave time for a cold image pull before the 60-second probe executes.
-        deadline = min(self.deadline, time.monotonic() + 600)
+        deadline = time.monotonic() + 600
         probes = {}
         for role in sorted(new):
             try:
@@ -96,6 +102,13 @@ class Team:
                 if data != {"status": "ready", "role": role} or read_artifact(folder, role) != f"{role}:{challenge}":
                     raise ValueError("challenge mismatch")
             except Exception as exc:
+                # Only the read/write challenge can be retried safely on a lost watch.
+                # A fresh nonce isolates any late reply. Never replay research.
+                if retry and "RST_STREAM" in str(exc):
+                    self.sessions[role].close()
+                    del self.sessions[role]
+                    self.start([role], retry=False)
+                    continue
                 raise RuntimeError(
                     f"NFS probe failed for {role} at {folder} on volume {os.environ.get('ALPHASEEK_VOLUME')}"
                 ) from exc
@@ -128,15 +141,14 @@ class Team:
         pending = []
         for task in tasks:
             try:
-                seconds = int(self.deadline - time.monotonic())
-                if seconds < 1:
-                    raise TimeoutError()
-                pending.append((task, self.submit(task, seconds)))
+                # Give every submission its own timeout, including time to return the result.
+                expires = time.monotonic() + 930
+                pending.append((task, self.submit(task, 900), expires))
             except Exception as exc:
                 self.record(task, {"error": type(exc).__name__})
-        for task, future in pending:
+        for task, future, expires in pending:
             try:
-                result = response(future, self.deadline)
+                result = response(future, expires)
                 key, role = task["task_id"], task["role"]
                 if result.get("task_id") != key or result.get("status") != "complete":
                     raise ValueError("missing completion")

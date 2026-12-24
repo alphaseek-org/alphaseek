@@ -33,7 +33,10 @@ spec:
             - name: coordinator
               image: {{ $image | quote }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
-              args: ["python3", "/opt/alphaseek/a7k/round/run.py", "a-share"]
+              # The image's s6 gateway only serves its own profile. Each coordinator call uses a private home.
+              command: ["/opt/hermes/.venv/bin/python"]
+              args: ["/opt/alphaseek/a7k/round/run.py", "a-share"]
+              securityContext: {runAsUser: 10000, runAsGroup: 10000, runAsNonRoot: true}
               resources: {{- toYaml $intent.resources | nindent 16 }}
               env:
                 - name: ALPHASEEK_RUN

@@ -6,7 +6,7 @@ import os
 import re
 import shutil
 import sys
-import time
+import signal
 from pathlib import Path
 
 import methods
@@ -68,6 +68,22 @@ def evidence(team):
     return {k: v[:12000] for k, v in team.reports.items()}
 
 
+def check_progress(history, tasks):
+    """Stop repeated requests for the same evidence, independent of elapsed time."""
+    if len(history) >= 3 and all("error" in item for item in history[-3:]):
+        raise RuntimeError("no progress after repeated task failures")
+
+    def signature(task):
+        question = " ".join(task["description"].casefold().split())
+        return task["role"], question, tuple(sorted(task["inputs"]))
+
+    completed = {signature(item) for item in history if item.get("artifacts")}
+    for task in tasks:
+        if isinstance(task, dict) and isinstance(task.get("description"), str) and isinstance(task.get("inputs"), list):
+            if signature(task) in completed:
+                raise ValueError("already answered with these inputs, request evaluation or a different question")
+
+
 def coordinate(team, config, goal, snapshot):
     system = (
         read_artifact(snapshot, "roles/coordinator/SPEC.md")
@@ -80,21 +96,21 @@ def coordinate(team, config, goal, snapshot):
         if p.parent.name not in ("improve", "coordinator")
     }
     error = ""
-    while (remaining := int(team.deadline - time.monotonic())) > 0:
+    while True:
         context = {
             "goal": goal,
             "roles": catalog,
             "history": team.history,
             "evidence": evidence(team),
             "error": error,
-            "seconds": remaining,
         }
-        answer = hermes(config, system, PROTOCOL + json.dumps(context, ensure_ascii=False), remaining)
+        answer = hermes(config, system, PROTOCOL + json.dumps(context, ensure_ascii=False), 300)
         try:
             action = json_response(answer)
             if not isinstance(action, dict) or set(action) not in ({"assign_tasks"}, {"finish", "files"}):
                 raise ValueError("return a single assignment or finish action")
             if "assign_tasks" in action:
+                check_progress(team.history, action["assign_tasks"])
                 team.assign(action["assign_tasks"])
                 error = ""
             else:
@@ -103,7 +119,6 @@ def coordinate(team, config, goal, snapshot):
             if error:
                 raise
             error = f"Correct the action: {exc}"
-    raise TimeoutError("research budget exhausted")
 
 
 def run(intent):
@@ -121,7 +136,6 @@ def run(intent):
         goal = snapshot / "goal.md"
         shutil.copyfile(root / "intents" / intent / "goal.md", goal)
         text = goal.read_text()
-        deadline = time.monotonic() + 60 * int(field(text, "budget_minutes", "80"))
         config = Path(os.environ["ALPHASEEK_CONFIG"]).read_text()
         shutil.copytree(HERE / "roles", snapshot / "roles")
         maintainer = read_artifact(snapshot, "roles/improve/SPEC.md")
@@ -135,36 +149,47 @@ def run(intent):
         for file in snapshot.rglob("*"):
             if file.is_file():
                 file.chmod(file.stat().st_mode & ~0o222)
-        team = Team(directory, config, deadline)
+        team = Team(directory, config)
         status = {"research": "failed", "improvement": "failed"}
+        failure = None
         try:
             complete = coordinate(team, config, text, snapshot)
             status["research"] = "complete" if complete else "incomplete"
+        except Exception as exc:
+            failure = exc
+        except (KeyboardInterrupt, SystemExit):
+            status.update(research="cancelled", improvement="skipped")
+            (directory / "status.json").write_text(json.dumps(status))
+            raise
         finally:
             team.close()
-            final = directory / "coordinator" / "final"
-            feedback = dict(
-                status=status["research"],
-                results=evidence(team),
-                history=team.history,
-                final={p.name: p.read_text()[:12000] for p in final.glob("*.md")},
-            )
 
-            def review(prompt):
-                proposal = ask(prompt)
-                if not any(ref.startswith("eval/") for ref in team.reports):
-                    # A failed startup provides no basis for replacing working skills.
-                    return '{"unchanged":true}'
-                return proposal
+        final = directory / "coordinator" / "final"
+        feedback = dict(
+            status=status["research"],
+            results=evidence(team),
+            history=team.history,
+            final={p.name: p.read_text()[:12000] for p in final.glob("*.md")},
+        )
 
-            try:
-                changed = methods.improve(goal, persistent, json.dumps(feedback, ensure_ascii=False), review)
-                status["improvement"] = "updated" if changed else "unchanged"
-            except Exception as exc:
-                print(f"skill improvement failed: {type(exc).__name__}", file=sys.stderr)
-            (directory / "status.json").write_text(json.dumps(status))
+        def review(prompt):
+            proposal = ask(prompt)
+            if not any(ref.startswith("eval/") for ref in team.reports):
+                # A failed startup provides no basis for replacing working skills.
+                return '{"unchanged":true}'
+            return proposal
+
+        try:
+            changed = methods.improve(goal, persistent, json.dumps(feedback, ensure_ascii=False), review)
+            status["improvement"] = "updated" if changed else "unchanged"
+        except Exception as exc:
+            print(f"skill improvement failed: {type(exc).__name__}", file=sys.stderr)
+        (directory / "status.json").write_text(json.dumps(status))
+        if failure is not None:
+            raise failure
         return 0 if complete and status["improvement"] != "failed" else 1
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     sys.exit(run(sys.argv[1]))

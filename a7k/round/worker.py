@@ -1,5 +1,6 @@
 """Run one isolated assignment inside a Flame agent session."""
 
+import base64
 import json
 import os
 import sys
@@ -42,7 +43,7 @@ def execute(shared, task):
             "The coordinator publishes all reports. Do not write shared files."
         )
         result = hermes(
-            os.environ["A7K_CONFIG"],
+            base64.b64decode(os.environ["A7K_CONFIG_B64"], validate=True).decode(),
             spec + "\nResearch goal:\n" + goal,
             prompt,
             int(os.environ["A7K_TIMEOUT"]),

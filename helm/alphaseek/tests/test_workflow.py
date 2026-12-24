@@ -61,7 +61,11 @@ class WorkflowTests(unittest.TestCase):
         pod = job["template"]["spec"]
         self.assertEqual(pod["restartPolicy"], "Never")
         [container] = pod["containers"]
-        self.assertEqual(container["args"], ["python3", "/opt/alphaseek/a7k/round/run.py", "a-share"])
+        self.assertNotIn("activeDeadlineSeconds", cron["spec"]["jobTemplate"]["spec"])
+        self.assertNotIn("activeDeadlineSeconds", pod)
+        self.assertEqual(container["command"], ["/opt/hermes/.venv/bin/python"])
+        self.assertEqual(container["args"], ["/opt/alphaseek/a7k/round/run.py", "a-share"])
+        self.assertEqual(container["securityContext"], {"runAsUser": 10000, "runAsGroup": 10000, "runAsNonRoot": True})
         env = {row["name"]: row for row in container["env"]}
         self.assertEqual(env["ALPHASEEK_IMAGE"]["value"], container["image"])
         self.assertEqual(
@@ -81,6 +85,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("delegation", hermes["platform_toolsets"]["cli"])
         self.assertIn("stocks", hermes["mcp_servers"])
         self.assertEqual(hermes["plugins"]["disabled"], ["alphaseek-flame", "hermes-flamepy"])
+
+    def test_custom_context_length(self):
+        docs = self.render({"models": {"default": {"contextLength": 32768}}})
+        config = next(d["data"]["config.yaml"] for d in docs if d["kind"] == "ConfigMap")
+        self.assertEqual(yaml.safe_load(config)["model"]["context_length"], 32768)
 
     def test_suspend_and_client_settings(self):
         docs = self.render(

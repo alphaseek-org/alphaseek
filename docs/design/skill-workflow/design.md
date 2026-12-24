@@ -57,7 +57,14 @@ The schedule comes from [chart values](../../../helm/alphaseek/values.yaml) and 
 
 ### Client configuration and delegation
 
-Configure the existing Flame SDK connection, a Hermes image with a task entry point, the model profile, role Markdown files, run budget, volume name and mount paths. The Flame administrator owns cluster-side configuration and operation.
+Configure the existing Flame SDK connection, a Hermes image with a task entry point, the model profile, role Markdown files, volume name and mount paths. The Flame administrator owns cluster-side configuration and operation.
+
+### Round lifetime
+
+There is no elapsed-time limit for a research round. The coordinator ignores legacy `budget_minutes` values. Neither the Job nor its pod sets `activeDeadlineSeconds`. The one-hour CronJob starting deadline only governs late starts. With `Forbid`, an active scheduled run prevents a second scheduled run.
+
+Each coordinator or skill request has a 300-second timeout. Each remote assignment has 900 seconds plus 30 seconds for the result. A 60-second volume probe can wait up to 600 seconds for startup and delivery. Each new assignment receives its own allowance. Repeating an answered question with the same inputs triggers a correction, and a second invalid decision or repeated task failures stop the run. On SIGTERM during coordination, the runner closes its sessions and skips model review.
+
 
 ### Shared NFS preconditions
 
