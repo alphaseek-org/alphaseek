@@ -1,9 +1,9 @@
 """Exercise the real CLI adapter and role worker with fake Hermes and Flame boundaries."""
 
+import base64
 import json
 import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -136,6 +136,22 @@ else:
         self.assertIn("first", (self.shared / "intents/example/skills/check-evidence/scripts/check.py").read_text())
         self.assertTrue((self.directory / "answer.md").exists())
 
+    def test_probe_watch_reset_gets_one_new_session(self):
+        team = dispatch.Team(self.directory, "{}")
+        real = dispatch.response
+
+        def reset_once(future, deadline):
+            if len(self.sessions) == 1:
+                raise RuntimeError("RST_STREAM")
+            return real(future, deadline)
+
+        with patch.object(dispatch, "response", side_effect=reset_once):
+            team.start(["exec"])
+        self.assertTrue(self.sessions[0].closed)
+        self.assertIs(team.sessions["exec"], self.sessions[1])
+        self.assertEqual(len(list((self.directory / ".probe").iterdir())), 2)
+        team.close()
+
     def test_probe_blocks_assignments(self):
         self.shared = self.root / "different"
         with self.assertRaisesRegex(RuntimeError, "NFS probe failed"):
@@ -149,13 +165,13 @@ else:
         )
 
     def test_unaccepted_input_blocked(self):
-        team = dispatch.Team(self.directory, "{}", 100)
+        team = dispatch.Team(self.directory, "{}")
         with self.assertRaisesRegex(ValueError, "unaccepted input"):
             team.assign([dict(task_id="x", role="exec", description="inspect", inputs=["../file"])])
         self.assertFalse(self.sessions)
 
     def test_partial_output_and_invalid_batch(self):
-        team = dispatch.Team(self.directory, "{}", time.monotonic() + 90)
+        team = dispatch.Team(self.directory, "{}")
         a = dict(task_id="a", role="exec", description="first", inputs=[])
         b = dict(a, task_id="b")
         with self.assertRaisesRegex(ValueError, "reused task ID"):
@@ -191,6 +207,33 @@ else:
         self.assertFalse(self.events)
         self.assertFalse((self.shared / "intents/example/skills").exists())
 
+    def test_no_round_budget_even_with_legacy_goal(self):
+        goal = self.root / "intents/example/goal.md"
+        goal.write_text(goal.read_text().replace("reports:", "budget_minutes: 0\nreports:"))
+        with patch.object(dispatch.Team, "submit", autospec=True, side_effect=dispatch.Team.submit) as submit:
+            self.assertEqual(run.run("example"), 0)
+            self.assertEqual({c.args[2] for c in submit.call_args_list}, {60, 900})
+
+    def test_cancellation_closes_sessions_without_model_review(self):
+        def cancel(team, *args):
+            team.start(["exec"])
+            raise KeyboardInterrupt
+
+        with patch.object(run, "coordinate", side_effect=cancel), self.assertRaises(KeyboardInterrupt):
+            run.run("example")
+        self.assertTrue(self.sessions[0].closed)
+        self.assertFalse((self.root / "feedback").exists())
+        self.assertEqual(json.loads((self.directory / "status.json").read_text())["research"], "cancelled")
+
+    def test_no_progress_ignores_task_ids_and_allows_new_inputs(self):
+        task = dict(role="exec", description="check facts", inputs=[], task_id="one")
+        history = [dict(task, artifacts=["exec/one/findings.md"])]
+        with self.assertRaisesRegex(ValueError, "already answered"):
+            run.check_progress(history, [dict(task, task_id="two", description=" CHECK  facts ")])
+        run.check_progress(history, [dict(task, inputs=["exec/one/findings.md"])])
+        with self.assertRaisesRegex(RuntimeError, "no progress"):
+            run.check_progress([dict(task, error="timeout")] * 3, [task])
+
     def test_worker_identity_is_from_run_directory(self):
         task = dict(intent="example", run_id="r1")
         self.directory.mkdir(parents=True)
@@ -206,3 +249,11 @@ else:
             calls.setgroups.assert_called_once_with([])
             calls.setgid.assert_called_once_with(gid or 10000)
             calls.setuid.assert_called_once_with(uid or 10000)
+
+    def test_flame_environment_preserves_multiline_config(self):
+        config = "model: {}\n# timeout, overload\nnotes: |\n  one\n  two\n"
+        team = dispatch.Team(self.directory, config)
+        raw = team.env["A7K_CONFIG_B64"]
+        self.assertNotIn(",", raw)
+        self.assertNotIn("\n", raw)
+        self.assertEqual(base64.b64decode(raw).decode(), config)

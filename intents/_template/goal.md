@@ -1,8 +1,7 @@
 ---
-# Completion rules the runner checks (optional): files and headings that must exist, and the time budget.
+# Completion rules the runner checks (optional): files and headings that must exist.
 reports: [<stem>.md]
 sections: [## <heading>]
-budget_minutes: 60
 ---
 
 # Intent: <name>
@@ -25,7 +24,7 @@ The target and what counts as success; nothing of how to get there.
 
 ## Definition of success
 
-- The time budget, what the result must be, the files and headings that must exist, and what the report may and must not state (descriptive and non-advisory unless the intent exists to make a recommendation; then say exactly what it may and may not state)
+- What the result must be, the files and headings that must exist, and what the report may and must not state (descriptive and non-advisory unless the intent exists to make a recommendation; then say exactly what it may and may not state)
 
 ## Failure statuses
 

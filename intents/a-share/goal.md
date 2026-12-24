@@ -2,7 +2,6 @@
 # The final report.
 reports: [a_share_pick.md, a_share_pick_evidence.md, a_share_pick_handoff.md]
 sections: [### 预期总回报排名, ### 方法与数据缺口]
-budget_minutes: 120
 ---
 
 # Intent: a-share
@@ -56,7 +55,6 @@ Write only under `report/a-share/<run>/`; other paths are not writable.
 
 **Time.**
 - The report states its start and end (in the reader's time zone, from the system clock) and its duration, and they match the clock.
-- The research runtime ceiling is about 120 minutes, a stopping limit and not a target; the job is killed at 130 minutes. A part cut short is named in the report with what is missing.
 
 ## Suggestions
 

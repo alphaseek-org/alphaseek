@@ -40,6 +40,9 @@ data:
     model:
       default: {{ $model.name | quote }}
       provider: custom
+      {{- with $model.contextLength }}
+      context_length: {{ . | int }}
+      {{- end }}
       base_url: {{ $model.baseUrl | quote }}
       key_env: ALPHASEEK_LLM_API_KEY
       api_mode: {{ $model.apiMode | default "chat_completions" | quote }}
