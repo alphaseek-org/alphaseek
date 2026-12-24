@@ -2,11 +2,11 @@ name: CI
 
 # Python format and lint checks, unit tests for the tools, the scripts and the MCP servers, and the image builds.
 #   pull request:       format and lint, tests, and a build of each image (nothing is pushed)
-#   push to main, v*:   the same, then a push step publishes the images to the xflops Docker Hub account.
+#   push to main, v*:   the same, then the build publishes the images to the xflops Docker Hub account.
 #                       Needs DOCKER_HUB_USERNAME (a repository variable or secret) and the secret
 #                       DOCKER_HUB_TOKEN, a token that can push to docker.io/xflops.
 # The tests run only after the format and lint checks pass, and an image is built only after the tests pass. A manual run builds, and pushes only
-# when it runs on main or a v* tag.
+# when it runs on main or a v* tag. Manual runs refresh base images and Python packages.
 #
 # The tests use fakes, so no Flame cluster, GPU, or Hugging Face access is needed; tests that need
 # packages that are not installed skip.
@@ -136,24 +136,14 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_REGISTRY }}/${{ matrix.image }}
+          flavor: latest=false
           tags: |
             type=ref,event=branch
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build the image
-        uses: docker/build-push-action@v7
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.file }}
-          platforms: linux/amd64,linux/arm64
-          push: false
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+            type=raw,value=run-${{ github.run_id }}-${{ github.run_attempt }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
       - name: Login to Docker Hub
         if: env.PUBLISH == 'true'
@@ -162,15 +152,16 @@ jobs:
           username: ${{ vars.DOCKER_HUB_USERNAME || secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_TOKEN }}
 
-      # The build above filled the layer cache, so this step only uploads.
-      - name: Push the image
-        if: env.PUBLISH == 'true'
+      - name: Build the image
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
-          push: true
+          push: ${{ env.PUBLISH == 'true' }}
+          pull: ${{ github.event_name == 'workflow_dispatch' }}
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

@@ -57,6 +57,7 @@ spec:
             - {name: ALPHASEEK_CRAWLER_RESREQ, value: {{ $s.executorResources | quote }}}
             - name: ALPHASEEK_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: {{ $.Release.Name }}-tokens, key: ALPHASEEK_MCP_TOKEN}}
+            {{- include "alphaseek.flameTlsEnv" $ | nindent 12 }}
             {{- with $.Values.flame.endpoint }}
             - {name: FLAME_ENDPOINT, value: {{ . | quote }}}
             {{- end }}
@@ -74,6 +75,9 @@ spec:
             capabilities:
               drop: [ALL]
           volumeMounts:
+            {{- if $.Values.flame.tlsSecret }}
+            - {name: flame-tls, mountPath: /etc/flame/tls, readOnly: true}
+            {{- end }}
             - {name: tmp, mountPath: /tmp}
             # flamepy.app builds its package in <cwd>/dist, which must be writable
             - {name: dist, mountPath: /app/flmweb/dist}
@@ -81,6 +85,10 @@ spec:
             - {name: flame, mountPath: /home/mcp/.flame, readOnly: true}
             {{- end }}
       volumes:
+        {{- with $.Values.flame.tlsSecret }}
+        - name: flame-tls
+          secret: {secretName: {{ . | quote }}}
+        {{- end }}
         - name: tmp
           emptyDir: {}
         - name: dist

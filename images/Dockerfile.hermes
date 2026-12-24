@@ -11,7 +11,7 @@ USER root
 # Extra Python packages for Hermes itself (the flame tools). The sealed Hermes venv is not written
 # to; packages go into their own directory that PYTHONPATH exposes. Unpinned: each build takes the
 # newest release, and the installed versions are printed in the build log.
-ARG PYTHON_PACKAGES="flamepy"
+ARG PYTHON_PACKAGES="flamepy>=0.8.0"
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     uv pip install --quiet --python /opt/hermes/.venv/bin/python \
       --target /opt/alphaseek/pylibs ${PYTHON_PACKAGES} \

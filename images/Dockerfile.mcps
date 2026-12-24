@@ -7,7 +7,7 @@ FROM python:3.12-slim
 # The servers embed flamepy.app, so the image carries flamepy and datasets itself; the stocks server downloads with akshare and flmweb searches with ddgs. The packages the
 # Flame executors need (vLLM and torch for sr1; requests, markitdown, trafilatura for flmweb) are
 # listed in each server's pyproject.toml and installed by Flame on the executors, not here.
-RUN pip install --no-cache-dir "mcp>=1.9,<2" uvicorn prometheus_client "flamepy>=0.7.0" datasets "akshare>=1.20" ddgs \
+RUN pip install --no-cache-dir "mcp>=1.9,<2" uvicorn prometheus_client "flamepy>=0.8.0" datasets "akshare>=1.20" ddgs \
  && useradd --create-home --uid 10001 mcp \
  && mkdir /data && chown mcp /data
 
