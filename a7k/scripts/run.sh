@@ -20,7 +20,8 @@ practice_file="$dir_of_intent/practice.md"
 
 # Kubernetes emptyDir/fsGroup can give the home mode 2777. Hermes gateway
 # control requires a private owner-writable directory before any CLI call.
-chmod 0700 "$home"
+# GNU chmod preserves setgid on directories unless an extra leading zero clears it.
+chmod 00700 "$home"
 
 # The skills the practice runs on: `skills: [a, b]` in its front matter, passed to Hermes comma-separated. An intent need not
 # have a practice, and a practice need not run on skills (`skills: []` or no `skills`): no skills are then preloaded.
