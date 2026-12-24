@@ -49,6 +49,7 @@ spec:
                 - {name: ALPHASEEK_CONFIG, value: /etc/alphaseek/hermes/config.yaml}
                 - {name: HOME, value: /opt/data}
                 - {name: HERMES_DISABLE_LAZY_INSTALLS, value: "1"}
+                - {name: ALPHASEEK_STRUCTURED_OUTPUT, value: {{ $model.structuredOutput | default false | quote }}}
                 - {name: ALPHASEEK_LLM_MODEL, value: {{ $model.name | quote }}}
                 - {name: ALPHASEEK_LLM_BASE_URL, value: {{ $model.baseUrl | quote }}}
                 - {name: ALPHASEEK_LLM_API_MODE, value: {{ $model.apiMode | default "chat_completions" | quote }}}

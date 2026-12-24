@@ -69,7 +69,7 @@ prompt=sys.stdin.read()
 if prompt.startswith("Generate"):
     assert "launch date" in prompt
     print((root/"generate").read_text())
-elif prompt.startswith("Improve"):
+elif prompt.startswith(("Improve", "Revise one")):
     (root/"feedback").write_text(prompt)
     print((root/"improve").read_text())
 else:
@@ -202,10 +202,21 @@ else:
 
     def test_generation_failure_does_not_start_research(self):
         (self.root / "generate").write_text('{"skills":[]}')
-        with self.assertRaisesRegex(ValueError, "empty skill set"):
+        with self.assertRaisesRegex(ValueError, "expected name, description and python"):
             run.run("example")
         self.assertFalse(self.events)
         self.assertFalse((self.shared / "intents/example/skills").exists())
+
+    def test_prompt_fragment_cannot_complete_a_report(self):
+        team = dispatch.Team(self.directory, "{}")
+        team.reports["eval/a/evaluation.md"] = "reviewed"
+        with self.assertRaisesRegex(ValueError, "repeats goal"):
+            run.publish(
+                team,
+                "Use only the following notices",
+                dict(finish="complete", files={"report.md": "Use only the following"}),
+            )
+        self.assertFalse((self.directory / "report.md").exists())
 
     def test_no_round_budget_even_with_legacy_goal(self):
         goal = self.root / "intents/example/goal.md"
@@ -233,6 +244,39 @@ else:
         run.check_progress(history, [dict(task, inputs=["exec/one/findings.md"])])
         with self.assertRaisesRegex(RuntimeError, "no progress"):
             run.check_progress([dict(task, error="timeout")] * 3, [task])
+
+    def test_structured_handoff_requires_substantive_fields(self):
+        valid = {"evidence": "Notice 1", "limitations": "None", "verdict": "Unsupported"}
+        text = worker.render_handoff(json.dumps(valid))
+        self.assertIn("## Verdict\n\nUnsupported", text)
+        for field in valid:
+            for missing in (" ", ", ", None):
+                with self.assertRaises(ValueError):
+                    worker.render_handoff(json.dumps({**valid, field: missing}))
+        schema = run.object_schema(**{k: {"type": "string"} for k in valid})
+        cfg = "model: {default: test, provider: custom, api_mode: chat_completions, base_url: https://example.org}"
+        with patch.dict(os.environ, ALPHASEEK_STRUCTURED_OUTPUT="true"):
+            configured = run.structured(cfg, schema)
+            self.assertTrue(worker.structured_handoff(configured))
+            self.assertFalse(worker.structured_handoff(configured.replace("default: test", "default: different")))
+            with self.assertRaisesRegex(ValueError, "custom chat_completions"):
+                run.structured(cfg.replace("chat_completions", "codex_responses"), schema)
+        self.assertFalse(worker.structured_handoff(cfg))
+
+    def test_no_reply_is_not_evidence(self):
+        task = dict(intent="example", run_id="r1", role="exec", task_id="empty", description="check", inputs=[])
+        snapshot = self.directory / "snapshot"
+        (snapshot / "roles/exec").mkdir(parents=True)
+        (snapshot / "skills").mkdir()
+        (snapshot / "goal.md").write_text("goal")
+        (snapshot / "roles/exec/SPEC.md").write_text("investigate")
+        with (
+            patch.dict(os.environ, A7K_CONFIG_B64="e30=", A7K_TIMEOUT="60"),
+            patch.object(worker, "hermes", return_value="⚠️ No reply: model timed out"),
+            self.assertRaisesRegex(ValueError, "missing Hermes handoff"),
+        ):
+            worker.execute(self.shared, task)
+        self.assertFalse((self.directory / "exec/empty/findings.md").exists())
 
     def test_worker_identity_is_from_run_directory(self):
         task = dict(intent="example", run_id="r1")

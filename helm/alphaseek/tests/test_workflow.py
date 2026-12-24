@@ -86,8 +86,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("stocks", hermes["mcp_servers"])
         self.assertEqual(hermes["plugins"]["disabled"], ["alphaseek-flame", "hermes-flamepy"])
 
-    def test_custom_context_length(self):
-        docs = self.render({"models": {"default": {"contextLength": 32768}}})
+    def test_custom_model_capabilities(self):
+        docs = self.render({"models": {"default": {"structuredOutput": True, "contextLength": 32768}}})
+        cron = next(d for d in docs if d["kind"] == "CronJob")
+        container = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        self.assertEqual(env["ALPHASEEK_STRUCTURED_OUTPUT"], "true")
         config = next(d["data"]["config.yaml"] for d in docs if d["kind"] == "ConfigMap")
         self.assertEqual(yaml.safe_load(config)["model"]["context_length"], 32768)
 

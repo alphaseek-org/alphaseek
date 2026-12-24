@@ -65,6 +65,13 @@ There is no elapsed-time limit for a research round. The coordinator ignores leg
 
 Each coordinator or skill request has a 300-second timeout. Each remote assignment has 900 seconds plus 30 seconds for the result. A 60-second volume probe can wait up to 600 seconds for startup and delivery. Each new assignment receives its own allowance. Repeating an answered question with the same inputs triggers a correction, and a second invalid decision or repeated task failures stop the run. On SIGTERM during coordination, the runner closes its sessions and skips model review.
 
+### Skill validation and evidence
+
+If initial generation fails validation, Hermes gets one retry with a single check. A compact proposal can request the bundled source identity parser by setting `python` to `@source-ids`. It accepts one stable ID per line or `Source ID: claim` rows. Repeated claims by one source count once. The count measures coverage only. The researcher must compare the subject, effective dates and claims, and explain any conflicting evidence.
+
+When a full revision is invalid, the maintainer can supply one short procedure instruction while preserving existing scripts. Invalid proposals leave the previous package in place. Reusing a valid persisted package does not automatically upgrade its instructions.
+
+Set `models.default.structuredOutput` only for custom chat completion endpoints supporting JSON Schema. This optional setting requests evidence, limitations and a verdict from remote roles. The worker checks each field and publishes Markdown. The default remains a Markdown response. Format checks cannot establish factual accuracy.
 
 ### Shared NFS preconditions
 
