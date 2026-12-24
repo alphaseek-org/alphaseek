@@ -5,14 +5,14 @@ reports: [eval_evidence.md, eval_handoff.md]
 
 # Practice: eval
 
-A suggested way to reach the target of the [intent](intent.md). The steps are advice, not rules: take another way when every mark of success in the intent holds; state the method a reader needs to judge the run, not how it was carried out. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+A suggested way to reach the target of the [intent](goal.md). The steps are advice, not rules: take another way when every mark of success in the intent holds; state the method a reader needs to judge the run, not how it was carried out. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ## Inputs
 
 | Input | Required | Default or example | Meaning |
 |---|---|---|---|
 | The run's reports | yes | `report/<intent>/<run>/` | The final report and every other report with evidence and handoffs |
-| The original intent | yes | `intents/<intent>/intent.md` | The report names, required headings, budget, target and definition of success |
+| The original intent | yes | `intents/<intent>/goal.md` | The report names, required headings, budget, target and definition of success |
 | The original practice and references | no | `intents/<intent>/practice.md` and `references/` beside it | The minimums, content check and completion rules the run followed |
 | Language | no | Simplified Chinese | Language of the evaluation |
 

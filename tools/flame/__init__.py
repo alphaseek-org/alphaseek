@@ -1,42 +1,50 @@
-"""Hermes directory plugin: Flame-backed tools, split like flamepy.agent.
-
-sandbox.py: run, run_code (stateful)    session.py: run_codes (stateless, concurrent)
-
-Hermes replaces PYTHONPATH with its own dependency environment when it starts, so packages installed next to
-the plugin (flamepy, in the AlphaSeek image) are not importable from the process the plugin runs in, and the
-tools would silently not register. The plugin therefore appends the directory itself. It is appended, not
-inserted, so Hermes's own packages win for any dependency both have.
-"""
+"""Load the upstream Flame terminal backend with AlphaSeek workspace transfer."""
 
 import os
 import sys
+import hashlib
+import json
 
+# Hermes replaces PYTHONPATH at startup. Keep these dependencies separate from
+# its managed environment, and append them so Hermes's own dependencies win.
 PYLIBS = os.environ.get("ALPHASEEK_PYLIBS", "/opt/alphaseek/pylibs")
 if os.path.isdir(PYLIBS) and PYLIBS not in sys.path:
     sys.path.append(PYLIBS)
 
-from . import sandbox, session  # noqa: E402
 
-TOOLSET = "flame"
+def register(ctx):
+    from hermes_flamepy.provider import FlameProvider
 
-TOOLS = (
-    (sandbox.RUN_SCHEMA, sandbox.handle_run, sandbox.check_available),
-    (sandbox.RUN_CODE_SCHEMA, sandbox.handle_run_code, sandbox.check_available),
-    (session.RUN_CODES_SCHEMA, session.handle_run_codes, session.check_available),
-)
+    from .workspace import _setting, synchronize
 
+    class WorkspaceProvider(FlameProvider):
+        def create_environment(self, **kwargs):
+            kwargs["image"] = kwargs.get("image") or os.environ.get("ALPHASEEK_SANDBOX_IMAGE")
+            volumes = ctx.get_config("volumes", {})
+            if not isinstance(volumes, dict) or "/mnt/alphaseek" not in volumes.values():
+                raise ValueError(
+                    "Configure an existing Flame volume at /mnt/alphaseek in alphaseek-flame.settings.volumes"
+                )
+            # A volume is shared by workers. Never reset another run's or
+            # terminal's files when importing the controller workspace.
+            identity = [
+                str(ctx.state.data_dir),
+                str(kwargs.get("task_id", "default")),
+                _setting("ALPHASEEK_RUN"),
+                _setting("ALPHASEEK_INTENT"),
+                _setting("ALPHASEEK_WORKSPACE_INTENT"),
+                _setting("A7K_VARIANT"),
+                kwargs["image"] or ctx.get_config("image", "python:3.12-slim"),
+            ]
+            key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+            kwargs["task_id"] = f"alphaseek-{key}"
+            kwargs["cwd"] = f"/mnt/alphaseek/workspaces/{key}"
+            environment = super().create_environment(**kwargs)
+            try:
+                synchronize(environment, remote_workspace=kwargs.get("cwd"))
+            except Exception:
+                environment.cleanup()
+                raise
+            return environment
 
-def register(ctx) -> None:
-    for schema, handler, check_fn in TOOLS:
-        ctx.register_tool(
-            name=schema["name"],
-            toolset=TOOLSET,
-            schema=schema,
-            handler=handler,
-            check_fn=check_fn,
-            is_async=True,
-            description=schema["description"],
-        )
-
-
-__all__ = ["register"]
+    ctx.register_terminal_environment_provider(WorkspaceProvider(ctx))

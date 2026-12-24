@@ -59,15 +59,15 @@ Keep the front matter. The body, in this order:
 
 Reference files (`references/*.md`) stay as the detailed rules for one topic; a step names the reference it needs and the section.
 
-## Intent and practice (`intent.md` and `practice.md`, in `intents/<name>/` or `a7k/<step>/`)
+## Intent and practice (`goal.md` and `practice.md`, in `intents/<name>/` or `a7k/<step>/`)
 
-An intent requires `intent.md` and may have `practice.md`; only the practice is a runbook. The assessment steps in `a7k/` each keep a practice, their detailed rules under `references/`, and any executable helpers under `scripts/`. Evaluation and improvement use those files directly rather than loading standalone skills.
+An intent requires `goal.md` and may have `practice.md`; only the practice is a runbook. The assessment steps in `a7k/` each keep a practice, their detailed rules under `references/`, and any executable helpers under `scripts/`. Evaluation and improvement use those files directly rather than loading standalone skills.
 
 The **intent** is the target: the final target of the run and what counts as success. It is not a runbook: it has no phases, no steps and no procedure, and it is not written in the step form above. It does not know of any skill or tool, and it says nothing of how to get there. Every line of it is a target or a mark of success a reviewer or a script can check (rule 7), and the rules on testable wording, numbers and naming (rules 4, 5, 6 and 7) apply to it.
 
 The **practice** is the runbook: the steps, skills and tools that usually get there, in the form of this document. It is advice, so the agent may take another way when every mark of success in the intent holds, and the report states only the method a reader needs, not how the run was carried out. It names the skills and the tools; the detailed rules of a topic go in `references/` beside it, and a step names the reference it needs.
 
-`intent.md` keeps the front matter the runner checks (`reports`, `sections`, `budget_minutes`). Its body is the system prompt of the run: the runner passes it as it is, and `practice.md` as the prompt, and writes no prompt of its own, so everything the agent must know about the target, including how the report reads, is in the intent. The body, in this order:
+`goal.md` keeps the front matter the runner checks (`reports`, `sections`, `budget_minutes`). Its body is the system prompt of the run: the runner passes it as it is, and `practice.md` as the prompt, and writes no prompt of its own, so everything the agent must know about the target, including how the report reads, is in the intent. The body, in this order:
 
 ```markdown
 # Intent: <name>

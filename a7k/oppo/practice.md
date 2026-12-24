@@ -5,7 +5,7 @@ reports: [oppo_evidence.md, oppo_handoff.md]
 
 # Practice: oppo
 
-A suggested way to reach the target of the [intent](intent.md). Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+A suggested way to reach the target of the [intent](goal.md). Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ## Preconditions
 

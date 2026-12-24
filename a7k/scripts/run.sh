@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run one AlphaSeek intent non-interactively, with the intent's own practice and skills: the script the steps (exec,
-# eval, oppo, epsilon, improve) have in common. Usage: a7k/scripts/run.sh DIR, where DIR holds intent.md, the target,
+# eval, oppo, epsilon, improve) have in common. Usage: a7k/scripts/run.sh DIR, where DIR holds goal.md, the target,
 # practice.md, the suggested way, and optionally skills/.
 set -eu
 
@@ -14,9 +14,13 @@ dir_of_intent="$(cd "$dir_of_intent" 2>/dev/null && pwd || printf '%s' "$dir_of_
 root="${ALPHASEEK_ROOT:-/opt/alphaseek}"
 home="${HERMES_HOME:-/opt/data}"
 config="${ALPHASEEK_CONFIG:-/etc/alphaseek/hermes/config.yaml}"
-intent_file="$dir_of_intent/intent.md"
+intent_file="$dir_of_intent/goal.md"
 practice_file="$dir_of_intent/practice.md"
 [ -r "$intent_file" ] || { echo "unknown intent: $intent" >&2; exit 2; }
+
+# Kubernetes emptyDir/fsGroup can give the home mode 2777. Hermes gateway
+# control requires a private owner-writable directory before any CLI call.
+chmod 0700 "$home"
 
 # The skills the practice runs on: `skills: [a, b]` in its front matter, passed to Hermes comma-separated. An intent need not
 # have a practice, and a practice need not run on skills (`skills: []` or no `skills`): no skills are then preloaded.
@@ -26,6 +30,14 @@ if ! skills="$(python3 "$here/declared_skills.py" "$practice_file")"; then
   echo "the skills of the practice of intent $intent must be an inline list of names (lowercase letters, digits, hyphens): skills: [name, ...]" >&2
   exit 2
 fi
+fi
+
+# A reused step home can auto-start its previous gateway during the image's
+# s6 bootstrap, before this run stages its config and plugin. Stop that owner
+# first; the one-shot command below starts it again from the completed setup.
+# Step homes are exclusive to one workflow step, never shared concurrently.
+if [ -d /run/hermes-service/gateway-default ] || [ -S "$home/gateway.sock" ] || [ -f "$home/gateway.sock.path" ]; then
+  hermes --profile default gateway stop >&2
 fi
 
 # Non-secret config from the chart; the key stays in the environment.
@@ -49,14 +61,14 @@ fi
 # gets the line; a config that names its own client_env_passthrough is left as it is.
 if ! grep -q 'client_env_passthrough:' "$home/config.yaml"; then
   if grep -q '^terminal:[[:space:]]*$' "$home/config.yaml"; then
-    awk '{ print } /^terminal:[ \t]*$/ { print "  client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT]" }' "$home/config.yaml" > "$home/config.yaml.new" &&
+    awk '{ print } /^terminal:[ \t]*$/ { print "  client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT, ALPHASEEK_WORKSPACE_INTENT, A7K_VARIANT]" }' "$home/config.yaml" > "$home/config.yaml.new" &&
       mv "$home/config.yaml.new" "$home/config.yaml"
   else
-    printf '\nterminal:\n  client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT]\n' >> "$home/config.yaml"
+    printf '\nterminal:\n  client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT, ALPHASEEK_WORKSPACE_INTENT, A7K_VARIANT]\n' >> "$home/config.yaml"
   fi
 fi
 
-# Install the Flame tools plugin (run, run_code, run_codes); the chart config enables it.
+# Install the workspace adapter for the upstream Flame terminal backend; the chart enables it.
 mkdir -p "$home/plugins"
 dest="$home/plugins/alphaseek-flame"
 rm -rf "$dest"
@@ -88,6 +100,9 @@ ws="$home/workspace"
 mkdir -p "$ws/report" "$home/log"
 ln -sfn "$root/intents" "$ws/intents"
 ln -sfn "$root/a7k" "$ws/a7k"
+ln -sfn "$root/tools" "$ws/tools"
+ALPHASEEK_WORKSPACE_INTENT="$intent"
+export ALPHASEEK_WORKSPACE_INTENT
 cd "$ws"
 who="$(printf '%s' "${HOSTNAME:-local}" | tr -c 'A-Za-z0-9._-' '-')"
 stamp="$(date -u +%Y%m%d-%H%M%S)"
@@ -182,8 +197,22 @@ missing() {
   printf '%s' "$gaps"
 }
 
+# The backend exports reports after each operation and before suspension. Hermes can
+# log a transfer error without changing its exit status, so the runner checks it too.
+run_hermes() {
+  mkdir -p "$home/workspace-sync-state"
+  rm -f "$home/workspace-sync-state/"*
+  hermes "$@" || return $?
+  for sync_state in "$home/workspace-sync-state/"*; do
+    [ -f "$sync_state" ] || continue
+    if [ "$(cat "$sync_state")" != ok ]; then
+      echo "workspace export did not complete: $(cat "$sync_state")" >&2
+      return 1
+    fi
+  done
+}
 status=0
-hermes -z "$prompt" ${skills:+--skills "$skills"} > "$report" || status=$?
+run_hermes -z "$prompt" ${skills:+--skills "$skills"} > "$report" || status=$?
 
 # Resume the same Hermes session while something is missing and time remains.
 attempt=0
@@ -199,7 +228,7 @@ while [ "$status" -eq 0 ] && [ -n "$required_files" ]; do
   attempt=$((attempt + 1))
   echo "resuming ($attempt): missing$gaps, $elapsed of $budget minutes used" >&2
   resume="$(sed -e "s|{{intent}}|$intent|g" -e "s|{{gaps}}|$gaps|g" -e "s|{{remaining}}|$((budget - elapsed))|g" -e "s|{{budget}}|$budget|g" "$here/resume.md")"
-  hermes -z "$resume" ${skills:+--skills "$skills"} --continue >> "$report" || status=$?
+  run_hermes -z "$resume" ${skills:+--skills "$skills"} --continue >> "$report" || status=$?
 done
 
 echo "wrote $report"

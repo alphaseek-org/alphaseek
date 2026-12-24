@@ -1,8 +1,11 @@
 # Tools
 
-Capabilities the AlphaSeek research agent can call, documented once and independent of any intent. Intents name the tools they need; tools never refer to intents.
+AlphaSeek uses Hermes's built-in web and terminal tools, plus the stocks MCP server. Intents describe required capabilities; deployment configuration selects the tools that supply them.
 
-| Tool | Purpose |
+| Capability | Implementation |
 |---|---|
-| [flame](flame.md) | Hermes tools `run`, `run_code` (stateful sandbox) and `run_codes` (stateless, concurrent) on Flame |
-| [mcp](mcp.md) | Deep search (`mcp__sr1__search`) and web search and page reading (`mcp__flmweb__search`, `mcp__flmweb__crawl`) from the MCP servers |
+| Web search and page reading | Hermes `web_search` and `web_extract`, using a configured provider |
+| Shell commands and code execution | Hermes native terminal and file tools with the upstream `hermes-flamepy` backend on Flame |
+| A-share market data | [stocks MCP tools](mcp.md) |
+
+The thin `alphaseek-flame` adapter transfers intent and step inputs into the remote sandbox and report outputs back to the local workspace. It adds no model-facing tools.

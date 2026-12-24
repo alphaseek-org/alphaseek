@@ -47,9 +47,9 @@ FIXTURE_SECTIONS = (
 
 
 def make_intent(folder: Path, reports=FIXTURE_REPORTS, sections=FIXTURE_SECTIONS, budget=80) -> Path:
-    """An intent directory: the final report and the sections in intent.md, the other reports in practice.md."""
+    """An intent directory: the final report and the sections in goal.md, the other reports in practice.md."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "intent.md").write_text(
+    (folder / "goal.md").write_text(
         f"---\nreports: [{reports[0]}]\nsections: [{', '.join(sections)}]\nbudget_minutes: {budget}\n---\n\n# Intent\n"
     )
     (folder / "practice.md").write_text(f"---\nskills: [x]\nreports: [{', '.join(reports[1:])}]  # more\n---\n")
@@ -85,6 +85,24 @@ def make_run(
 
 
 class Report(unittest.TestCase):
+    def test_a_share_total_return_ranking_needs_no_purchase_plan(self):
+        intent = Path(__file__).resolve().parents[3] / "intents" / "a-share"
+        spec = eval_run.intent_spec(intent)
+        self.assertIn("### 预期总回报排名", spec["sections"])
+        self.assertNotIn("### 今日买入计划", spec["sections"])
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / "a_share_pick.md").write_text(
+                "### 预期总回报排名\n"
+                "| 排名 | 公司 | 一年期总回报情景 |\n|---|---|---|\n| 1 | 示例 | 10%–20% |\n"
+                "### 方法与数据缺口\n情景为假设，不保证收益。\n"
+            )
+            (run / "a_share_pick_evidence.md").write_text(LEDGER)
+            (run / "a_share_pick_handoff.md").write_text("status: complete\n")
+            result = eval_run.report_checks(run, intent)
+        self.assertTrue(result["ok"], result["issues"])
+        self.assertEqual(result["plan"], {"rows": 0, "total": 0.0, "budget": None, "issues": []})
+
     def test_a_complete_run_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = make_run(Path(tmp))
@@ -130,7 +148,7 @@ class Report(unittest.TestCase):
     def test_a_practice_may_list_the_evidence_and_handoff_files_beside_a_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            (folder / "intent.md").write_text("---\nreports: [final.md]\n---\n")
+            (folder / "goal.md").write_text("---\nreports: [final.md]\n---\n")
             (folder / "practice.md").write_text(
                 "---\nreports: [final.md, final_evidence.md, final_handoff.md, notes.md]\n---\n"
             )
@@ -632,7 +650,7 @@ class RunTime(unittest.TestCase):
 
     def test_the_budget_is_the_front_matter_of_the_run_intent_not_the_body(self):
         with tempfile.TemporaryDirectory() as tmp:
-            intent = Path(tmp) / "intent.md"
+            intent = Path(tmp) / "goal.md"
             intent.write_text("---\nskills: [a]\nbudget_minutes: 80\n---\n\nbudget_minutes: 5\n")
             self.assertEqual(eval_run.budget_minutes(intent), 80)
             intent.write_text("---\nskills: [a]\n---\n")

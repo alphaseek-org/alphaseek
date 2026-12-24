@@ -7,17 +7,16 @@ image:
   tag: latest # pin a tag or digest in production
   pullPolicy: IfNotPresent
 
-# The Flame cluster, for the Hermes sandbox and session tools and for the MCP servers.
+# Flame agent sessions for the coordinator.
 flame:
   endpoint: ""
   cacheEndpoint: ""
-  sandboxImage: python:3.12-slim # image of sandbox and session workers
-  maxInstances: 0 # parallel workers for run_codes; 0 = Flame default
-  # The MCP servers embed flamepy.app, which reads ~/.flame/flame.yaml; package storage can only be set
-  # there. Put the whole client config here (current-context, cluster, cache, package, tls) and the chart
-  # mounts it into them. TLS files and tokens must come from the image or a volume.
+  sandboxImage: python:3.12-slim # legacy Compose terminal backend only
+  volume: a7k-workspace # existing Ready Flame volume backed by the NFS directory below
+  credentialsSecret: "" # existing Secret containing ca.crt, tls.crt and tls.key; mounted at /etc/alphaseek/flame-tls
+  # Client configuration for Flame (including TLS and package storage).
+  # TLS files and tokens must come from the image or a volume.
   config: ""
-  tlsSecret: "" # existing Secret containing ca.crt, tls.crt and tls.key for mutual TLS
 
 # Who to contact about this deployment, for the outside services that ask for it. SEC EDGAR refuses clients that do
 # not name one, and a skill that reads EDGAR from the sandbox. Change it to your own address when you
@@ -26,37 +25,15 @@ support:
   email: support@xflops.io
 
 # The MCP servers, long-lived and reached by Hermes over Streamable HTTP at http://<release>-<server>.<namespace>.svc:<port>/mcp.
-# One Deployment and Service per server, and a PVC for sr1, always. Which servers a run uses is configuration: `mcp` of an
+# One Deployment, Service and cache PVC for stocks. Which servers a run uses is configuration: `mcp` of an
 # intent (and of a workflow with its own config, such as a-share-cpu) lists the servers Hermes is pointed at.
 mcp:
   # Bearer token of the servers and of Hermes. Empty: the chart generates one on the first install and keeps
   # it on upgrades (read from the Secret). Set it to choose your own or to rotate it.
   token: ""
 
-  sr1:
-    enabled: true
-    port: 8080
-    toolTimeout: 1900 # seconds; Hermes waits this long for a call, as search may wait for a cold model load
-    huggingface:
-      namespace: "" # published models go to <namespace>/<name>
-      model: "" # <name> of the model: train publishes <namespace>/<name> and search uses it
-      token: "" # write access to the namespace; also lets the executors load private models
-    rl: # one training job runs at a time; its rollout executors start at one and Flame autoscales them
-      trainers: 4 # GPU trainer replicas of the training job (a gang)
-    persistence:
-      size: 5Gi
-      storageClassName: ""
-    metrics: # /metrics: search calls by model and outcome, queries and duration per call
-      scrapeNamespace: "" # namespace of the Prometheus that scrapes it; empty: only pods of this release's namespace may connect
-      serviceMonitor:
-        enabled: false # needs the Prometheus Operator CRDs, and a Prometheus that selects this ServiceMonitor
-        labels: {} # labels that Prometheus's serviceMonitorSelector requires
-        interval: 30s
-    resources:
-      requests: {cpu: 500m, memory: 1Gi}
-      limits: {cpu: "2", memory: 4Gi}
-
   stocks: # a cache of A-share market data: the only fetcher of the outside sources, read by the runs
+    allowedNamespaces: [] # additional namespaces whose pods may reach stocks, e.g. Flame workers
     port: 8080
     toolTimeout: 60 # seconds; reads are from the cache, so they are quick
     minIntervalSeconds: 1 # between two requests to the outside sources; one request at a time
@@ -68,20 +45,9 @@ mcp:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {cpu: "1", memory: 1Gi}
 
-  flmweb:
-    port: 8080
-    toolTimeout: 300 # seconds; crawl waits for the slowest page, search for the search and then its pages
-    maxUrls: 20 # URLs per crawl call
-    maxInflight: 32 # pages fetched at once across calls
-    timeoutSeconds: 120 # per page
-    searchTimeoutSeconds: 90 # for the search itself, which tries several engines when one rate limits
-    maxConcurrentSearches: 3 # searches at once across calls; the free engines rate limit a burst
-    maxSearchResults: 10 # the most results (and pages read) of one search call
-    warmup: 1 # crawler executors up front; Flame autoscales from there
-    executorResources: "cpu=1,mem=1g"
-    resources:
-      requests: {cpu: 100m, memory: 256Mi}
-      limits: {cpu: "1", memory: 1Gi}
+# Optional credential for Hermes native web search and extraction; stored in the token Secret.
+web:
+  firecrawlApiKey: ""
 
 # The LLM endpoints the intents use, by name. apiKey never goes into the Hermes config: it is stored in the Secret
 # <release>-tokens and reaches the run as ALPHASEEK_LLM_API_KEY. Keep real values out of git: pass them with `--set`
@@ -93,80 +59,23 @@ models:
     apiMode: chat_completions # or codex_responses (the /v1/responses API) or anthropic_messages
     apiKey: "" # required
 
-# The a-share workflow (templates/workflows/a-share.yaml, an Argo CronWorkflow; Argo Workflows and its CRDs must be
-# installed): a-share, then eval (whole-report evaluation), oppo (challenge research and evaluation), and epsilon
-# (explore overlooked candidates). Another workflow gets its own template and its own entry.
+# The same writable directory must be visible through the named Flame volume.
+shared:
+  nfs:
+    server: ""
+    path: "" # absolute path including the effective volume subdirectory
+
 workflows:
   a-share:
-    schedule: "30 16 * * 1-5" # after the A-share close
+    schedule: "30 16 * * 1-5"
     timeZone: Asia/Shanghai
+    suspend: false
 
-  # The a-share intent on a cluster without GPUs: no sr1 (so no deep search), Hermes's own web tools
-  # instead, and no eval step. Off unless set. It writes to the same reports volume as `a-share`,
-  # so give it another schedule: both ReadWriteOnce volumes are mounted by one run at a time.
-  #   a-share-cpu:
-  #     schedule: "30 18 * * 1-5"
-  #     timeZone: Asia/Shanghai
-  #     mcp: [flmweb, stocks] # the servers its config points Hermes at
-
-# Every intent listed here is installed (a ConfigMap, a volume and a Secret key), and a workflow runs it; to leave one
-# out, set it to null (`--set intents.eval=null`). The name must match intents/<name>/ (or a7k/<name>/) baked into the image. Each intent
-# names its agent, the models it uses (keys of `models`; the first is the primary, the rest are fallbacks), and the
-# resources and storage of its runs.
 intents:
   a-share:
-    agent: hermes # the agent that runs the intent; only hermes for now
-    models: [default] # keys of `models`: the first is the primary, the others are fallbacks tried in order
-    mcp: [sr1, flmweb, stocks] # the servers Hermes uses; without sr1 or flmweb it gets its own web tools (web_search, web_extract) instead
-    subAgents: 4 # sub-agents that may run at once (Hermes `delegate_task`; no limit on how many a run starts in all); 0 or unset: none
-    resources: # ephemeral-storage: a pod with no request is the first evicted when the node runs low on disk
+    models: [default] # primary model followed by optional fallback models
+    mcp: [stocks]
+    subAgents: 4 # legacy Compose config only
+    resources:
       requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 1Gi}
       limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 4Gi}
-    storage: # the reports volume, /opt/data
-      size: 5Gi
-      storageClassName: ""
-
-  eval: # evaluates the a-share run: the a-share workflow runs it with oppo, after a-share and epsilon, and mounts a-share's reports
-    agent: hermes
-    models: [default]
-    mcp: [sr1, flmweb, stocks]
-    resources:
-      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
-      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
-    storage:
-      size: 1Gi
-      storageClassName: ""
-
-  oppo: # challenges the a-share result (not its evaluation: they run side by side), writing beside the original reports
-    agent: hermes
-    models: [default]
-    mcp: [sr1, flmweb, stocks]
-    resources:
-      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
-      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
-    storage:
-      size: 1Gi
-      storageClassName: ""
-
-  epsilon: # explores overlooked candidates, including ones that may not fit the intent's requirements; runs side by side with a-share
-    agent: hermes
-    models: [default]
-    mcp: [sr1, flmweb, stocks]
-    resources:
-      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
-      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
-    storage:
-      size: 1Gi
-      storageClassName: ""
-
-  improve: # turns what the reports of the run show into proposals for the intent; the last stage, writing beside the reports
-    agent: hermes
-    models: [default]
-    mcp: [sr1, flmweb, stocks]
-    subAgents: 4
-    resources:
-      requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi}
-      limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 4Gi}
-    storage:
-      size: 1Gi
-      storageClassName: ""

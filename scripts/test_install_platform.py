@@ -58,20 +58,11 @@ class InstallPlatform(unittest.TestCase):
         calls = self.log.read_text().splitlines() if self.log.exists() else []
         return done, [c for c in calls if c.startswith("helm") and not c.startswith("helm status")], calls
 
-    def test_a_clean_cluster_gets_argo_and_prometheus_in_their_own_system_namespaces_and_marked(self):
+    def test_clean_cluster_gets_prometheus_and_application_namespace(self):
         done, helm, calls = self.run_script()
         self.assertEqual(done.returncode, 0, done.stderr)
-        install = [c for c in helm if "upgrade --install argo" in c]
-        self.assertEqual(len(install), 1)
-        self.assertIn("-n argo-system --create-namespace", install[0])
-        self.assertIn("controller.workflowNamespaces={alphaseek-system}", install[0])
-        self.assertIn("server.enabled=false", install[0])
-        self.assertIn("executor.resources.requests.ephemeral-storage=128Mi", install[0])
-        self.assertIn("--version 2.0.15", install[0])
-        self.assertIn(
-            "kubectl annotate namespace argo-system alphaseek.org/installed-by=install-platform.sh --overwrite", calls
-        )
-        self.assertIn("kubectl create namespace alphaseek-system", calls)
+        self.assertFalse(any("argo" in c for c in calls))
+        self.assertIn("kubectl create namespace a7k-system", calls)
         prometheus = [c for c in helm if "upgrade --install kube-prometheus-stack" in c]
         self.assertEqual(len(prometheus), 1)
         self.assertIn("-n prometheus-system --create-namespace", prometheus[0])
@@ -81,26 +72,14 @@ class InstallPlatform(unittest.TestCase):
             calls,
         )
 
-    def test_argo_installed_by_someone_else_is_left_alone(self):
-        done, helm, _ = self.run_script(crds="workflows.argoproj.io")
+    def test_application_namespace_override(self):
+        done, _, calls = self.run_script("--alphaseek-namespace", "research")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("installed by someone else", done.stdout)
-        self.assertFalse([c for c in helm if "argo" in c and "upgrade" in c])
-
-    def test_our_own_argo_release_is_upgraded(self):
-        done, helm, _ = self.run_script(crds="workflows.argoproj.io", releases="argo@argo-system")
-        self.assertIn("upgrading", done.stdout)
-        self.assertTrue([c for c in helm if "upgrade --install argo" in c])
-
-    def test_the_namespaces_and_the_version_can_be_chosen(self):
-        done, helm, _ = self.run_script("--argo-namespace", "wf", "--alphaseek-namespace", "research")
-        install = [c for c in helm if "upgrade --install argo" in c][0]
-        self.assertIn("-n wf ", install)
-        self.assertIn("workflowNamespaces={research}", install)
+        self.assertIn("kubectl create namespace research", calls)
 
     def test_an_existing_prometheus_operator_is_never_touched_even_when_its_release_exists(self):
         done, helm, _ = self.run_script(
-            crds="workflows.argoproj.io prometheusagents.monitoring.coreos.com",
+            crds="prometheusagents.monitoring.coreos.com",
             releases="kube-prometheus-stack@kube-prometheus-stack",
         )
         self.assertIn("already has a Prometheus Operator", done.stdout)
@@ -111,27 +90,27 @@ class InstallPlatform(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(helm, [])
         self.assertFalse([c for c in calls if "annotate" in c or "create namespace" in c])
-        self.assertIn("[dry-run] helm upgrade --install argo", done.stdout)
+        self.assertIn("[dry-run] helm upgrade --install kube-prometheus-stack", done.stdout)
 
     def test_uninstall_removes_only_what_the_script_installed(self):
         done, helm, _ = self.run_script(
             "--uninstall",
-            releases="argo@argo-system kube-prometheus-stack@prometheus-system",
-            marked="argo-system",
+            releases="kube-prometheus-stack@prometheus-system",
+            marked="a7k-system",
         )
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([c for c in helm if "uninstall" in c], ["helm uninstall argo -n argo-system"])
+        self.assertEqual([c for c in helm if "uninstall" in c], [])
         self.assertIn("not installed by this script", done.stdout)
 
-    def test_uninstall_removes_both_when_both_were_installed_by_the_script(self):
+    def test_uninstall_removes_marked_prometheus(self):
         done, helm, _ = self.run_script(
             "--uninstall",
-            releases="argo@argo-system kube-prometheus-stack@prometheus-system",
-            marked="argo-system prometheus-system",
+            releases="kube-prometheus-stack@prometheus-system",
+            marked="a7k-system prometheus-system",
         )
         self.assertEqual(
             sorted(c for c in helm if "uninstall" in c),
-            ["helm uninstall argo -n argo-system", "helm uninstall kube-prometheus-stack -n prometheus-system"],
+            ["helm uninstall kube-prometheus-stack -n prometheus-system"],
         )
 
     def test_the_prometheus_namespace_can_be_chosen(self):

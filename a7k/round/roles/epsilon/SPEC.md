@@ -1,0 +1,1 @@
+Explore alternatives independently from the goal alone. Respect its cutoff. Explain missed candidates, failed criteria and conditions for reconsideration. Keep exploratory findings separate from verified conclusions.

@@ -2,90 +2,60 @@
 
 **An investment research platform built on [Flame](https://xflops.io).**
 
-AlphaSeek turns research questions into scheduled, source-cited analyses. An AI research agent ([Hermes](https://hermes-agent.nousresearch.com/)) follows a written research goal, an *intent*, and does the analysis with *skills*: reusable research methods packaged as [Agent Skills](https://agentskills.io/). A research intent may carry its own skills; the improvement step proposes missing methods from completed runs. The heavy and parallel work runs on [Flame](https://github.com/xflops/flame), a distributed system for agentic AI: crawling many pages at once, running code in remote sandboxes, and training and serving small search models on GPUs. The output is descriptive research that cites its sources. It is not investment advice, and nothing here gives target prices, allocations, or suitability claims.
+AlphaSeek turns research questions into scheduled, source-cited analyses. Its output is descriptive research, not investment advice.
 
 ## How it works
 
-![AlphaSeek architecture: an Argo CronWorkflow starts the Hermes agent, which runs skills and intents, calls an LLM endpoint, writes reports, and reaches Flame through the Flame tools and through the flmweb and sr1 MCP servers. The MCP servers use flamepy.app on Flame executors, and sr1 publishes models to Hugging Face.](docs/architecture.svg)
+![A Kubernetes CronJob starts a Hermes coordinator. Flame sessions run remote Hermes roles and exchange reports via shared NFS.](docs/architecture.svg)
 
-| Layer | What it is | Where |
-|---|---|---|
-| Research steps | Hermes running execution, evaluation, opposition, exploration and improvement. Each assessment step keeps its own intent, practice, references and scripts together | [`a7k/`](a7k/README.md) |
-| Intents | Named research goals with fixed parameters, scope and output, with optional practices and skills. First intent: `a-share`, whose target is the highest return on a 1,000,000 CNY daily budget spent on China A-shares. It starts with its target alone; later runs can use reviewed improvements | [`intents/`](intents/README.md) |
-| Flame tools | `run`, `run_code`, and `run_codes`: run code in a stateful remote sandbox, or fan independent snippets out across executors | [`tools/`](tools/README.md) |
-| MCP servers | Long-lived servers that embed `flamepy.app` and hold Flame applications, loaded models, and jobs for the agent. `flmweb` searches the web and fetches pages in parallel, returning their content as markdown. `stocks` caches A-share market data, read as of a date. `sr1` trains Search-R1 models and publishes them to Hugging Face, and answers questions with a model it keeps loaded | [`mcps/`](mcps/README.md) |
-| Deployment | Two images (`a7k-hermes`, `a7k-mcps`) and one Helm chart that deploys the intent CronWorkflows and the MCP servers they use | [`helm/`](helm/alphaseek/README.md), [`images/`](images/) |
+Start with [a goal](intents/a-share/goal.md). The [coordinator](a7k/round/run.py) uses Hermes to generate goal-specific skills and Python scripts on first use. It freezes the goal, role specifications and methods for each run. Hermes follows the [workflow skill](a7k/round/skills/research-round/SKILL.md), delegates work through Flame agent sessions and checks research against an independent evaluation before reporting.
 
-The tools and the MCP servers do not know about intents, and a skill never links out of its own directory. An intent is a target (`intents/<name>/intent.md`) with a suggested practice (`intents/<name>/practice.md`, which names the skills it needs: `skills: [a-skill]` in its front matter; an intent need not have one), so a new research goal is one intent and one practice, and the skills a practice runs on live with the intent (`intents/<name>/skills/<skill>/`).
+The coordinator and roles exchange artifacts through the same NFS directory. Validated method improvements persist under `intents/<intent>/skills/` there. They take effect on subsequent runs. Read the [design and verification guide](docs/design/skill-workflow/design.md) for the execution contract and failure behavior.
 
 ## Deploy
 
-You need a Kubernetes cluster with Flame installed ([Flame installation guide](https://xflops.io/docs/installation/)) and an OpenAI-compatible LLM endpoint for Hermes. The `sr1` server also needs a Hugging Face token to publish models.
+The [Helm chart](helm/alphaseek/README.md) schedules one coordinator pod at 16:30 Asia/Shanghai on weekdays and deploys the stocks MCP service. Start with the schedule suspended, verify the shared NFS directory and run a manual Job before enabling the schedule.
 
-```sh
-# Argo Workflows and Prometheus must be installed first; the script checks for each and installs what is missing:
-scripts/install-platform.sh --dry-run   # shows what it would do; run it without --dry-run to install
+## Debug a single step with Compose
 
-# The intent CronWorkflows and the MCP servers they use, in one release. The chart generates the token the
-# servers and Hermes share. Keep real values out of git: pass them with `--set` or an uncommitted values file.
-helm upgrade --install alphaseek helm/alphaseek -n alphaseek-system --set image.tag=TAG \
-  --set models.default.name=MODEL --set models.default.baseUrl=https://HOST/v1 \
-  --set models.default.apiKey=... \
-  --set mcp.sr1.huggingface.namespace=NAMESPACE --set mcp.sr1.huggingface.model=a7k-sr1 \
-  --set mcp.sr1.huggingface.token=... --set-file flame.config=flame.yaml
+[`compose.yaml`](compose.yaml) runs the stocks server and one a-share run on one machine, connected to an existing Flame cluster. It uses the chart's `a-share-cpu` config ([`compose/hermes/`](compose/hermes), regenerated by `compose/render.sh`): Hermes searches with its own web tools and uses the Flame terminal backend. The Flame cluster runs the sandbox work; Hermes handles web search and page extraction with its configured providers.
 
-argo -n alphaseek-system submit --from cronwf/alphaseek-a-share   # run now
-```
-
-Enable or schedule intents, and set each one's model, resources and storage, under `intents:` in [`helm/alphaseek/values.yaml`](helm/alphaseek/values.yaml). The [chart README](helm/alphaseek/README.md) covers the images, secrets, the MCP servers, the Flame client config, and operations.
-
-## Run locally with Compose
-
-[`compose.yaml`](compose.yaml) runs flmweb, the stocks server and one a-share run on one machine, connected to an existing Flame cluster. It uses the chart's `a-share-cpu` config ([`compose/hermes/`](compose/hermes), regenerated by `compose/render.sh`): no sr1 and no GPU, so Hermes searches with its own web tools. The Flame cluster does the crawling and the sandbox work.
+For local runs, Hermes stays beside stocks. Treat Flame as a separate cloud: cross-cloud calls use its Gateway/Envoy endpoints for the Flame API and object cache, with no shared filesystem or private service DNS. Hermes calls stocks on the controller side; terminal scripts on Flame receive any required market data through Hermes's terminal/file tools rather than connecting to stocks directly.
 
 ```sh
 cp .env.example .env        # the Flame endpoints, the model and its key, a token
-docker compose up -d        # flmweb and the stocks server
+docker compose up -d        # the stocks server
 docker compose run --rm run # one a-share run; the reports are in ./work/data/a-share/<run>/
 ```
+
+Set `FIRECRAWL_API_KEY` in `.env` to use Firecrawl for Hermes web search and extraction. Without it, provider availability depends on the upstream Hermes image and its configuration; the LLM API key does not configure a web provider.
 
 The stocks cache is the local `./work` (`./work/stocks/stocks.db` and the raw downloads as CSV), filled once a day by AKShare; the run's `report/` is the local `./work/data`; Hermes runs as uid 10000, so where the engine does not map file owners (Podman on a Mac may not), run `chmod 777 work/data` once. With Podman: `podman compose --profile run run --rm run`.
 
 What the Flame cluster needs for this (the workers, not the machine that runs Compose):
-- **Python and flamepy for the app's Python version.** The flmweb service runs on the workers as `uv run --python python3.12 … flamepy.app.runpy`, so each worker needs `flamepy` for Python 3.12 (`setup.sh --join` installs it for 3.11 to 3.14; pass `--python-version` only to narrow that). Without it an executor times out waiting for the service and the crawler's calls stay pending.
-- **A sandbox runtime.** The sandbox (`run_code`) is `flmbox`, which runs the sandbox image under gVisor: each worker needs `runsc` on its `PATH` (Debian 13: `sudo apt install runsc`, then restart `flame-executor-manager`), and the executor fails with `failed to run 'runsc'` without it.
+
+- **A READY Flame volume.** Set `ALPHASEEK_FLAME_VOLUME` (Compose) or `flame.volume` (Helm), default `a7k-workspace`, to an existing volume accessible to the workers. Native file transfers require a direct gRPC cache endpoint. See [volume configuration](tools/flame.md#volume-configuration).
+- **A compatible Flame sandbox.** The terminal backend requires writable sandbox roots (Flame change [#724](https://github.com/xflops/flame/pull/724)).
+- **A sandbox runtime.** The Flame sandbox is `flmbox`, which runs the sandbox image under gVisor: each worker needs `runsc` on its `PATH` (Debian 13: `sudo apt install runsc`, then restart `flame-executor-manager`), and the executor fails with `failed to run 'runsc'` without it.
 - **A way to pull the sandbox image.** The worker pulls `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`). Where Docker Hub is blocked, point it at a mirror pinned by digest, so the mirror cannot change the content: `ALPHASEEK_SANDBOX_IMAGE=MIRROR/library/python@sha256:<digest of the official index>`.
 - **Reachable endpoints.** The Compose machine must reach the session manager and the object cache; set `NO_PROXY_EXTRA` in `.env` for hosts a proxy of the container engine would otherwise take.
 
-## Status
+## Verification
 
-AlphaSeek is early. What has been exercised so far:
-
-- The `flmweb` MCP server (then named `crawler`) ran on a staging Flame cluster, fetching HTML, PDF, and text pages through a real MCP client and refusing private and internal addresses. The fixes from that test are merged.
-- Both images build in CI and are published to Docker Hub.
-- Unit tests cover the Flame tools, the intent runner, and both MCP servers with fakes, so they need no Flame cluster.
-
-Not yet run on a cluster: the intent workflows end to end, the `sr1` server (training and search), the Flame tools against a live Flame, and Hermes calling the MCP servers.
-
-## Intent-local skills and research steps
-
-Reusable research methods live in `intents/<name>/skills/<skill>/`. Each is a portable [Agent Skills](https://agentskills.io/) package with its own instructions and references. Add a reviewed method there and name it in that intent's practice front matter (`skills: [<skill>]`), or let the improvement step propose one from a completed run. The runner discovers only the skills beside the intent it is running.
-
-Evaluation and improvement are self-contained steps, run through `a7k/eval/run.sh INTENT` and `a7k/improve/run.sh INTENT`. Their instructions, references and scripts live under `a7k/eval/` and `a7k/improve/`; they are not separately installed skills. Evaluation measurements are produced by `a7k/eval/scripts/eval_run.py`.
-
-A reviewed intent-local skill can be copied into another Agent Skills host's skill directory. Hosts differ in delegation, web access, concurrency and filesystem support, so the skill must state the capabilities it needs and its fallback behavior.
+Run `python3 -m unittest discover -s a7k/round -v` with PyYAML installed for the local lifecycle and delegation fixtures. These substitute Hermes and Flame at the process and session boundaries. A real Job is needed to verify worker access to the model, stocks MCP service and shared storage.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `intents/` | Research intents, a directory each: required `intent.md` (the target), optional `practice.md` (the suggested way), `references/` and `skills/` (the intent's reusable methods) |
-| `a7k/` | The steps of a run, each with a `run.sh` the image runs: `exec` (executes an intent from `intents/`, `a7k/exec/run.sh a-share`), `eval` (evaluates the whole report of the latest run of an intent), `oppo` (challenges the result), `epsilon` (explores overlooked candidates and fit gaps) and `improve` (turns supported problems into proposals); each step is given the intent it works on, and `eval`, `oppo`, `epsilon` and `improve` are intents with their `intent.md` and `practice.md`. `dagu start a7k/workflow.yaml -- INTENT=<name>` ([Dagu](https://dagu.sh)) runs them on one machine, each step in its own container (exec with epsilon, then eval with oppo, then improve), then applies the intent-scoped proposals. The common script they all call is `a7k/scripts/run.sh` (with its tests) |
-| `tools/` | Tools the agent can call, starting with the Flame plugin (`tools/flame`) |
-| `mcps/` | MCP servers (`sr1`, `flmweb`) |
+| `intents/` | Research intents, a directory each: required `goal.md` (the target), optional `practice.md` (the suggested way), `references/` and `skills/` (the intent's reusable methods) |
+| `a7k/round/` | Scheduled Hermes coordinator, remote role runner, reusable roles and workflow skill |
+| `a7k/` | Legacy local steps of a run, each with a `run.sh` the image runs: `exec` (executes an intent from `intents/`, `a7k/exec/run.sh a-share`), `eval` (evaluates the whole report of the latest run of an intent), `oppo` (challenges the result), `epsilon` (explores overlooked candidates and fit gaps) and `improve` (turns supported problems into proposals); each step is given the intent it works on, and `eval`, `oppo`, `epsilon` and `improve` are intents with their `goal.md` and `practice.md`. `dagu start a7k/workflow.yaml -- INTENT=<name>` ([Dagu](https://dagu.sh)) runs them on one machine, each step in its own container (exec with epsilon, then eval with oppo, then improve), then applies the intent-scoped proposals. The common script they all call is `a7k/scripts/run.sh` (with its tests) |
+| `tools/` | Deployment tool guidance for native web access, the Flame terminal backend and stocks MCP |
+| `mcps/` | The stocks MCP server |
 | `images/` | The image builds: `Dockerfile.hermes` and `Dockerfile.mcps`, each with its own `.dockerignore` |
 | `scripts/` | The platform installer and its tests |
-| `helm/alphaseek/` | The Helm chart: intent CronWorkflows and the MCP servers |
+| `helm/alphaseek/` | The Helm chart: native CronJob and stocks MCP server |
 | `docs/` | The architecture diagram |
 | `.github/workflows/ci.yaml` | Checks Python formatting and lint, tests `tools/`, `scripts/`, `a7k/` and `mcps/`, then builds the two images |
 
@@ -93,8 +63,8 @@ A reviewed intent-local skill can be copied into another Agent Skills host's ski
 
 Two images are built by the [`ci.yaml`](.github/workflows/ci.yaml) workflow and published to the xflops Docker Hub account:
 
-- `docker.io/xflops/a7k-hermes` from [`images/Dockerfile.hermes`](images/Dockerfile.hermes): Hermes with the research steps, intents and their optional skills, tools, and flamepy
-- `docker.io/xflops/a7k-mcps` from [`images/Dockerfile.mcps`](images/Dockerfile.mcps): both MCP servers; each Deployment starts one of them
+- `docker.io/xflops/a7k-hermes` from [`images/Dockerfile.hermes`](images/Dockerfile.hermes): Hermes with the research steps, intents and their optional skills, and the `hermes-flamepy` terminal backend
+- `docker.io/xflops/a7k-mcps` from [`images/Dockerfile.mcps`](images/Dockerfile.mcps): the stocks MCP server
 
 The workflow checks Python formatting and lint (`ruff format --check .` and `ruff check .`, configured in [`ruff.toml`](ruff.toml); fix with `ruff format .` and `ruff check --fix .`) and runs the unit tests for `tools/`, `scripts/` and `mcps/` first. An image is built only if all of them pass. Pull requests run the checks and build each image without pushing it. Builds on `main` publish `latest`. Release tags (`v*`) publish the version. Both also publish `sha-<short-sha>` and `run-<run-id>-<attempt>` tags. Use the run tag to deploy a specific build of both images.
 

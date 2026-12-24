@@ -38,13 +38,13 @@ class Harness(unittest.TestCase):
         shutil.copytree(REPO / "tools" / "flame", self.root / "tools" / "flame")
 
     def intent(self, name, text, practice=True):
-        """Write intent.md, and practice.md with the `skills:` line of the front matter (the practice names the skills)."""
+        """Write goal.md, and practice.md with the `skills:` line of the front matter (the practice names the skills)."""
         folder = self.root / "intents" / name
         folder.mkdir(parents=True, exist_ok=True)
         practice_folder = folder
         lines = text.split("\n")
         skills = [line for line in lines[1:] if line.startswith("skills:")] if lines[0] == "---" else []
-        (folder / "intent.md").write_text("\n".join(line for line in lines if line not in skills))
+        (folder / "goal.md").write_text("\n".join(line for line in lines if line not in skills))
         if practice:
             practice_folder.mkdir(parents=True, exist_ok=True)
             front = "---\n" + "\n".join(skills) + "\n---\n" if skills else ""
@@ -66,7 +66,7 @@ class Harness(unittest.TestCase):
         (self.tmp / "home").mkdir(exist_ok=True)
         base = root or self.root
         own = base / "a7k" / name  # the system's own intents are in a7k/, the others in intents/
-        where = own if (own / "intent.md").exists() else base / "intents" / name
+        where = own if (own / "goal.md").exists() else base / "intents" / name
         done = subprocess.run(["sh", str(SCRIPT), str(where)], env=env, capture_output=True, text=True)
         args_file = self.tmp / "args.txt"
         args = args_file.read_text().splitlines() if args_file.exists() else []
@@ -74,6 +74,18 @@ class Harness(unittest.TestCase):
 
 
 class RunIntentTests(Harness):
+    def test_kubernetes_home_is_private_before_hermes_starts(self):
+        self.intent("demo", "---\nskills: []\n---\n")
+        home = self.tmp / "home"
+        home.mkdir()
+        home.chmod(0o2777)
+        fake = self.tmp / "bin" / "hermes"
+        guard = "python3 -c 'import os, stat; assert stat.S_IMODE(os.stat(os.environ[\"HERMES_HOME\"]).st_mode) == 0o700' || exit 91\n"
+        fake.write_text("#!/bin/sh\n" + guard + FAKE_HERMES.removeprefix("#!/bin/sh\n"))
+        done, _ = self.run_intent("demo")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(home.stat().st_mode & 0o7777, 0o700)
+
     def system_prompt(self):
         return (self.tmp / "args.txt.system").read_text()
 
@@ -87,6 +99,39 @@ class RunIntentTests(Harness):
         self.assertEqual("\n".join(args[args.index("-z") + 1 : args.index("--skills")]).strip(), "# Practice")
         reports = list((self.tmp / "home" / "workspace" / "report" / "demo").glob("*/hermes.md"))
         self.assertEqual([r.read_text() for r in reports], ["report\n"])
+
+    def test_existing_gateway_is_stopped_before_new_config_is_staged(self):
+        self.intent("demo", "---\nskills: []\n---\n")
+        home = self.tmp / "home"
+        home.mkdir()
+        (home / "config.yaml").write_text("old configuration")
+        (home / "gateway.sock.path").write_text("fake gateway pointer")
+        fake = self.tmp / "bin" / "hermes"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1 $2 $3 $4" = "--profile default gateway stop" ]; then\n'
+            '  cat "$HERMES_HOME/config.yaml" > "$HERMES_HOME/stopped-with-config"\n'
+            "  exit 0\nfi\n" + FAKE_HERMES.removeprefix("#!/bin/sh\n")
+        )
+        done, _ = self.run_intent("demo")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((home / "stopped-with-config").read_text(), "old configuration")
+        self.assertIn("model: {}", (home / "config.yaml").read_text())
+
+    def test_failed_or_pending_workspace_exports_fail_the_run(self):
+        self.intent("demo", "---\nskills: []\n---\n")
+        fake = self.tmp / "bin" / "hermes"
+        for state in ("pending", "failed: download interrupted"):
+            with self.subTest(state=state):
+                fake.write_text(
+                    FAKE_HERMES.replace(
+                        "echo report\n",
+                        f'echo report\nprintf "%s" "{state}" > "$HERMES_HOME/workspace-sync-state/test"\n',
+                    )
+                )
+                done, _ = self.run_intent("demo")
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("workspace export did not complete", done.stderr)
 
     def test_the_runner_writes_no_prompt_of_its_own(self):
         text = SCRIPT.read_text()
@@ -107,7 +152,7 @@ class RunIntentTests(Harness):
         absolute = re.compile(r"/opt/|reports/a7k|/home/|/Users/")
         files = [*(REPO / "intents").rglob("*.md"), (REPO / "tools" / "flame.md")]
         files += [
-            *(REPO / "a7k").glob("*/intent.md"),
+            *(REPO / "a7k").glob("*/goal.md"),
             *(REPO / "a7k").glob("*/practice.md"),
             *(REPO / "a7k").glob("*/references/*.md"),
             *(REPO / "tools").glob("*.md"),
@@ -123,7 +168,7 @@ class RunIntentTests(Harness):
         files = [
             *(REPO / "intents").rglob("*.md"),
             *(REPO / "a7k").glob("*/references/*.md"),
-            *(REPO / "a7k").glob("*/intent.md"),
+            *(REPO / "a7k").glob("*/goal.md"),
         ]
         files += [*(REPO / "a7k").glob("*/practice.md"), *(REPO / "a7k").glob("*/scripts/*.py")]
         self.assertTrue(files)
@@ -133,7 +178,7 @@ class RunIntentTests(Harness):
             self.assertEqual(names.findall(path.read_text()), [], f"{path} refers to the runner")
 
     def test_the_real_intents_state_how_their_report_reads(self):
-        text = (REPO / "intents" / "a-share" / "intent.md").read_text()
+        text = (REPO / "intents" / "a-share" / "goal.md").read_text()
         for phrase in (
             "published research report",
             "Simplified Chinese",
@@ -143,11 +188,11 @@ class RunIntentTests(Harness):
         ):
             self.assertIn(phrase, text)
         for path in (
-            REPO / "intents" / "a-share" / "intent.md",
-            REPO / "a7k" / "eval" / "intent.md",
-            REPO / "a7k" / "oppo" / "intent.md",
-            REPO / "a7k" / "epsilon" / "intent.md",
-            REPO / "a7k" / "improve" / "intent.md",
+            REPO / "intents" / "a-share" / "goal.md",
+            REPO / "a7k" / "eval" / "goal.md",
+            REPO / "a7k" / "oppo" / "goal.md",
+            REPO / "a7k" / "epsilon" / "goal.md",
+            REPO / "a7k" / "improve" / "goal.md",
         ):
             self.assertNotIn(
                 "\nstyle:", path.read_text().split("\n---\n")[0], f"{path} has a style, the runner has none"
@@ -350,7 +395,7 @@ class RunIntentTests(Harness):
         if proposals:
             env["FAKE_PROPOSALS"] = str(left)
         if checked:
-            improve_intent = (runtime / "improve" / "intent.md").read_text()
+            improve_intent = (runtime / "improve" / "goal.md").read_text()
             headings = re.search(r"^sections: \[(.*)\]", improve_intent, re.MULTILINE).group(1).split(",")
             body = self.tmp / "improve-body.md"
             body.write_text("\n".join(h.strip() for h in headings) + "\n")
@@ -421,7 +466,11 @@ class RunIntentTests(Harness):
     def test_each_step_has_a_home_and_a_sandbox_of_its_own_and_all_share_the_reports_and_the_intents(self):
         text = (REPO / "a7k" / "scripts" / "step.sh").read_text()
         self.assertIn('A7K_HOME_VOLUME="a7k_home_$cname"', text)
-        self.assertIn('ALPHASEEK_FLAME_ID="a7k-local-$cname"', text)
+        # The upstream backend namespaces sessions by the Hermes profile's
+        # plugin-data directory, which lives in each step's distinct home.
+        config = (REPO / "compose/hermes/config.yaml").read_text()
+        self.assertIn("backend: flamepy", config)
+        self.assertIn("alphaseek-flame:", config)
         self.assertIn('-v "$intents:/opt/alphaseek/intents"', text)
         compose = (REPO / "compose.yaml").read_text()
         self.assertIn("name: ${A7K_HOME_VOLUME:-a7k_data}", compose)
@@ -715,7 +764,7 @@ class RunIntentTests(Harness):
         self.assertIn("report/demo/", prompt)
         self.assertIn("notes.md", prompt)  # the notes a practice is generated from
 
-    def test_an_intent_without_an_intent_file_is_unknown(self):
+    def test_an_intent_without_a_goal_file_is_unknown(self):
         done = subprocess.run(
             ["sh", str(SCRIPT), str(self.root / "intents" / "nothing")],
             env={
@@ -750,13 +799,15 @@ class RunIntentTests(Harness):
         done, _ = self.run_intent("demo")
         self.assertEqual(done.returncode, 0, done.stderr)
         config = (self.tmp / "home" / "config.yaml").read_text()
-        self.assertIn("client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT]", config)
+        self.assertIn(
+            "client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT, ALPHASEEK_WORKSPACE_INTENT, A7K_VARIANT]", config
+        )
         # a terminal block of the config gets the line, and keeps its own settings
         (self.tmp / "config.yaml").write_text("model: {}\nterminal:\n  backend: local\n  cwd: /x\nagent: {}\n")
         self.run_intent("demo")
         config = (self.tmp / "home" / "config.yaml").read_text()
         self.assertIn(
-            "terminal:\n  client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT]\n  backend: local\n  cwd: /x\nagent: {}",
+            "terminal:\n  client_env_passthrough: [ALPHASEEK_RUN, ALPHASEEK_INTENT, ALPHASEEK_WORKSPACE_INTENT, A7K_VARIANT]\n  backend: local\n  cwd: /x\nagent: {}",
             config,
         )
         # a config that names its own client_env_passthrough is left as it is
@@ -851,14 +902,14 @@ class RepositoryTests(unittest.TestCase):
         return []
 
     def pairs(self):
-        """(intent.md, practice.md) of every real intent: a directory in intents/ or, for the system's own, in a7k/."""
+        """(goal.md, practice.md) of every real intent: a directory in intents/ or, for the system's own, in a7k/."""
         folders = [
             p
             for p in sorted((REPO / "a7k").iterdir())
-            if p.is_dir() and p.name not in ("exec", "scripts", "__pycache__")
+            if (p / "run.sh").is_file() and p.name not in ("exec", "scripts")
         ]
         folders += [p for p in sorted((REPO / "intents").iterdir()) if p.is_dir() and not p.name.startswith("_")]
-        return [(folder / "intent.md", folder / "practice.md") for folder in folders]
+        return [(folder / "goal.md", folder / "practice.md") for folder in folders]
 
     def test_every_intent_has_a_practice_and_names_no_tool_or_skill(self):
         names = re.compile(
@@ -884,7 +935,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_system_steps_are_self_contained_and_a_share_has_only_its_target(self):
         self.assertFalse((REPO / "skills").exists())
-        self.assertTrue((REPO / "intents" / "a-share" / "intent.md").is_file())
+        self.assertTrue((REPO / "intents" / "a-share" / "goal.md").is_file())
         for step, reference in (("eval", "evaluation.md"), ("improve", "improvement.md")):
             practice = REPO / "a7k" / step / "practice.md"
             self.assertEqual(self.declared(practice), ["code-review"] if step == "improve" else [])
@@ -977,9 +1028,9 @@ class CompletionTests(Harness):
                 source = REPO / "a7k" / step
                 target = self.root / "a7k" / step
                 target.mkdir(parents=True)
-                for name in ("intent.md", "practice.md"):
+                for name in ("goal.md", "practice.md"):
                     shutil.copyfile(source / name, target / name)
-                intent = (source / "intent.md").read_text()
+                intent = (source / "goal.md").read_text()
                 headings = re.search(r"^sections: \[(.*)\]", intent, re.MULTILINE).group(1).split(",")
                 body = self.tmp / "report-body.md"
                 body.write_text("\n".join(h.strip() for h in headings) + "\n")

@@ -1,70 +1,23 @@
-# Tool: flame
+# Tool: Flame terminal backend
 
-Hermes tools that run code on a [Flame](https://xflops.io) cluster instead of the local machine. They come from the `alphaseek-flame` plugin in [`tools/flame/`](flame/) and are registered in the `flame` toolset, built on `flamepy.agent`. The tool schemas carry the call details; this page says which to pick.
+AlphaSeek uses [hermes-flamepy](https://github.com/xflops/hermes-flamepy) with native volume support through Hermes's normal terminal and file tools. The image pins backend commit `833e86d` and Flame SDK commit `2547ab9`; the backend runs shell commands, reads, writes, patches and searches in a Flame sandbox. It adds no model-facing tools and needs no separate Flame toolset.
 
-| Tool | Runs | State | Use it for |
-|---|---|---|---|
-| `run` | one shell command | stateful | steps that build on each other |
-| `run_code` | Python or shell source (`code`), or a Python file at an absolute host path (`script`, `args`) | stateful | same sandbox as `run` |
-| `run_codes` | 1-64 source snippets (`codes`) or Python file entries (`scripts`), one executor each | stateless | independent fan-out work |
+Use the terminal for commands and Python scripts, and the file tools for research artifacts. Commands share their working directory, exported shell variables and files while their environment remains open. Delegated agents normally share the parent terminal environment, so use distinct output paths for independent work.
 
-All three return JSON `{exit_code, stdout, stderr}` (`run_codes` returns an array in input order). A nonzero `exit_code` is a normal result; in `run_codes`, `-1` means that snippet could not run.
+This backend is for standalone Compose runs. Scheduled Jobs use [remote Hermes sessions](../a7k/round/dispatch.py) and shared NFS. In Compose, Hermes runs beside the stocks MCP service and only terminal commands run on Flame. Treat Flame as a separate cloud, reached through Gateway/Envoy, with no shared filesystem or private service DNS. Call stocks through Hermes's `mcp__stocks__*` tools on the controller. If a remote script needs market data, fetch it with those tools first and pass the required data into the sandbox using the terminal/file tools. Do not connect remote scripts to `http://stocks:8080/mcp` or copy the controller's MCP credentials into the sandbox.
 
-## Layout
+The `alphaseek-flame` plugin in [`flame/`](flame/) is a workspace adapter around the upstream terminal provider. It imports the intent instructions, workflow scripts, tool documentation and current run's existing reports when creating an environment. It exports changed reports after each terminal or file operation and before the backend suspends its sandbox, including when a gateway owns the terminal. The runner fails when an export fails, even when Hermes only logs the cleanup error. The adapter seeds only the run identifier, subject intent, workspace intent and model variant into the remote shell. Controller configuration, credentials and plugin code are excluded from the transfer. Archives allow regular files only, at most 20,000 files and 128 MiB. Upload and download use the native volume file API, without sending archive bytes through terminal commands. Each profile, run, step, model variant and terminal identity gets an isolated directory under `/mnt/alphaseek/workspaces/`; delegated environments with different identities do not reset each other’s inputs. Keep generated deliverables under the run's report directory; files elsewhere in the sandbox are not exported.
 
-[`tools/flame/`](flame/) mirrors `flamepy.agent`:
+Each normal cleanup suspends the sandbox and releases its executor after work drains. Current Flame suspend/resume loses unmounted files and installed packages. The mounted workspace persists; the adapter refreshes its managed input/report directories from the controller when the next environment opens. Running processes and interpreter packages are not preserved. Interrupted commands can continue draining; export your outputs before cancelling a run.
 
-| Module | Tools | Backed by |
-|---|---|---|
-| `sandbox.py` | `run`, `run_code` | `Sandbox` |
-| `session.py` | `run_codes` | `open_session` |
-| `common.py` | shared schema helpers, ids, validation | |
+The cluster needs `flmbox`, `runsc` and writable sandbox roots (Flame issue #724). The sandbox image needs Bash and Python 3. Configuration uses `terminal.backend: flamepy`, persistent containers, in-process plugin isolation, and the `alphaseek-flame` backend entry. `ALPHASEEK_SANDBOX_IMAGE` overrides the configured image. SDK connection and TLS configuration stay on the controller.
 
-## Rules
+The upstream provider owns sandbox identity, reconnection, command execution and suspension. The former custom execution tools have been removed. Use independent delegated work with separate report paths when concurrency is useful; there is no separate parallel code execution tool.
 
-- `run` and `run_code` share one sandbox, and so does every other run. Files under `/tmp` and `pip install`ed packages persist between calls **and between runs**; only `/tmp` is writable. Do not rely on a file being absent, and do not leave secrets or run-specific data there
-- `run_codes` snippets share nothing with each other or with the sandbox: make each self-contained, installing and importing inside the same snippet
-- Do not use `run_codes` for steps that depend on each other's files or order
-- Never put secrets in code; the remote environment is not trusted with them
+## Volume configuration
 
-## Keep every call short
+Create a Flame volume using your cluster’s configured storage driver and wait for it to become READY before starting a run. The default name is `a7k-workspace`: set `ALPHASEEK_FLAME_VOLUME` in Compose or `flame.volume` in Helm to use another existing volume. The adapter config maps that name to `/mnt/alphaseek` under `plugins.entries.alphaseek-flame.settings.volumes`. The backend does not create or delete volumes.
 
-Hermes stops waiting for any tool call after 420 seconds, whatever `timeout` you pass. The code keeps running in the sandbox afterwards, on the one executor, so later calls queue behind it and the sandbox looks hung. A call that timed out is not a call that stopped.
+`FLAME_CACHE_ENDPOINT` must use a direct gRPC endpoint (`grpc://`, `grpcs://` or `grpc+tls://`) supported by the volume file API, with controller-side TLS configuration as needed. An HTTP cache gateway is insufficient for these transfers. All eligible Flame workers must be able to mount the volume, and their object-cache binaries must expose the native `VolumeService` file API (Flame change #741). A READY volume alone does not verify that file transfers are available. This remote volume is separate from the controller’s Compose reports bind mount or Kubernetes PVC: the adapter still imports allowed inputs and exports changed reports so local completion checks and later workflow steps see them.
 
-- Keep each `run_code` and `run` under about 5 minutes and pass `timeout` of 300 or less
-- Never loop over an unbounded set (a whole market, every page). Bound the loop by count and by a wall-clock deadline (`time.monotonic()`), and set `socket.setdefaulttimeout(15)` or a request timeout on every network call
-- Split a large pull into batches of work that finish in a minute or two, write each batch's result under `/tmp`, and resume from what is there. Independent batches can go to `run_codes`
-- Time one call first and extrapolate (calls x seconds per call) before looping over many
-- After a timeout, stop the leftover process before retrying: `run` with `pkill -f <script name>`
-
-## One shared sandbox and session
-
-Every run shares one sandbox (`run`, `run_code`) and one session (`run_codes`), named `alphaseek-sandbox-<id>` and `alphaseek-session-<id>`. The id is `ALPHASEEK_FLAME_ID`, which the Helm chart sets to `<namespace>-<release>`; without it the id is `default`. The plugin connects to the sandbox and session if they exist and creates them if not. Nothing ever closes them: a later run reuses the same ones, so installed packages and files under `/tmp` carry over, and a run does not pay to create them again.
-
-What that costs:
-
-- **No isolation between runs.** Any run of any intent in the release can read and overwrite another's `/tmp`
-- **One executor.** The sandbox is a single instance, so concurrent runs queue on it, and a long snippet in one run delays the others
-- **Sub-agents share it.** A sub-agent runs in the same process as its parent and uses the same sandbox and session: the parent and its sub-agents share `/tmp` and queue on the one executor, so each script writes under its own path. `run_codes` is the parallel route
-- **A held executor.** The sandbox keeps its executor until someone closes it, for example `flmctl close -s alphaseek-sandbox-<namespace>-<release>`; the next run then opens a new one
-
-The plugin copes with a long-lived sandbox changing under it. If it was closed, the next one is created under the same name with a numeric suffix (`-1`, `-2`, ...), because a closed session keeps its id in Flame. A suspended sandbox is resumed, and starts fresh. If the sandbox is closed or deleted while a call is using it, the call is retried once on a reopened one.
-
-`run_code` accepts either inline source in `code`, or `script` with an absolute path to a Python file on the host and an optional list of string `args`. `run_codes` accepts either source snippets in `codes`, or `scripts`: a list of entries shaped as `{script, args}`, each with an absolute host path and optional arguments. Relative script paths are rejected, and so is a path that, once symlinks are resolved, is outside the script roots: `ALPHASEEK_SCRIPT_ROOTS` (`:`-separated), by default `ALPHASEEK_ROOT`, the deployment's copy of the repository, and the agent's workspace (`$HERMES_HOME/workspace`, where a run writes its reports and tests the scripts it proposes), so that a step's own scripts and a run's proposed scripts run but other host files, such as keys and config, cannot be read. Each source file must be a regular UTF-8 file of at most 1 MiB (1,048,576 bytes); symlinks to regular files inside the roots are supported, while directories, devices and pipes are rejected before reading. File-based execution supports Python; inline source may use Python or shell.
-
-For a file-based call, the plugin reads the host file, ships its source to the remote executor, writes a temporary Python file there, and executes it with the given arguments. The original absolute host path does not exist remotely. In the stateful sandbox, the materialized remote file can be run again; use the remote filename, not the host path. Make each script self-contained: neighboring host files, imports and input files are not copied automatically, and `run_codes` tasks share no files or ordering. The tools load the exact path supplied, if it is under a root, and have no knowledge of intent or skill directory layouts.
-
-You may instead read a local file with the host's file or terminal capabilities and pass its contents as `code` or entries in `codes`. Include the inputs each snippet needs. Evaluation measurements run on the host, where the report files are available.
-
-## Enable
-
-The plugin must be enabled and the toolset listed under `platform_toolsets.cli` in the Hermes config (Hermes ignores a top-level `toolsets` key) (the Helm chart does both):
-
-```yaml
-plugins:
-  enabled: [alphaseek-flame]
-platform_toolsets:
-  cli: [terminal, file, skills, todo, flame]
-```
-
-Environment: `FLAME_ENDPOINT`, `FLAME_CACHE_ENDPOINT`, TLS via `FLAME_CA_FILE`/`FLAME_CERT_FILE`/`FLAME_KEY_FILE`, `ALPHASEEK_FLAME_ID` (names the shared sandbox and session; the chart sets `<namespace>-<release>`, default `default`), `ALPHASEEK_PYLIBS` (a directory of extra packages such as flamepy, set by the image; the plugin appends it to `sys.path` because Hermes overwrites `PYTHONPATH` at startup), `ALPHASEEK_SANDBOX_IMAGE` (default `python:3.12-slim`), `ALPHASEEK_MAX_INSTANCES` (parallel limit for `run_codes`).
+The mounted workspace persists across sandbox suspension; packages installed outside it still follow sandbox lifetime. Workspaces are retained on the volume after completion. Operators should remove obsolete workspace directories only after their sessions have finished and reports are safely exported.

@@ -5,7 +5,7 @@ reports: [epsilon_evidence.md, epsilon_handoff.md]
 
 # Practice: epsilon
 
-A suggested way to reach the target of the [intent](intent.md). Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+A suggested way to reach the target of the [intent](goal.md). Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ## Preconditions
 

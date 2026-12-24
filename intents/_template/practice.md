@@ -4,7 +4,7 @@ skills: [a-skill]  # the skills this practice runs on, from this intent's skills
 
 # Practice: <name>
 
-A suggested way to reach the target of the [intent](intent.md); advice, not rules. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
+A suggested way to reach the target of the [intent](goal.md); advice, not rules. Follows [`docs/runbook-style.md`](../../docs/runbook-style.md).
 
 ## Preconditions
 

@@ -1,0 +1,1 @@
+Investigate the assigned question using the goal's methods and scripts. Collect primary evidence, dates and source references. Keep observations separate from inference. Report missing data and failed checks explicitly. Return findings and a source ledger for independent review.

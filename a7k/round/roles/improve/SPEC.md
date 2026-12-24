@@ -1,0 +1,1 @@
+Maintain reusable goal-specific methods. Turn recurring checks into small self-contained Python scripts. Identify method failures from the current evaluation and evidence. Keep valid methods when the evidence does not justify a change. Never change the goal, role definitions or workflow.

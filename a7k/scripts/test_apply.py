@@ -21,7 +21,7 @@ class Apply(unittest.TestCase):
         self.repo = self.tmp / "repo"
         (self.repo / "intents" / "demo").mkdir(parents=True)
         (self.repo / "skills" / "tool").mkdir(parents=True)
-        (self.repo / "intents" / "demo" / "intent.md").write_text("the target\n")
+        (self.repo / "intents" / "demo" / "goal.md").write_text("the target\n")
         (self.repo / "intents" / "demo" / "practice.md").write_text("one\ntwo\nthree\n")
         (self.repo / "skills" / "tool" / "SKILL.md").write_text("one\ntwo\nthree\n")  # a system skill
         git(self.repo, "init", "-q")
@@ -86,10 +86,10 @@ class Apply(unittest.TestCase):
         self.assertFalse((self.repo / "eval_run_output.json").exists())
 
     def test_an_identical_file_is_unchanged(self):
-        self.propose("intents/demo/intent.md", "the target\n")
+        self.propose("intents/demo/goal.md", "the target\n")
         done = self.apply()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("unchanged intents/demo/intent.md", done.stdout)
+        self.assertIn("unchanged intents/demo/goal.md", done.stdout)
 
     def test_a_file_with_uncommitted_changes_is_not_overwritten_unless_forced(self):
         (self.repo / "intents/demo/practice.md").write_text("mine\n")

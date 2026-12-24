@@ -24,6 +24,7 @@ on:
       - intents/**
       - a7k/**
       - scripts/**
+      - helm/**
       - .github/workflows/ci.yaml
   pull_request:
     paths: *paths
@@ -71,6 +72,15 @@ jobs:
           curl -fsSL "https://github.com/dagucloud/dagu/releases/download/v${DAGU_VERSION}/dagu_${DAGU_VERSION}_linux_amd64.tar.gz" | tar -xz dagu
           sudo mv dagu /usr/local/bin/dagu
           dagu version
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.2
+      - name: Install Helm test dependency
+        run: python -m pip install --disable-pip-version-check "PyYAML==6.0.3"
+      - name: Test native CronJob and chart
+        run: python -m unittest discover -s helm/alphaseek/tests -v
+      - name: Test the Hermes research round
+        run: python -m unittest discover -s a7k/round -v
       - name: Test the Flame plugin
         run: python -m unittest discover -s tools -t tools -p 'test_*.py' -v
       - name: Test report evaluation
@@ -94,14 +104,7 @@ jobs:
       - name: Install test dependencies
         run: >-
           python -m pip install --disable-pip-version-check
-          "mcp>=1.9,<2" httpx starlette uvicorn prometheus_client
-          requests beautifulsoup4 "markitdown[pdf]" trafilatura
-      - name: Test mcps/sr1
-        working-directory: mcps/sr1
-        run: python -m unittest discover -s tests -v
-      - name: Test mcps/flmweb
-        working-directory: mcps/flmweb
-        run: python -m unittest discover -s tests -v
+          "mcp>=1.9,<2" httpx starlette uvicorn
       - name: Test mcps/stocks
         working-directory: mcps/stocks
         run: python -m unittest discover -s tests -v

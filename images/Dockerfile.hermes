@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # AlphaSeek Hermes image: upstream Hermes plus intents (including their skills), a7k (the workflow steps), tools,
-# and extra Python packages (flamepy). Build from the repository root:
+# and the upstream hermes-flamepy terminal backend. Build from the repository root:
 #   docker build -f images/Dockerfile.hermes -t REGISTRY/a7k-hermes:TAG .
 ARG HERMES_IMAGE=nousresearch/hermes-agent:latest
 FROM ghcr.io/astral-sh/uv:0.5.31 AS uv
@@ -8,13 +8,18 @@ FROM ghcr.io/astral-sh/uv:0.5.31 AS uv
 FROM ${HERMES_IMAGE}
 USER root
 
-# Extra Python packages for Hermes itself (the flame tools). The sealed Hermes venv is not written
-# to; packages go into their own directory that PYTHONPATH exposes. Unpinned: each build takes the
-# newest release, and the installed versions are printed in the build log.
-ARG PYTHON_PACKAGES="flamepy>=0.8.0"
+# Backend dependencies for Hermes itself. The managed Hermes venv is not written
+# to; the adapter appends this dependency directory after Hermes initializes its
+# import path. The installed versions are printed in the build log.
+# Pin the native volume API in both the backend and SDK (not yet in all SDK releases).
+ARG HERMES_FLAMEPY_REF=833e86def58c689308ea2f29007e56bafd509dee
+ARG FLAME_REF=2547ab9fcf0bbeb12257a30188772ccb0e5e64b7
+ARG PYTHON_PACKAGES="filelock>=3.16,<4 PyYAML>=6,<7"
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     uv pip install --quiet --python /opt/hermes/.venv/bin/python \
       --target /opt/alphaseek/pylibs ${PYTHON_PACKAGES} \
+      "flamepy @ git+https://github.com/xflops/flame.git@${FLAME_REF}#subdirectory=sdk/python" \
+      "hermes-flamepy @ git+https://github.com/xflops/hermes-flamepy.git@${HERMES_FLAMEPY_REF}" \
  && ls /opt/alphaseek/pylibs | grep -i '\.dist-info$'
 
 # The intents belong to the Hermes user: the apply step of the workflow improves them in a container

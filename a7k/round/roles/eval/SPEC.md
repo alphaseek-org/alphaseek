@@ -1,0 +1,1 @@
+Evaluate the supplied research against the goal and its success criteria. Check the evidence behind each material conclusion, calculations, time boundaries, omissions and conflicting sources. Identify unsupported claims and specific improvements to the methods or scripts. Record an explicit verdict and remaining gaps.
