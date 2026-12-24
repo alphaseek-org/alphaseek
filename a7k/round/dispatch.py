@@ -81,7 +81,8 @@ class Team:
         folder.mkdir(parents=True)
         challenge = secrets.token_hex()
         (folder / "challenge").write_text(challenge)
-        deadline = min(self.deadline, time.monotonic() + 90)
+        # Leave time for a cold image pull before the 60-second probe executes.
+        deadline = min(self.deadline, time.monotonic() + 600)
         probes = {}
         for role in sorted(new):
             try:
